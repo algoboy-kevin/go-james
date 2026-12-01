@@ -1,0 +1,25 @@
+{
+  "card": "JMS-11",
+  "task_id": "t_485efd73",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/13",
+  "branch": "jms/JMS-11-derived-status",
+  "base": "wave/2-read-model",
+  "commit": "c10cb9561f0a3e6d351172cb8b1879caa6f6ff6d",
+  "changed": ["internal/status/derived.go", "internal/status/derived_test.go", "handoff/JMS-11.json"],
+  "summary": "Added the pure internal/status package that derives cost/day from a named rate source, staleness from last_observed_at plus --max-age, and declared-vs-observed build mismatch, with the four named acceptance tests and a schema check proving no typed derived field exists.",
+  "gates": "green on c10cb9561f0a3e6d351172cb8b1879caa6f6ff6d: GOFLAGS=-mod=readonly GOMAXPROCS=2 go test -p 1 -count=1 ./internal/status/ -> 'ok github.com/algoboy-kevin/go-james/internal/status 0.257s', exit 0; gofmt -l . -> no output, exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go vet -p 1 ./... -> no output, exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go build -p 1 ./... -> no output, exit 0; gh pr checks 13 -> 'full test suite (linux) pass' and 'gofmt, vet, build, race pass', exit 0.",
+  "not_proven": [
+    "go test -race ./... was not run locally (CI-only gate; 8-core shared host); the PR CI job passed, both jobs.",
+    "No end-to-end CLI: cmd/james/root.go is outside the write roots and status remains the bootstrap stub; no store or card files exist, so james status output is not proved. The package is unit-tested in isolation.",
+    "No cloud calls, credentials, store writes, board mutations or david init.",
+    "No owner acceptance, release tag or version cut.",
+    "The 30-day month and hourly-wins precedence are design choices, not owner rulings; declaredRate in internal/status/derived.go is the single place to change them.",
+    "Stale returns only bool; the stale finding for check is left to JMS-12."
+  ],
+  "deviations": [
+    "Added rate_invalid to the A6 code table (new code; adding a code is minor per A6).",
+    "RateInput is a flat value type, not model.Card; model was not edited (outside write roots).",
+    "CostPerDay takes the card path only to fill finding fields; it does not read or write a card.",
+    "Tests use the external status_test package, so the exported surface is what is proved."
+  ]
+}
