@@ -1,0 +1,27 @@
+{
+  "card": "JMS-20",
+  "task_id": "t_f83495d1",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/29",
+  "branch": "jms/JMS-20-json-contract",
+  "base": "wave/10-json-contract",
+  "commit": "82c4f5caf12f504abd727e0e4be089ad9b3e8388",
+  "model": "upstage/solar-mini-4-5 (openrouter)",
+  "summary": "Freezes the versioned --json contract: output.Registry() registers all 12 JSON-capable root verbs with their ordered payload fields, contract_test.go asserts root-to-registry and registry-to-root coverage, byte-exact golden envelopes, golden text renderings and a SchemaVersion pin; testdata/json holds 24 fixtures generated from fixed, non-secret samples.",
+  "gates": "GOFLAGS=-mod=readonly GOMAXPROCS=2 go test -p 1 -count=1 ./internal/output/ -> 'ok github.com/algoboy-kevin/go-james/internal/output 0.413s' (4 new TestContract* tests + 7 pre-existing, all pass), exit 0; gofmt -l . -> empty, exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go vet -p 1 ./... -> empty, exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go build -p 1 ./... -> empty, exit 0. Mutation probe: neutralised root->registry assertion -> PASS (control); neutralised registry data -> FAIL 'verb \"adapters\" is on the root with --json but has no contract entry'; saved/restored sha256 both bf7ed660012f9880ccfca4f5ec547c1ca05ce106a61cba2cc2d26936bcb15771, re-run green. -race and full go test ./... not run locally (CI owns them).",
+  "not_proven": [
+    "No real ~/.james store, no cloud call and no credential was used; every value in testdata/json is a fixed literal chosen by the test, not a live status/doctor capture.",
+    "A payload field added to internal/cmd without a contract entry is not caught by these tests: goldens are rebuilt from the test's fixed sample values, not from a live run. The PR body field table is the drift review artifact.",
+    "show.card prints model.Card's capitalized Go field names (ID, Declared, ...) because the model carries yaml tags only; documented in the PR body, not fixed (model/ is outside the write roots).",
+    "Empty lists are rendered as [] in the goldens; real output uses null for some of the same members. The golden pins the chosen sample, not the nil-vs-empty rule.",
+    "status.costs[].finding is always present because CostRow carries a value Finding with omitempty; the golden includes the all-empty member for that reason.",
+    "go test -race ./... and full-module go test ./... were not run locally (CI only, per the card and resource ticket).",
+    "gh pr checks reported 'no checks reported on the jms/JMS-20-json-contract branch' at the time of the first quote; CI runs on pull_request (opened/synchronize/reopened) for wave/** and should appear after the handoff commit push.",
+    "No owner acceptance, no requirement-state update, no release tag; R12 and JM-18 remain the record of this card."
+  ],
+  "deviations": [
+    "handoff/JMS-20.json is committed in a second commit after the PR opens, because its pr field must name the real PR; the code commit 82c4f5c carries exactly the two source files and the 24 goldens.",
+    "The literal 'make the root->registry assertion a no-op' probe cannot go red for this registry: the registry->root direction is still compiled and both name sets agree, so the pair stays green. Both probe results are reported, with the neutralised-registry probe as the red evidence.",
+    "The golden generator (internal/output/zz_generate_contract_test.go) was a throwaway file used to seed testdata/json and was deleted before commit; it is absent from the commit.",
+    "Nothing outside the write roots changed: envelope.go, envelope_test.go, root.go, docs/**, AGENTS.md, go.mod/go.sum and the kanban board are untouched."
+  ]
+}
