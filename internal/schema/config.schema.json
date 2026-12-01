@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/algoboy-kevin/go-james/schema/config.schema.json",
+  "title": "go-james store config",
+  "description": "The shape of ~/.james/config.yaml (ARCHITECTURE A14). Account names are profile names, never credential values.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "adapters",
+    "defaults"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "an unsupported store is refused with the version to install"
+    },
+    "adapters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "account", "regions"],
+        "properties": {
+          "name": { "type": "string" },
+          "account": { "type": "string", "description": "named credential profile or context, never a secret" },
+          "regions": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["adapter", "max_age", "cost_source"],
+      "properties": {
+        "adapter": { "type": "string" },
+        "max_age": {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h)([0-9]+(\\.[0-9]+)?(ns|us|ms|s|m|h))*$",
+          "description": "a Go duration string such as 24h or 1h30m"
+        },
+        "cost_source": { "type": "string", "enum": ["api", "catalog", "manual"] }
+      }
+    }
+  }
+}
