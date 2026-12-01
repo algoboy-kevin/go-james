@@ -289,7 +289,9 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 
 	w := c.OutOrStdout()
 	if asJSON {
-		line, err := output.BuildEnvelope(syncName, len(findings) == 0, nil,
+		// A denied read is a warning (A6), not a failure: A7 lets warnings
+		// through, so ok stays true and findings carries the warning.
+		line, err := output.BuildEnvelope(syncName, true, nil,
 			output.Field{Name: "adapter", Value: target},
 			output.Field{Name: "account", Value: account},
 			output.Field{Name: "regions", Value: regions},

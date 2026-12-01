@@ -227,6 +227,18 @@ func TestSyncDeniedReadIsUnknown(t *testing.T) {
 	if !sameTree(before, treeBytes(t, store)) {
 		t.Fatal("a denied read changed a card")
 	}
+
+	stdoutJSON, _, err := executeSync(awsDeps(SyncDeps{Store: store, Now: time.Unix(0, 0).UTC()}, fake),
+		"--json", "--adapter", "aws", "--account", testAccount, "--region", testRegion)
+	if err != nil {
+		t.Fatalf("sync --json on a denied read: %v", err)
+	}
+	if !strings.Contains(stdoutJSON, `"ok":true`) {
+		t.Errorf("a warning must not fail the envelope: %s", stdoutJSON)
+	}
+	if !strings.Contains(stdoutJSON, `"code":"denied_read"`) {
+		t.Errorf("--json denial lacks the stable code: %s", stdoutJSON)
+	}
 }
 
 // TestSyncMaxAgeSkipsFreshRead is the R18 acceptance: a read inside --max-age
