@@ -13,12 +13,12 @@ criteria:
     text: "`check` reports stale cards and mismatches"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestStateGates(t *testing.T) {\" -- internal/gates/check_test.go:24"
+    evidence: "\"{\"warning is clean\", gates.Options{Store: tempStore{stale}, MaxAge: 24 * time.Hour, Now: now}, 0, \"stale\"},\" -- internal/gates/check_test.go:313"
   - id: "R5.2"
     text: "`check` reports unsupported states and unresolved references"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestStateGates(t *testing.T) {\" -- internal/gates/check_test.go:24"
+    evidence: "\"{\"error finding\", gates.Options{Store: tempStore{badState}, MaxAge: 24 * time.Hour, Now: now}, 1, \"unsupported_state\"},\" -- internal/gates/check_test.go:318"
 body: |
   ## Acceptance
 

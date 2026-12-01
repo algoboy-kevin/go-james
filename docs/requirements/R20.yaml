@@ -13,12 +13,12 @@ criteria:
     text: "a new provider is added by implementing the adapter contract"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestAdaptersSameFlags(t *testing.T) {\" -- internal/adapter/adapter_test.go:93"
+    evidence: "\"{\"stub-third\", func() adapter.Adapter { return newFake(\"stub-third\") }},\" -- internal/adapter/adapter_test.go:188"
   - id: "R20.2"
     text: "the verb surface does not change"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestAdaptersSameFlags(t *testing.T) {\" -- internal/adapter/adapter_test.go:93"
+    evidence: "\"t.Run(tc.name, func(t *testing.T) { runContractSuite(t, tc.make()) })\" -- internal/adapter/adapter_test.go:190"
 body: |
   ## Acceptance
 

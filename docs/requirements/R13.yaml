@@ -13,12 +13,12 @@ criteria:
     text: "`status` prints counts by state and cost"
     state: passed
     evidence_level: unit
-    evidence: "\"if action.Code == \"\" || len(action.Steps) == 0 || len(action.Steps) != len(next.Next(next.Input{Findings: result.Findings}).Steps) {\" -- internal/status/dashboard_test.go:213"
+    evidence: "\"if wantCounts[row.State] != row.Count {\" -- internal/status/dashboard_test.go:172"
   - id: "R13.2"
     text: "`status` reports stale cards and mismatches"
     state: passed
     evidence_level: unit
-    evidence: "\"if action.Code == \"\" || len(action.Steps) == 0 || len(action.Steps) != len(next.Next(next.Input{Findings: result.Findings}).Steps) {\" -- internal/status/dashboard_test.go:213"
+    evidence: "\"if !equalStrings(got.Stale, wantStale) {\" -- internal/status/dashboard_test.go:178"
   - id: "R13.3"
     text: "`status` prints the next action"
     state: passed

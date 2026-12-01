@@ -13,17 +13,17 @@ criteria:
     text: "every adapter accepts `--account`"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestSecretShapedValueRefused(t *testing.T) {\" -- internal/adapter/adapter_test.go:141"
+    evidence: "\"for _, flag := range []string{adapter.AccountFlag, adapter.RegionFlag, adapter.HowFlag, adapter.PlanFlag, adapter.YesFlag} {\" -- internal/adapter/adapter_test.go:113"
   - id: "R11.2"
     text: "`--region` is repeatable on every adapter"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestSecretShapedValueRefused(t *testing.T) {\" -- internal/adapter/adapter_test.go:141"
+    evidence: "\"if !contains(tc.got.Repeatable, adapter.RegionFlag) {\" -- internal/adapter/adapter_test.go:118"
   - id: "R11.3"
     text: "no adapter accepts a secret value"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestSecretShapedValueRefused(t *testing.T) {\" -- internal/adapter/adapter_test.go:141"
+    evidence: "\"t.Fatalf(\"Validate(%s) accepted a secret-shaped value\", tc.op)\" -- internal/adapter/adapter_test.go:162"
 body: |
   ## Acceptance
 

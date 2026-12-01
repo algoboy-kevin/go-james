@@ -13,17 +13,17 @@ criteria:
     text: "both `aws` and `digitalocean` adapters exist"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestAdaptersSameFlags(t *testing.T) {\" -- internal/adapter/adapter_test.go:93"
+    evidence: "\"t.Fatalf(\"missing registered providers %v; providers=%v\", want, env.Providers)\" -- internal/cmd/root_adapters_test.go:42"
   - id: "R10.2"
     text: "both expose the same four operations"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestAdaptersSameFlags(t *testing.T) {\" -- internal/adapter/adapter_test.go:93"
+    evidence: "\"for _, op := range []string{adapter.ObserveOp, adapter.ProposeOp, adapter.StartOp, adapter.StopOp} {\" -- internal/adapter/adapter_test.go:108"
   - id: "R10.3"
     text: "both accept the same flag names"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestAdaptersSameFlags(t *testing.T) {\" -- internal/adapter/adapter_test.go:93"
+    evidence: "\"for _, flag := range []string{adapter.AccountFlag, adapter.RegionFlag, adapter.HowFlag, adapter.PlanFlag, adapter.YesFlag} {\" -- internal/adapter/adapter_test.go:113"
 body: |
   ## Acceptance
 

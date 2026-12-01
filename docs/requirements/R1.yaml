@@ -13,12 +13,12 @@ criteria:
     text: "`james init` creates `~/.james/` and its config"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestInitNoOverwrite(t *testing.T) {\" -- internal/cmd/init_test.go:149"
+    evidence: "\"if findings := validate.Files([]string{files[0]}); validate.HasErrors(findings) {\" -- internal/cmd/init_test.go:122"
   - id: "R1.2"
     text: "an existing card is neither moved nor overwritten"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestInitNoOverwrite(t *testing.T) {\" -- internal/cmd/init_test.go:149"
+    evidence: "\"assertSameBytes(t, path, tc.seed[rel])\" -- internal/cmd/init_test.go:217"
 body: |
   ## Acceptance
 
