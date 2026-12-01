@@ -1,10 +1,10 @@
 {
   "card": "JMS-15",
   "task_id": "t_07cd1ab6",
-  "pr": "",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/19",
   "branch": "jms/JMS-15-aws-sync",
   "base": "wave/5-aws-adapter",
-  "commit": "",
+  "commit": "823ad71a7ebd45869625eb95082ec56dcabc00ac",
   "changed": [
     "internal/adapter/aws.go",
     "internal/adapter/aws_test.go",
@@ -13,7 +13,7 @@
     "handoff/JMS-15.json"
   ],
   "summary": "Added an in-process AWS EC2 adapter (canned facts, named account only, repeatable --region, truthful --how, ErrDeniedRead, plan-gated start/stop) and a read-only sync verb that prints propose.Diff proposals naming the observing command, maps a denied read to the A6 denied_read UNKNOWN warning and skips a fresh read under --max-age with status.Stale semantics. Nothing is written.",
-  "gates": "",
+  "gates": "green at commit 823ad71a7ebd45869625eb95082ec56dcabc00ac: GOFLAGS=-mod=readonly GOMAXPROCS=2 go test -p 1 -count=1 ./internal/adapter/ ./cmd/james/ -> 'ok  github.com/algoboy-kevin/go-james/internal/adapter 0.247s' and 'ok  github.com/algoboy-kevin/go-james/cmd/james 0.259s', exit 0; gofmt -l . -> no output, exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go vet -p 1 ./... -> no output, exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go build -p 1 ./... -> no output, exit 0. CI: gh pr checks 19 -> 'full test suite (linux) pass 23s' and 'gofmt, vet, build, race pass 53s', exit 0.",
   "not_proven": [
     "No live cloud call and no AWS implementation of any kind: the adapter is an in-process fake (no SDK, no HTTP, no credentials, no clock). Real EC2 behaviour is unproven.",
     "No end-to-end CLI: internal/cmd/root.go still registers the bootstrap sync stub and is outside the write roots, so the real james binary cannot run sync yet; the verb is proven in-process by the package tests.",
