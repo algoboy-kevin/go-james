@@ -1,0 +1,1 @@
+schema=1 command=doctor ok=true fields=store_ok,card_count,unmanaged_count,schema_version,unmanaged,duplicate_ids,findings,health_findings

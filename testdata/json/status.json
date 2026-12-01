@@ -1,0 +1,1 @@
+{"schema":1,"command":"status","ok":true,"total":1,"counts":[{"state":"active","count":1}],"costs":[{"card":"fixture","per_day":"2.40","finding":{"code":"","severity":"","message":"","fix":""}}],"stale":[],"mismatches":[],"findings":[],"derived_findings":[],"next":{"code":"fixture_code","reason":"fixture reason","files":["fixture"],"steps":["fixture step"]}}

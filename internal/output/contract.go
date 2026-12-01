@@ -1,0 +1,80 @@
+package output
+
+import "sort"
+
+// ContractVersion is the version of the frozen --json surface. It is pinned to
+// SchemaVersion: the surface is versioned, and moving either number is a
+// breaking change to a public wire format (PRD §14). TestContractVersionPin
+// fails if one moves and the other does not.
+const ContractVersion = 1
+
+// Verb is one JSON-capable verb on the root command: its name and the ordered
+// names of the payload members BuildEnvelope writes after the shared header.
+// The order is part of the contract, not a convenience: a viewer may rely on
+// it, and a verb may not re-order its payload without a contract change.
+type Verb struct {
+	Name   string
+	Fields []string
+}
+
+// Contract is a snapshot of the frozen surface: the version and every verb
+// that carries --json on the root command, each with its payload field order.
+type Contract struct {
+	Version int
+	Verbs   []Verb
+}
+
+// Registry returns a fresh Contract describing every verb on the root command
+// that declares --json, each with the payload field order its emitEnvelope call
+// sites use. The value is built on every call and the package holds no
+// package-level state, so a caller may copy or reorder it freely.
+//
+// Field order is read from the output.Field{...} arguments at each
+// emitEnvelope call site in internal/cmd; testdata/json/<verb>.json pins the
+// result so a change cannot pass unnoticed.
+func Registry() Contract {
+	verbs := []Verb{
+		{Name: "adapters", Fields: []string{"providers", "flags"}},
+		{Name: "check", Fields: []string{"findings"}},
+		{Name: "doctor", Fields: []string{
+			"store_ok", "card_count", "unmanaged_count", "schema_version",
+			"unmanaged", "duplicate_ids", "findings", "health_findings",
+		}},
+		{Name: "list", Fields: []string{"cards", "findings"}},
+		{Name: "next", Fields: []string{"action"}},
+		{Name: "observe", Fields: []string{"card", "field", "how"}},
+		{Name: "set", Fields: []string{"card", "field", "value"}},
+		{Name: "show", Fields: []string{"card", "body", "section", "cost_per_day", "findings"}},
+		{Name: "status", Fields: []string{
+			"total", "counts", "costs", "stale", "mismatches",
+			"findings", "derived_findings", "next",
+		}},
+		{Name: "sync", Fields: []string{
+			"adapter", "account", "regions", "max_age",
+			"proposals", "skipped", "findings",
+		}},
+		{Name: "validate", Fields: []string{"findings"}},
+		{Name: "version", Fields: []string{"version"}},
+	}
+	sort.Slice(verbs, func(i, j int) bool { return verbs[i].Name < verbs[j].Name })
+	return Contract{Version: ContractVersion, Verbs: verbs}
+}
+
+// Lookup returns the contract entry registered under name. The second result
+// is false when no JSON-capable verb carries that name.
+func (c Contract) Lookup(name string) (Verb, bool) {
+	for _, verb := range c.Verbs {
+		if verb.Name == name {
+			return verb, true
+		}
+	}
+	return Verb{}, false
+}
+
+// HasVerb reports whether name is a JSON-capable verb on the contract. It is
+// the contains lookup a caller uses to check the registry against the root
+// command without a second enumeration.
+func (c Contract) HasVerb(name string) bool {
+	_, ok := c.Lookup(name)
+	return ok
+}
