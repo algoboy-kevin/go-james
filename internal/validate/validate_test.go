@@ -1,0 +1,360 @@
+package validate_test
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+
+	"github.com/algoboy-kevin/go-james/cmd/james"
+	"github.com/algoboy-kevin/go-james/internal/model"
+	"github.com/algoboy-kevin/go-james/internal/output"
+	"github.com/algoboy-kevin/go-james/internal/validate"
+)
+
+const validCard = `---
+id: aws-prod-01
+name: prod web
+adapter: ec2
+declared:
+  purpose: web tier
+  notes: owner notes
+  keep: true
+  key_pointer: ops/prod
+  login_user: ubuntu
+  port: 22
+  route: ssh bastion
+  hourly_rate: "0.10"
+  monthly_rate: "72.00"
+  rate_source: catalog
+  desired_build: v1
+observed:
+  state: running
+  address: 1.2.3.4
+  size: t3.small
+  specs: 2cpu
+  running_build: v1
+  provider_id: i-123
+change_log:
+  - field: state
+    verb: observe
+    how: "aws ec2 describe-instances"
+    at: "2026-12-01T00:00:00Z"
+---
+# prod web
+`
+
+const validConfig = `schema_version: 1
+adapters:
+  - name: ec2
+    account: prod-profile
+    regions:
+      - us-east-1
+defaults:
+  adapter: ec2
+  max_age: 24h
+  cost_source: catalog
+`
+
+func write(t *testing.T, dir, name, body string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+	return path
+}
+
+func codes(findings []model.Finding) []string {
+	out := make([]string, 0, len(findings))
+	for _, f := range findings {
+		out = append(out, f.Code)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func hasCode(findings []model.Finding, want string) bool {
+	for _, f := range findings {
+		if f.Code == want {
+			return true
+		}
+	}
+	return false
+}
+
+func fieldOf(findings []model.Finding, code string) string {
+	for _, f := range findings {
+		if f.Code == code {
+			return f.Field
+		}
+	}
+	return ""
+}
+
+func TestFile(t *testing.T) {
+	cases := []struct {
+		name     string
+		fileName string
+		body     string
+		want     []string
+		field    map[string]string
+	}{
+		{
+			name: "valid card", fileName: "aws-prod-01.md", body: validCard,
+		},
+		{
+			name: "bad rate source", fileName: "aws-prod-01.md",
+			body:  strings.Replace(validCard, "rate_source: catalog", "rate_source: bogus", 1),
+			want:  []string{"enum_violation"},
+			field: map[string]string{"enum_violation": "declared.rate_source"},
+		},
+		{
+			name: "derived field typed", fileName: "aws-prod-01.md",
+			body:  strings.Replace(validCard, "  purpose: web tier", "  cost_per_day: \"1.00\"\n  purpose: web tier", 1),
+			want:  []string{"derived_field_typed"},
+			field: map[string]string{"derived_field_typed": "declared.cost_per_day"},
+		},
+		{
+			name: "observed field under declared", fileName: "aws-prod-01.md",
+			body:  strings.Replace(validCard, "  purpose: web tier", "  state: stopped\n  purpose: web tier", 1),
+			want:  []string{"field_owner_violation"},
+			field: map[string]string{"field_owner_violation": "declared.state"},
+		},
+		{
+			name: "bad id and filename", fileName: "wrong-name.md",
+			body:  strings.Replace(validCard, "id: aws-prod-01", "id: AWS_PROD", 1),
+			want:  []string{"pattern_mismatch", "id_filename_mismatch"},
+			field: map[string]string{"pattern_mismatch": "id", "id_filename_mismatch": "id"},
+		},
+		{
+			name: "missing required field", fileName: "aws-prod-01.md",
+			body:  strings.Replace(validCard, "  purpose: web tier\n", "", 1),
+			want:  []string{"missing_field"},
+			field: map[string]string{"missing_field": "declared.purpose"},
+		},
+		{
+			name: "wrong change verb owner", fileName: "aws-prod-01.md",
+			body:  strings.Replace(validCard, "  - field: state\n    verb: observe", "  - field: purpose\n    verb: observe", 1),
+			want:  []string{"field_owner_violation"},
+			field: map[string]string{"field_owner_violation": "change_log.purpose"},
+		},
+		{
+			name: "observe without how", fileName: "aws-prod-01.md",
+			body:  strings.Replace(validCard, "    how: \"aws ec2 describe-instances\"\n", "", 1),
+			want:  []string{"missing_how"},
+			field: map[string]string{"missing_how": "change_log.state.how"},
+		},
+		{
+			name: "unknown field", fileName: "aws-prod-01.md",
+			body:  strings.Replace(validCard, "  purpose: web tier", "  surprise: 1\n  purpose: web tier", 1),
+			want:  []string{"invalid_yaml"},
+			field: map[string]string{"invalid_yaml": "declared.surprise"},
+		},
+		{
+			name: "valid config", fileName: "config.yaml", body: validConfig,
+		},
+		{
+			name: "bad cost source", fileName: "config.yaml",
+			body:  strings.Replace(validConfig, "cost_source: catalog", "cost_source: guess", 1),
+			want:  []string{"enum_violation"},
+			field: map[string]string{"enum_violation": "defaults.cost_source"},
+		},
+		{
+			name: "bad max age", fileName: "config.yaml",
+			body:  strings.Replace(validConfig, "max_age: 24h", `max_age: "24"`, 1),
+			want:  []string{"pattern_mismatch"},
+			field: map[string]string{"pattern_mismatch": "defaults.max_age"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := write(t, dir, tc.fileName, tc.body)
+			findings := validate.File(path)
+			if len(tc.want) == 0 {
+				if len(findings) != 0 {
+					t.Fatalf("findings = %+v, want none", findings)
+				}
+				if validate.HasErrors(findings) {
+					t.Fatal("HasErrors = true for a clean document")
+				}
+				return
+			}
+			if !validate.HasErrors(findings) {
+				t.Fatal("HasErrors = false, want true")
+			}
+			for _, want := range tc.want {
+				if !hasCode(findings, want) {
+					t.Errorf("codes = %v, want %q", codes(findings), want)
+				}
+			}
+			for _, f := range findings {
+				if f.Card != path {
+					t.Errorf("finding card = %q, want %q", f.Card, path)
+				}
+				if f.Field == "" || f.Message == "" || f.Fix == "" {
+					t.Errorf("finding %+v needs a non-empty path, field, message and fix", f)
+				}
+			}
+			for code, field := range tc.field {
+				if got := fieldOf(findings, code); got != field {
+					t.Errorf("%s field = %q, want %q (all %+v)", code, got, field, findings)
+				}
+			}
+		})
+	}
+}
+
+func TestFilesCollectsAllAndSorts(t *testing.T) {
+	dir := t.TempDir()
+	bad := write(t, dir, "b-bad.md", strings.Replace(validCard, "rate_source: catalog", "rate_source: bogus", 1))
+	clean := write(t, dir, "a-clean.md", validCard)
+	missing := filepath.Join(dir, "missing.md")
+
+	findings := validate.Files([]string{bad, missing, clean})
+	if len(findings) < 2 {
+		t.Fatalf("findings = %+v, want at least one from the bad card and one unreadable path", findings)
+	}
+	if !hasCode(findings, "unreadable_file") || !hasCode(findings, "enum_violation") {
+		t.Fatalf("codes = %v, want unreadable_file and enum_violation", codes(findings))
+	}
+	for i := 1; i < len(findings); i++ {
+		if findings[i-1].Card > findings[i].Card ||
+			(findings[i-1].Card == findings[i].Card && findings[i-1].Field > findings[i].Field) {
+			t.Fatalf("findings are not sorted by (path, field): %+v", findings)
+		}
+	}
+}
+
+func TestFilesWritesNothing(t *testing.T) {
+	dir := t.TempDir()
+	path := write(t, dir, "aws-prod-01.md", strings.Replace(validCard, "rate_source: catalog", "rate_source: bogus", 1))
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entriesBefore, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validate.Files([]string{path})
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatal("validate rewrote the supplied card")
+	}
+	entriesAfter, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entriesBefore) != len(entriesAfter) {
+		t.Fatalf("directory entries = %d, want %d (zero store writes)", len(entriesAfter), len(entriesBefore))
+	}
+	for i := range entriesBefore {
+		if entriesBefore[i].Name() != entriesAfter[i].Name() {
+			t.Fatalf("new file %q appeared", entriesAfter[i].Name())
+		}
+	}
+}
+
+// TestValidateVerbExit proves the reviewer-runnable acceptance at the command
+// layer: a seeded invalid card prints path, field and fix and exits non-zero,
+// while a clean card exits 0. The verb is mounted on a fresh cobra root so
+// root.go (a JMS-3 file outside this card's write roots) is untouched.
+func TestValidateVerbExit(t *testing.T) {
+	runVerb := func(t *testing.T, args ...string) (int, string, string) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		root := &cobra.Command{Use: "james", SilenceErrors: true, SilenceUsage: true}
+		root.SetOut(&stdout)
+		root.SetErr(&stderr)
+		root.AddCommand(james.NewValidateVerb())
+		root.SetArgs(args)
+		err := root.Execute()
+		return james.ExitCode(err), stdout.String(), stderr.String()
+	}
+
+	dir := t.TempDir()
+	bad := write(t, dir, "aws-prod-01.md",
+		strings.Replace(validCard, "rate_source: catalog", "rate_source: bogus", 1))
+	before, err := os.ReadFile(bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("text findings and non-zero exit", func(t *testing.T) {
+		code, stdout, stderr := runVerb(t, "validate", bad)
+		if code != james.ExitFindings || code == james.ExitOK {
+			t.Fatalf("exit = %d, want %d", code, james.ExitFindings)
+		}
+		for _, want := range []string{bad, "declared.rate_source", "enum_violation", "fix:"} {
+			if !strings.Contains(stdout, want) {
+				t.Errorf("stdout %q does not contain %q", stdout, want)
+			}
+		}
+		if stderr != "" {
+			t.Errorf("stderr = %q, want empty", stderr)
+		}
+		after, err := os.ReadFile(bad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(before) != string(after) {
+			t.Fatal("validate rewrote the seeded card")
+		}
+	})
+
+	t.Run("json envelope", func(t *testing.T) {
+		code, stdout, _ := runVerb(t, "validate", "--json", bad)
+		if code != james.ExitFindings {
+			t.Fatalf("exit = %d, want %d", code, james.ExitFindings)
+		}
+		line := []byte(strings.TrimSuffix(stdout, "\n"))
+		if err := output.CheckEnvelope(line, "validate"); err != nil {
+			t.Fatalf("CheckEnvelope: %v (%s)", err, line)
+		}
+		_, fields, err := output.DecodeEnvelope(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := fields["findings"]; !ok {
+			t.Fatalf("envelope has no findings member: %s", line)
+		}
+		if raw, ok := fields["error"]; !ok {
+			t.Fatalf("envelope has no error member: %s", line)
+		} else if err := output.ValidateFinding(raw); err != nil {
+			t.Fatalf("error finding: %v", err)
+		}
+	})
+
+	t.Run("clean card exits zero", func(t *testing.T) {
+		clean := write(t, dir, "clean-01.md", strings.Replace(validCard, "id: aws-prod-01", "id: clean-01", 1))
+		code, stdout, _ := runVerb(t, "validate", clean)
+		if code != james.ExitOK {
+			t.Fatalf("exit = %d, want 0 (stdout %q)", code, stdout)
+		}
+	})
+
+	t.Run("no paths refuses with an envelope", func(t *testing.T) {
+		code, stdout, stderr := runVerb(t, "validate", "--json")
+		if code != james.ExitFindings {
+			t.Fatalf("exit = %d, want %d", code, james.ExitFindings)
+		}
+		if stderr != "" {
+			t.Errorf("stderr = %q, want empty", stderr)
+		}
+		if err := output.CheckEnvelope([]byte(strings.TrimSuffix(stdout, "\n")), "validate"); err != nil {
+			t.Fatalf("CheckEnvelope: %v (%s)", err, stdout)
+		}
+		if !strings.Contains(stdout, "validate") {
+			t.Errorf("refusal message %q does not name the verb", stdout)
+		}
+	})
+}
