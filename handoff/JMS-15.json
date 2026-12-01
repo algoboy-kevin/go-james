@@ -1,0 +1,36 @@
+{
+  "card": "JMS-15",
+  "task_id": "t_07cd1ab6",
+  "pr": "",
+  "branch": "jms/JMS-15-aws-sync",
+  "base": "wave/5-aws-adapter",
+  "commit": "",
+  "changed": [
+    "internal/adapter/aws.go",
+    "internal/adapter/aws_test.go",
+    "cmd/james/sync.go",
+    "cmd/james/sync_test.go",
+    "handoff/JMS-15.json"
+  ],
+  "summary": "Added an in-process AWS EC2 adapter (canned facts, named account only, repeatable --region, truthful --how, ErrDeniedRead, plan-gated start/stop) and a read-only sync verb that prints propose.Diff proposals naming the observing command, maps a denied read to the A6 denied_read UNKNOWN warning and skips a fresh read under --max-age with status.Stale semantics. Nothing is written.",
+  "gates": "",
+  "not_proven": [
+    "No live cloud call and no AWS implementation of any kind: the adapter is an in-process fake (no SDK, no HTTP, no credentials, no clock). Real EC2 behaviour is unproven.",
+    "No end-to-end CLI: internal/cmd/root.go still registers the bootstrap sync stub and is outside the write roots, so the real james binary cannot run sync yet; the verb is proven in-process by the package tests.",
+    "No sync --apply, start or stop write path; nothing is written to a card or a cloud (out of this wave's scope).",
+    "go test -race was not run locally (CI-only per the card, 8-core shared host).",
+    "The fake has one canned EC2 instance: --region is accepted, repeatable and reaches the adapter (ReadRegions), but the same facts are reported for every region; no per-region EC2 behaviour is proven.",
+    "Propose diffs the canned facts against no card and reports every observed field as new; the sync verb is the only caller with a card and it diffs in-process.",
+    "Secret refusal is a shape heuristic on names and --how tokens, not entropy analysis of real credentials.",
+    "No owner acceptance, release tag, board mutation or david item state change; R7, R9 and R18 remain draft/not_run as david owns them.",
+    "internal/adapter/adapter.go's package comment still says neither AWS nor DigitalOcean is implemented in this package; aws.go implements AWS. adapter.go is outside the write roots and needs a one-line doc update."
+  ],
+  "deviations": [
+    "aws.go is package adapter (the write root is internal/adapter/aws.go), so the type is adapter.AWS; a subpackage would make internal/adapter a multi-package directory and break the build.",
+    "The observing --how is 'james sync --adapter <name>', the command that actually ran, because the fake observes in-process. A real adapter may return its own API command as Observation.How; sync prints the adapter's value, never one it invents.",
+    "The verb has no --how flag: the README surface is --adapter, --account, --region, --max-age and --json, and the command's own name is the truthful source for an in-process fake.",
+    "--adapter all skips a card whose provider is not registered, prints a skip line and exits 0; a specific unknown --adapter is a cannot-run refusal (exit 2, unknown_adapter).",
+    "A text-mode refusal prints internal/cmd's generic --help fix hint until the file moves into internal/cmd (the staged package main cannot use refusalError/exitStatus); the move restores the refusal's own fix line.",
+    "No defaultSyncDeps helper: runSync resolves a nil store and a nil factory, so the file has no unused default."
+  ]
+}
