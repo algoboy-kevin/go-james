@@ -1,14 +1,14 @@
-package james
+package cmd
 
 import (
 	"fmt"
 	"io"
-	"runtime/debug"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/algoboy-kevin/go-james/internal/output"
+	"github.com/algoboy-kevin/go-james/internal/version"
 )
 
 // NewRootCmd builds the james command tree from the verb surface in PRD §10
@@ -132,7 +132,7 @@ func newVersionCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: name, Short: "print the version"}
 	cmd.Flags().Bool("json", false, "print one versioned JSON envelope")
 	cmd.RunE = func(c *cobra.Command, args []string) error {
-		v := buildVersion()
+		v := version.Version()
 		json, err := c.Flags().GetBool("json")
 		if err != nil {
 			return &verbError{name: name, err: err}
@@ -149,15 +149,6 @@ func newVersionCmd() *cobra.Command {
 		return nil
 	}
 	return cmd
-}
-
-// buildVersion reports build metadata; it never invents a release number
-// (D11 is still open).
-func buildVersion() string {
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-		return info.Main.Version
-	}
-	return "(devel)"
 }
 
 func bindString(c *cobra.Command, name, def, help string) {

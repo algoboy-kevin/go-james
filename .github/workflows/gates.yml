@@ -1,0 +1,98 @@
+name: gates
+
+# The gates run HERE, not on the shared laptop that is also writing code:
+# four children running `go test -race ./...` at once is what drove the host to
+# a load average of 17 and got a child's gate chain SIGTERM'd mid-run.
+#
+# pull_request only: this job never merges, never pushes, never publishes. The
+# parent reads the check and decides; merging stays a human/parent step.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    # wave/* so a card PR into a wave branch is gated too: the children open
+    # their PRs against the wave branch, and without this line those PRs run no
+    # checks at all (found on wave 6: PR #39 reported "no checks").
+    branches: [development, main, "wave/**"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push supersedes the run for that PR instead of stacking minute-long
+  # duplicate suites behind it.
+  group: gates-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: gofmt, vet, build, race
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "gofmt found unformatted files:"; echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet -p 2 ./...
+
+      - name: go build
+        run: CGO_ENABLED=0 go build ./...
+
+      - name: go test (race)
+        run: go test -p 2 -race -count=1 ./...
+
+      - name: workflow YAML is valid (actionlint)
+        # Workflow files are code that no Go test touches: a deprecated action
+        # runtime or a wrong input is only found when a release runs, which is
+        # the worst moment. actionlint parses every file under .github/workflows
+        # against the Actions schema and the known-action metadata.
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@latest
+          "$(go env GOPATH)/bin/actionlint" -color .github/workflows/*.yml
+
+      - name: shell scripts parse
+        # release.sh is a wrapper around goreleaser; a syntax error there is only
+        # found when someone cuts a release, which is the worst time.
+        run: |
+          shopt -s nullglob
+          for f in scripts/*.sh; do
+            echo "bash -n $f"; bash -n "$f"
+          done
+
+  full:
+    name: full test suite (linux)
+    needs: go
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # make test is the Makefile's own full suite (-p 1, cold cache). This job
+      # proves the wrapper the release path uses, not only the Go toolchain's
+      # invocation, and it runs the same module on linux without the race
+      # detector so a race-only failure cannot hide a plain one.
+      - name: make test
+        run: make test

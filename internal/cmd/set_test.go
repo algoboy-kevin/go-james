@@ -1,4 +1,4 @@
-package james
+package cmd
 
 import (
 	"bytes"

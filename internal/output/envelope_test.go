@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/algoboy-kevin/go-james/cmd/james"
+	"github.com/algoboy-kevin/go-james/internal/cmd"
 	"github.com/algoboy-kevin/go-james/internal/output"
 )
 
@@ -35,24 +35,24 @@ var jsonExpectations = map[string]struct {
 	exit int
 	ok   bool
 }{
-	"adapters": {james.ExitFindings, false},
-	"check":    {james.ExitFindings, false},
-	"doctor":   {james.ExitFindings, false},
-	"list":     {james.ExitFindings, false},
-	"next":     {james.ExitFindings, false},
-	"observe":  {james.ExitFindings, false},
-	"set":      {james.ExitFindings, false},
-	"show":     {james.ExitFindings, false},
-	"status":   {james.ExitFindings, false},
-	"sync":     {james.ExitFindings, false},
-	"validate": {james.ExitFindings, false},
-	"version":  {james.ExitOK, true},
+	"adapters": {cmd.ExitFindings, false},
+	"check":    {cmd.ExitFindings, false},
+	"doctor":   {cmd.ExitFindings, false},
+	"list":     {cmd.ExitFindings, false},
+	"next":     {cmd.ExitFindings, false},
+	"observe":  {cmd.ExitFindings, false},
+	"set":      {cmd.ExitFindings, false},
+	"show":     {cmd.ExitFindings, false},
+	"status":   {cmd.ExitFindings, false},
+	"sync":     {cmd.ExitFindings, false},
+	"validate": {cmd.ExitFindings, false},
+	"version":  {cmd.ExitOK, true},
 }
 
 // rootVerbs is the enumeration: the cobra root, not a hand-written verb list.
 func rootVerbs(t *testing.T) []string {
 	t.Helper()
-	root := james.NewRootCmd(io.Discard, io.Discard)
+	root := cmd.NewRootCmd(io.Discard, io.Discard)
 	names := make([]string, 0, len(jsonExpectations)+len(nonJSONVerbs))
 	for _, cmd := range root.Commands() {
 		names = append(names, cmd.Name())
@@ -66,12 +66,12 @@ func rootVerbs(t *testing.T) []string {
 
 func run(args ...string) (int, string, string) {
 	var stdout, stderr bytes.Buffer
-	code := james.Execute(args, &stdout, &stderr)
+	code := cmd.Execute(args, &stdout, &stderr)
 	return code, stdout.String(), stderr.String()
 }
 
 func TestJsonEnvelopeAllVerbs(t *testing.T) {
-	root := james.NewRootCmd(io.Discard, io.Discard)
+	root := cmd.NewRootCmd(io.Discard, io.Discard)
 	for _, name := range rootVerbs(t) {
 		t.Run(name, func(t *testing.T) {
 			found, _, err := root.Find([]string{name})
@@ -149,13 +149,13 @@ func TestExitCodeMap(t *testing.T) {
 		stdout bool // expect non-empty stdout
 		stderr bool // expect non-empty stderr
 	}{
-		{"success", []string{"version", "--json"}, james.ExitOK, true, false},
-		{"success text", []string{"version"}, james.ExitOK, true, false},
-		{"refusal", []string{"list", "--json"}, james.ExitFindings, true, false},
-		{"init preview", []string{"init", "--dry-run", "--store", t.TempDir()}, james.ExitOK, true, false},
-		{"bad flag", []string{"list", "--not-a-flag"}, james.ExitUsage, false, true},
-		{"unknown verb", []string{"bogus"}, james.ExitUsage, false, true},
-		{"no args", nil, james.ExitUsage, false, true},
+		{"success", []string{"version", "--json"}, cmd.ExitOK, true, false},
+		{"success text", []string{"version"}, cmd.ExitOK, true, false},
+		{"refusal", []string{"list", "--json"}, cmd.ExitFindings, true, false},
+		{"init preview", []string{"init", "--dry-run", "--store", t.TempDir()}, cmd.ExitOK, true, false},
+		{"bad flag", []string{"list", "--not-a-flag"}, cmd.ExitUsage, false, true},
+		{"unknown verb", []string{"bogus"}, cmd.ExitUsage, false, true},
+		{"no args", nil, cmd.ExitUsage, false, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -171,11 +171,11 @@ func TestExitCodeMap(t *testing.T) {
 			}
 		})
 	}
-	if got := james.ExitCode(nil); got != james.ExitOK {
-		t.Errorf("ExitCode(nil) = %d, want %d", got, james.ExitOK)
+	if got := cmd.ExitCode(nil); got != cmd.ExitOK {
+		t.Errorf("ExitCode(nil) = %d, want %d", got, cmd.ExitOK)
 	}
-	if got := james.ExitCode(fmt.Errorf("cannot run")); got != james.ExitUsage {
-		t.Errorf("ExitCode(unknown) = %d, want %d", got, james.ExitUsage)
+	if got := cmd.ExitCode(fmt.Errorf("cannot run")); got != cmd.ExitUsage {
+		t.Errorf("ExitCode(unknown) = %d, want %d", got, cmd.ExitUsage)
 	}
 }
 

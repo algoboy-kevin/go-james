@@ -1,8 +1,8 @@
-// Package james is the command surface (ARCHITECTURE A7). This file binds the
+// Package cmd is the james command surface (ARCHITECTURE A7). This file binds the
 // observe verb to the pure evidence resolver and the single-writer ownership
 // table. The command does no file, cloud or clock I/O of its own: every gate
 // runs before the injected sink is reached, so a refusal cannot write.
-package james
+package cmd
 
 import (
 	"fmt"
