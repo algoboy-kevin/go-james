@@ -1,0 +1,23 @@
+id: "R3"
+title: "observe requires --how and writes observed fields only"
+statement: "`james observe` shall require a `--how` text and shall write observed fields only."
+rationale: "Observed truth needs a named source, and the verb must not cross into declared truth (PRD §6 rules 1 and 3; ARCHITECTURE A5)."
+priority: must
+phase: "1.0.0"
+state: draft
+features: ["F1"]
+needs: []
+blocked: false
+criteria:
+  - id: "R3.1"
+    text: "`observe` requires a `--how` text"
+    state: not_run
+    evidence_level: none
+  - id: "R3.2"
+    text: "`observe` writes observed fields only"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  `observe` without `--how` and with a guess form both write nothing; a declared field targeted by `observe` is refused. No run exists yet.

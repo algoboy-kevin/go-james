@@ -1,0 +1,23 @@
+id: "R4"
+title: "validate reports every invalid card with path, field and fix and exits non-zero"
+statement: "When `validate` runs, `james` shall report every invalid card with path, field and fix and exit non-zero."
+rationale: "An agent must be able to repair a card from the report alone (PRD §7; ARCHITECTURE A6)."
+priority: must
+phase: "1.0.0"
+state: draft
+features: ["F1", "F3"]
+needs: []
+blocked: false
+criteria:
+  - id: "R4.1"
+    text: "every invalid card is reported with path, field and fix"
+    state: not_run
+    evidence_level: none
+  - id: "R4.2"
+    text: "`validate` exits non-zero on an invalid card"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  A seeded invalid card yields path, field and fix and a non-zero exit; a valid store exits zero. No run exists yet.

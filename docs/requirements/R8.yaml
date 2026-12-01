@@ -1,0 +1,23 @@
+id: "R8"
+title: "a billed action prints a plan id and applies only with --yes and that id"
+statement: "Before any billed action, `james` shall print a plan with an id; applying it shall require `--yes` and that exact id."
+rationale: "A printed plan is the only thing the owner approves; the exact id makes the confirmation a match, not a word (PRD §7, §9 step 4; ARCHITECTURE A9)."
+priority: must
+phase: "1.0.0"
+state: draft
+features: ["F4"]
+needs: []
+blocked: false
+criteria:
+  - id: "R8.1"
+    text: "a billed action prints a plan with an id"
+    state: not_run
+    evidence_level: none
+  - id: "R8.2"
+    text: "applying requires `--yes` and that exact id"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  Without `--yes --plan <id>` nothing is written; a stale or different id is refused with a fresh-plan instruction. No run exists yet.

@@ -1,0 +1,23 @@
+id: "R17"
+title: "an export verb produces a portable backup of the local store"
+statement: "An export verb shall produce a portable backup of the local store."
+rationale: "A local-only ledger needs an explicit, portable backup (PRD §6 rule 6; PRD §18 promotes requirement 17 to `S` at 1.1.0)."
+priority: should
+phase: "1.1.0"
+state: draft
+features: ["F11"]
+needs: []
+blocked: false
+criteria:
+  - id: "R17.1"
+    text: "an export verb exists"
+    state: not_run
+    evidence_level: none
+  - id: "R17.2"
+    text: "it produces a portable backup of the local store"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  A seeded store exports byte-identical card content with no derived field and no secret value. No run exists yet.

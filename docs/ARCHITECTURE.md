@@ -1,3 +1,13 @@
+---
+id: DOC2
+title: "james — architecture and task decomposition"
+kind: "architecture"
+summary: "Module layout, CLI framework, strict YAML, field ownership, gates, adapter contract, plan-gated actions, testing and release decisions for the file-backed machine store"
+state: "current"
+links: [PRD.md]
+body: ""
+---
+
 # james — architecture and task decomposition
 
 **Verdict (design only).** A single static Go CLI with pure inner packages and pluggable provider adapters is feasible against the [PRD](PRD.md) and the charter (`/Users/kevin/Documents/Github/quantlab/products/go-james.md`, a local quantlab document, not part of this public repo). This document is the technical design that precedes slice A; it assigns every PRD §13 requirement (1–20) to a task. No product code exists yet, so nothing here is claimed to compile and no command output is claimed to have run.
@@ -305,7 +315,7 @@ Tasks `JM-1`…`JM-20` are **design tasks for this architecture**, distinct from
 
 Task list (dependency order): JM-1 bootstrap (module, envelope, exit codes); JM-2 store + config + strict YAML; JM-3 schema + `validate`; JM-4 card model + field ownership; JM-5 `init`; JM-6 `new` + IDs + output; JM-7 `set`; JM-8 `observe`; JM-9 derived cost/stale/mismatch; JM-10 `check` + gates; JM-11 `status`/`next`/`doctor`/`list`/`show`; JM-12 adapter contract + stub third adapter; JM-13 AWS adapter + read-only `sync`/`propose` + `UNKNOWN`; JM-14 DigitalOcean adapter; JM-15 plan id model; JM-16 plan-gated `sync --apply`/`start`/`stop`; JM-17 export (optional); JM-18 `--json` contract freeze (slice F); JM-19 static-binary/release skeleton; JM-20 viewer-facing JSON freeze (slice F).
 
-**Not proven.** That this design compiles (no product code exists); that any library or framework choice survives a real build; that task sizes are right; that strict-decode and drift tests behave as described; that the adapter contract passes a real stub-adapter suite; that plan ids stay stable when the cloud changes; that performance holds with a cold cache (speed is `UNKNOWN` `[READ: PRD §15]`); that the shipped schemas are valid Draft 2020-12; that byte-for-byte `--json` parity with the README/PRD is achievable. `david validate docs/ARCHITECTURE.md` and `david check` are **not verified** — `david init` has not run on this repo and is a later, owner-authorized step; any unmanaged Markdown must be resolved with front matter, not by moving the file.
+**Not proven.** That this design compiles (no product code exists); that any library or framework choice survives a real build; that task sizes are right; that strict-decode and drift tests behave as described; that the adapter contract passes a real stub-adapter suite; that plan ids stay stable when the cloud changes; that performance holds with a cold cache (speed is `UNKNOWN` `[READ: PRD §15]`); that the shipped schemas are valid Draft 2020-12; that byte-for-byte `--json` parity with the README/PRD is achievable. `david validate docs/ARCHITECTURE.md` and `david check` were run on 2026-12-01 as part of the product-model migration; this file's front matter (item `DOC2`) is what keeps `david doctor` from listing it as unmanaged. Requirements 21–24 (1.1.0) are not in this decomposition: they are items `R21`–`R24` under `docs/requirements/`, with no architecture task yet.
 
 ---
 

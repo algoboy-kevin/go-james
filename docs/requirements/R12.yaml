@@ -1,0 +1,23 @@
+id: "R12"
+title: "every read verb supports --json with a versioned shape"
+statement: "Every read verb shall support `--json` with a documented versioned shape."
+rationale: "The viewer renders `james --json` and owns no facts, so the shape must be frozen and versioned (PRD §10, §11, §13 req 12; ARCHITECTURE A7)."
+priority: must
+phase: "1.0.0"
+state: draft
+features: ["F5"]
+needs: []
+blocked: false
+criteria:
+  - id: "R12.1"
+    text: "every read verb supports `--json`"
+    state: not_run
+    evidence_level: none
+  - id: "R12.2"
+    text: "the `--json` shape is documented and versioned"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  A harness enumerates the root command and applies the envelope to every read verb; the shape is pinned in a golden file. No run exists yet.

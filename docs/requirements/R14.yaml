@@ -1,0 +1,27 @@
+id: "R14"
+title: "next returns one action with reason, files and fixed steps, without writing"
+statement: "`james next` shall return one action with its reason, files to read and fixed steps, without writing."
+rationale: "One action with fixed steps is what an agent can follow; advice is not a report progress line (PRD §13 req 14; ARCHITECTURE A7)."
+priority: should
+phase: "1.0.0"
+state: draft
+features: ["F3"]
+needs: []
+blocked: false
+criteria:
+  - id: "R14.1"
+    text: "`next` returns one action"
+    state: not_run
+    evidence_level: none
+  - id: "R14.2"
+    text: "with its reason, files to read and fixed steps"
+    state: not_run
+    evidence_level: none
+  - id: "R14.3"
+    text: "`next` writes nothing"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  Every branch yields exactly one action with fixed step text; a full `next` run leaves the store byte-identical. No run exists yet.

@@ -1,0 +1,27 @@
+id: "R16"
+title: "no delete: a machine moves to destroyed with a reason and keeps its log"
+statement: "A machine shall not be deleted; it shall move to `destroyed` with a reason and keep its change log."
+rationale: "Deleting destroys evidence and loses the id; a terminal state preserves both (PRD §6 rule 4; ARCHITECTURE A6, A9)."
+priority: must
+phase: "1.0.0"
+state: draft
+features: ["F1"]
+needs: []
+blocked: false
+criteria:
+  - id: "R16.1"
+    text: "a machine is never deleted"
+    state: not_run
+    evidence_level: none
+  - id: "R16.2"
+    text: "it moves to `destroyed` with a reason"
+    state: not_run
+    evidence_level: none
+  - id: "R16.3"
+    text: "its change log is kept"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  No delete verb exists; a retired machine reaches `destroyed` with a reason and its card still holds its change log. No run exists yet.

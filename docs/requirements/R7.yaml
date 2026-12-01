@@ -1,0 +1,23 @@
+id: "R7"
+title: "sync is read-only by default and names the observing command in each proposal"
+statement: "`james sync` shall be read-only by default and print proposals naming the command that observed each change."
+rationale: "A proposal is a comparison, not a write; every observed change must trace to the command that saw it (PRD §9 step 2; ARCHITECTURE A9)."
+priority: must
+phase: "1.0.0"
+state: draft
+features: ["F2"]
+needs: []
+blocked: false
+criteria:
+  - id: "R7.1"
+    text: "`sync` is read-only by default"
+    state: not_run
+    evidence_level: none
+  - id: "R7.2"
+    text: "each proposal names the command that observed the change"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  A fake adapter returns canned facts; `sync` with no `--apply` writes zero files and each proposal carries the observing command. No run exists yet.

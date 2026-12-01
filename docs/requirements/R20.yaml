@@ -1,0 +1,23 @@
+id: "R20"
+title: "a new provider is added by implementing the adapter contract"
+statement: "A new provider shall be added by implementing the adapter contract, with no change to the verb surface."
+rationale: "Extensibility is proven by a third provider that needs no new verb (PRD §8, §13 req 20; ARCHITECTURE A8)."
+priority: should
+phase: "1.0.0"
+state: draft
+features: ["F7"]
+needs: []
+blocked: false
+criteria:
+  - id: "R20.1"
+    text: "a new provider is added by implementing the adapter contract"
+    state: not_run
+    evidence_level: none
+  - id: "R20.2"
+    text: "the verb surface does not change"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  A stub third adapter implementing the same four operations passes the same suite as `aws` and `digitalocean` with no command change. No run exists yet.

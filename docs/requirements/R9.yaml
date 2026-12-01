@@ -1,0 +1,23 @@
+id: "R9"
+title: "a denied cloud read is reported UNKNOWN, never absent or stopped"
+statement: "A denied cloud read shall be reported as `UNKNOWN`, never as an absent or stopped machine."
+rationale: "Denial is not absence; conflating them would let a refused read look like a machine that died (PRD §7; ARCHITECTURE A9)."
+priority: must
+phase: "1.0.0"
+state: draft
+features: ["F2"]
+needs: []
+blocked: false
+criteria:
+  - id: "R9.1"
+    text: "a denied cloud read is reported `UNKNOWN`"
+    state: not_run
+    evidence_level: none
+  - id: "R9.2"
+    text: "a denied read never becomes an absent or stopped machine"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  A fake adapter returns a denial; the machine keeps its card and the finding names the denied call. No run exists yet.

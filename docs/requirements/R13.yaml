@@ -1,0 +1,27 @@
+id: "R13"
+title: "status prints counts by state, cost, stale cards, mismatches and next action"
+statement: "`james status` shall print counts by state, cost, stale cards, mismatches and the next action."
+rationale: "An owner needs one screen before deciding; the next action names the step (PRD §13 req 13; ARCHITECTURE A7)."
+priority: should
+phase: "1.0.0"
+state: draft
+features: ["F3"]
+needs: []
+blocked: false
+criteria:
+  - id: "R13.1"
+    text: "`status` prints counts by state and cost"
+    state: not_run
+    evidence_level: none
+  - id: "R13.2"
+    text: "`status` reports stale cards and mismatches"
+    state: not_run
+    evidence_level: none
+  - id: "R13.3"
+    text: "`status` prints the next action"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  A seeded store produces the counts, the stale and mismatch lists and one next action. No run exists yet.

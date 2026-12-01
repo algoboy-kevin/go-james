@@ -1,0 +1,23 @@
+id: "R6"
+title: "cost, staleness and mismatch computed from a named source"
+statement: "`james` shall compute cost, staleness and mismatch from a named source and shall never store a guessed rate."
+rationale: "A second truth is forbidden; derived values are computed at read time from a named source (PRD §6 rule 2, §7; ARCHITECTURE A5)."
+priority: must
+phase: "1.0.0"
+state: draft
+features: ["F1", "F3"]
+needs: []
+blocked: false
+criteria:
+  - id: "R6.1"
+    text: "cost, staleness and mismatch are computed from a named source"
+    state: not_run
+    evidence_level: none
+  - id: "R6.2"
+    text: "no guessed rate is stored"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  No rate value is invented: a card without a named source prints `?`. No typed cost, staleness or mismatch field exists in a card. No run exists yet.

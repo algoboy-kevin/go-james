@@ -1,0 +1,23 @@
+id: "R1"
+title: "init creates the store and its config without overwriting a card"
+statement: "When `james init` runs, it shall create `~/.james/` and its config without moving or overwriting any existing card."
+rationale: "The store is local-only; its first write must not destroy what the owner already has (PRD §9 step 1; ARCHITECTURE A10)."
+priority: must
+phase: "1.0.0"
+state: draft
+features: ["F1"]
+needs: []
+blocked: false
+criteria:
+  - id: "R1.1"
+    text: "`james init` creates `~/.james/` and its config"
+    state: not_run
+    evidence_level: none
+  - id: "R1.2"
+    text: "an existing card is neither moved nor overwritten"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  Run `james init --yes` against a store that already holds one card; the card's path and bytes must be unchanged. No run exists yet, so no evidence is claimed.
