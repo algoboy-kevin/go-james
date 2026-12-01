@@ -1,0 +1,347 @@
+package james
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+
+	"github.com/algoboy-kevin/go-james/internal/fields"
+	"github.com/algoboy-kevin/go-james/internal/model"
+	"github.com/algoboy-kevin/go-james/internal/output"
+	"github.com/algoboy-kevin/go-james/internal/yamlio"
+)
+
+// fixtureBody is carried through a set unchanged: the write re-renders front
+// matter only and must never touch the Markdown part of a card.
+const fixtureBody = "# body marker\nsecond body line\n"
+
+const fixtureFront = `id: jms-1
+name: jms-1
+adapter: ec2
+declared:
+  purpose: old purpose
+  notes: old notes
+  keep: false
+  key_pointer: ssh/jms-1
+  login_user: ubuntu
+  port: 22
+  route: direct
+  hourly_rate: "10.00"
+  monthly_rate: "100.00"
+  rate_source: manual
+  desired_build: v1
+observed:
+  state: active
+  address: 10.0.0.1
+  size: small
+  specs: 1cpu
+  running_build: v1
+  provider_id: i-1
+change_log:
+  - field: state
+    verb: observe
+    how: probe
+`
+
+func newFixture(t *testing.T) (path string, original []byte) {
+	t.Helper()
+	dir := t.TempDir()
+	path = filepath.Join(dir, "jms-1.yaml")
+	original = []byte("---\n" + fixtureFront + "---\n" + fixtureBody)
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+	return path, original
+}
+
+// runSet runs the real set verb through a cobra root with the real exit-code
+// mapping and error printer. The root deliberately has only this verb: root.go
+// registration belongs to the parent, so a missing registration here would be
+// a test-harness bug, not a card failure.
+func runSet(t *testing.T, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	root := &cobra.Command{Use: "james", SilenceErrors: true, SilenceUsage: true}
+	root.SetOut(&out)
+	root.SetErr(&errOut)
+	root.SetIn(strings.NewReader(""))
+	root.AddCommand(NewSetVerb())
+	root.SetArgs(append([]string{setName}, args...))
+	err := root.Execute()
+	if err != nil {
+		code = reportError(&errOut, err)
+	}
+	return out.String(), errOut.String(), code
+}
+
+func decodeCard(t *testing.T, path string) (model.Card, string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read card: %v", err)
+	}
+	var card model.Card
+	body, findings := yamlio.Decode(path, data, &card)
+	if len(findings) != 0 {
+		t.Fatalf("written card does not strictly decode: %+v\n%s", findings, data)
+	}
+	return card, string(body)
+}
+
+func envelope(t *testing.T, stdout string) (output.Header, map[string]json.RawMessage) {
+	t.Helper()
+	h, fields, err := output.DecodeEnvelope([]byte(stdout))
+	if err != nil {
+		t.Fatalf("not one schema-1 envelope: %v; stdout=%q", err, stdout)
+	}
+	return h, fields
+}
+
+func findingOf(t *testing.T, raw json.RawMessage) output.Finding {
+	t.Helper()
+	if err := output.ValidateFinding(raw); err != nil {
+		t.Fatalf("invalid finding: %v; raw=%s", err, raw)
+	}
+	var f output.Finding
+	if err := json.Unmarshal(raw, &f); err != nil {
+		t.Fatalf("decode finding: %v", err)
+	}
+	return f
+}
+
+func declaredString(card model.Card, name string) string {
+	target := reflect.ValueOf(card.Declared)
+	t := target.Type()
+	for i := 0; i < t.NumField(); i++ {
+		if strings.Split(t.Field(i).Tag.Get("yaml"), ",")[0] != name {
+			continue
+		}
+		return fmt.Sprint(target.Field(i).Interface())
+	}
+	return ""
+}
+
+// TestSetVerbChangesDeclaredFields covers every declared field through the
+// real verb: exactly that field changes, the body and observed data survive,
+// and one append-only set entry is recorded.
+func TestSetVerbChangesDeclaredFields(t *testing.T) {
+	values := map[string]string{
+		"purpose":       "new purpose",
+		"notes":         "new notes",
+		"keep":          "true",
+		"key_pointer":   "ssh/new",
+		"login_user":    "ec2-user",
+		"port":          "2222",
+		"route":         "bastion",
+		"hourly_rate":   "12.50",
+		"monthly_rate":  "250.00",
+		"rate_source":   "catalog",
+		"desired_build": "v2",
+	}
+	names := fields.Names(fields.Declared)
+	if len(names) != len(values) {
+		t.Fatalf("declared table has %d names, value table has %d", len(names), len(values))
+	}
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) {
+			path, _ := newFixture(t)
+			before, beforeBody := decodeCard(t, path)
+			value := values[name]
+
+			stdout, stderr, code := runSet(t, path, name+"="+value, "--json")
+			if code != ExitOK || stderr != "" {
+				t.Fatalf("exit=%d stderr=%q stdout=%q", code, stderr, stdout)
+			}
+			h, payload := envelope(t, stdout)
+			if h.Command != setName || !h.OK {
+				t.Fatalf("header=%+v, want command=set ok=true", h)
+			}
+			if string(payload["field"]) != `"`+name+`"` || string(payload["value"]) != `"`+value+`"` {
+				t.Errorf("payload field=%s value=%s, want %q/%q", payload["field"], payload["value"], name, value)
+			}
+
+			after, body := decodeCard(t, path)
+			if got := declaredString(after, name); got != value {
+				t.Errorf("%s = %q, want %q", name, got, value)
+			}
+			for _, other := range names {
+				if other == name {
+					continue
+				}
+				if got, want := declaredString(after, other), declaredString(before, other); got != want {
+					t.Errorf("unrelated field %s = %q, want %q", other, got, want)
+				}
+			}
+			if after.Observed != before.Observed {
+				t.Errorf("observed section changed: %+v -> %+v", before.Observed, after.Observed)
+			}
+			if body != beforeBody || body != fixtureBody {
+				t.Errorf("body changed: %q", body)
+			}
+			if len(after.ChangeLog) != len(before.ChangeLog)+1 {
+				t.Fatalf("change_log has %d entries, want %d", len(after.ChangeLog), len(before.ChangeLog)+1)
+			}
+			entry := after.ChangeLog[len(after.ChangeLog)-1]
+			if entry.Field != name || entry.Verb != string(fields.Set) || entry.How != "" {
+				t.Errorf("change entry = %+v, want field=%s verb=set empty how", entry, name)
+			}
+			entries, err := os.ReadDir(filepath.Dir(path))
+			if err != nil || len(entries) != 1 {
+				t.Errorf("store has %d entries after write (err=%v), want 1; temp file left behind?", len(entries), err)
+			}
+		})
+	}
+}
+
+// TestSetVerbRefusesObservedFields proves the A11 ownership rule end to end:
+// no write, exact owning verb and retry command in the shared envelope.
+func TestSetVerbRefusesObservedFields(t *testing.T) {
+	for _, name := range fields.Names(fields.Observed) {
+		t.Run(name, func(t *testing.T) {
+			path, original := newFixture(t)
+			stdout, stderr, code := runSet(t, path, name+"=hacked", "--json")
+			if code != ExitFindings {
+				t.Fatalf("exit=%d, want %d; stdout=%q stderr=%q", code, ExitFindings, stdout, stderr)
+			}
+			if stderr != "" {
+				t.Errorf("refusal wrote to stderr: %q", stderr)
+			}
+			h, payload := envelope(t, stdout)
+			if h.Command != setName || h.OK {
+				t.Fatalf("header=%+v, want command=set ok=false", h)
+			}
+			f := findingOf(t, payload["error"])
+			if f.Code != "field_owner_violation" {
+				t.Errorf("code=%q, want field_owner_violation", f.Code)
+			}
+			if !strings.Contains(f.Message, name) || !strings.Contains(f.Message, string(fields.Observe)) {
+				t.Errorf("message=%q, want field and owning verb observe", f.Message)
+			}
+			if want := fields.RetryCommand(fields.Observe, name); f.Fix != want {
+				t.Errorf("fix=%q, want exact retry command %q", f.Fix, want)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(got, original) {
+				t.Errorf("refused write changed the card: err=%v equal=%v", err, bytes.Equal(got, original))
+			}
+			entries, err := os.ReadDir(filepath.Dir(path))
+			if err != nil || len(entries) != 1 {
+				t.Errorf("refusal left %d entries (err=%v), want 1", len(entries), err)
+			}
+		})
+	}
+}
+
+// TestSetVerbRefusesDerivedFields proves derived values are never writable
+// through the verb and carry no retry command.
+func TestSetVerbRefusesDerivedFields(t *testing.T) {
+	for _, name := range fields.Names(fields.Derived) {
+		t.Run(name, func(t *testing.T) {
+			path, original := newFixture(t)
+			stdout, _, code := runSet(t, path, name+"=9", "--json")
+			if code != ExitFindings {
+				t.Fatalf("exit=%d, want %d; stdout=%q", code, ExitFindings, stdout)
+			}
+			_, payload := envelope(t, stdout)
+			f := findingOf(t, payload["error"])
+			if f.Code != "derived_field_typed" {
+				t.Errorf("code=%q, want derived_field_typed", f.Code)
+			}
+			if retry := fields.RetryCommand(fields.Set, name); retry != "" && f.Fix == retry {
+				t.Errorf("derived field suggested a retry command: %q", f.Fix)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(got, original) {
+				t.Errorf("refused write changed the card: err=%v equal=%v", err, bytes.Equal(got, original))
+			}
+		})
+	}
+}
+
+// TestSetVerbTextRefusal keeps the non-JSON surface on the same refusal
+// finding, including the exact retry command, with exit code 1.
+func TestSetVerbTextRefusal(t *testing.T) {
+	path, original := newFixture(t)
+	stdout, stderr, code := runSet(t, path, "state=active")
+	if code != ExitFindings {
+		t.Fatalf("exit=%d, want %d", code, ExitFindings)
+	}
+	if stdout != "" {
+		t.Errorf("stdout=%q, want empty on the text refusal path", stdout)
+	}
+	wantFix := "fix: " + fields.RetryCommand(fields.Observe, "state")
+	if !strings.Contains(stderr, wantFix) {
+		t.Errorf("stderr=%q, want exact retry line %q", stderr, wantFix)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, original) {
+		t.Errorf("refused write changed the card: err=%v equal=%v", err, bytes.Equal(got, original))
+	}
+}
+
+// TestSetVerbUsageRefusals exercises the remaining error exits: every one is
+// a schema-1 envelope with exit code 1, and the ownership gate runs before the
+// card is read (unknown-field beats unreadable-file).
+func TestSetVerbUsageRefusals(t *testing.T) {
+	cases := []struct {
+		name     string
+		args     []string
+		code     string
+		keepPath bool // deliberately unreadable path, to prove gate-before-read
+	}{
+		{"no_args", []string{"--json"}, "usage", false},
+		{"one_arg", []string{"/no/such/card.yaml", "--json"}, "usage", false},
+		{"no_equals", []string{"/no/such/card.yaml", "purpose", "--json"}, "usage", false},
+		{"empty_value", []string{"/no/such/card.yaml", "purpose=", "--json"}, "usage", false},
+		{"unknown_field_before_read", []string{"/no/such/card.yaml", "bogus=x", "--json"}, "unknown_field", true},
+		{"bad_bool", []string{"/no/such/card.yaml", "keep=maybe", "--json"}, "invalid_value", false},
+		{"bad_int", []string{"/no/such/card.yaml", "port=abc", "--json"}, "invalid_value", false},
+		{"missing_card", []string{"/no/such/card.yaml", "purpose=x", "--json"}, "unreadable_card", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string(nil), tc.args...)
+			if !tc.keepPath {
+				path, _ := newFixture(t)
+				for i, a := range args {
+					if a == "/no/such/card.yaml" {
+						args[i] = path
+					}
+				}
+			}
+			stdout, stderr, code := runSet(t, args...)
+			if code != ExitFindings {
+				t.Fatalf("exit=%d, want %d; stdout=%q stderr=%q", code, ExitFindings, stdout, stderr)
+			}
+			h, payload := envelope(t, stdout)
+			if h.Command != setName || h.OK {
+				t.Fatalf("header=%+v, want command=set ok=false", h)
+			}
+			f := findingOf(t, payload["error"])
+			if f.Code != tc.code {
+				t.Errorf("code=%q, want %q", f.Code, tc.code)
+			}
+		})
+	}
+}
+
+// TestSetVerbValueWithEquals proves an assignment value may contain '=' and
+// still lands as one declared field.
+func TestSetVerbValueWithEquals(t *testing.T) {
+	path, _ := newFixture(t)
+	stdout, stderr, code := runSet(t, path, "notes=a=b", "--json")
+	if code != ExitOK || stderr != "" {
+		t.Fatalf("exit=%d stderr=%q stdout=%q", code, stderr, stdout)
+	}
+	card, _ := decodeCard(t, path)
+	if got := declaredString(card, "notes"); got != "a=b" {
+		t.Errorf("notes=%q, want a=b", got)
+	}
+}
