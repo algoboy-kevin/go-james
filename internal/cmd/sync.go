@@ -1,10 +1,10 @@
-// Package main: the sync verb (PRD §9 step 2; R7, R9, R18; ARCHITECTURE
+// Package cmd: the sync verb (PRD §9 step 2; R7, R9, R18; ARCHITECTURE
 // A8/A9). It reads a store through an injected read-only view, asks one
 // registered adapter to observe the cloud and prints the proposals
 // propose.Diff produces, naming the command or API that observed each value.
 // It writes nothing: no file, no credential and no clock of its own (the
 // --max-age clock is SyncDeps.Now).
-package main
+package cmd
 
 import (
 	"errors"
@@ -97,8 +97,8 @@ func NewSyncVerb(deps SyncDeps) *cobra.Command {
 	return cmd
 }
 
-// newSyncVerb is the package-local spelling for root registration. The parent
-// registers it on the wave branch after this PR lands.
+// newSyncVerb is the package-local spelling for root registration. The
+// parent registers it on the root command during review.
 func newSyncVerb() *cobra.Command { return NewSyncVerb(SyncDeps{}) }
 
 // syncProposal is one proposed field change: the card, the field, the value
@@ -139,19 +139,20 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 	}
 
 	// refuse is the one path for a flag or input refusal: a schema-1 envelope
-	// on --json, the message on text (the caller adds the "james sync: " prefix).
+	// on --json (exit 1, diagnostics already on stdout), or a text refusal
+	// with its fix line that maps to A7 exit 2.
 	refuse := func(code, message, fix string) error {
 		if !asJSON {
-			return fmt.Errorf("%s (%s); %s", message, code, fix)
+			return &verbError{name: syncName, err: &cliError{Code: ExitUsage, Msg: message + " (" + code + ")", Fix: fix}}
 		}
 		line, err := output.BuildEnvelope(syncName, false, output.Finding{
-			Code: code, Message: message, Fix: fix,
+			Code: code, Message: syncName + ": " + message, Fix: fix,
 		})
 		if err != nil {
 			return err
 		}
 		fmt.Fprintln(c.OutOrStdout(), string(line))
-		return fmt.Errorf("%s (%s); %s", message, code, fix)
+		return &verbError{name: syncName, err: &exitStatus{code: ExitFindings}}
 	}
 
 	var maxAge time.Duration
