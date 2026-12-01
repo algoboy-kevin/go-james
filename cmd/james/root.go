@@ -66,9 +66,7 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 			bindStringSlice(c, "region", "cloud region or scope; repeatable")
 			bindString(c, "max-age", "", "skip a fresh read below this age")
 		}),
-		newJSONVerb("validate", "check cards against their schemas", func(c *cobra.Command) {
-			bindString(c, "format", "", "output format")
-		}),
+		newValidateVerb(),
 		newVersionCmd(),
 	)
 	root.InitDefaultHelpFlag()
