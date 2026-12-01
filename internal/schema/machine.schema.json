@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/algoboy-kevin/go-james/schema/machine.schema.json",
+  "title": "go-james machine card",
+  "description": "One strict YAML front-matter document per machine (ARCHITECTURE A3/A4). Declared fields are set-only, observed fields are observe-only, and derived values are computed at read time and never stored.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "adapter",
+    "declared",
+    "observed",
+    "change_log"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "immutable identity; D8 ID scheme is open"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "human-readable machine name"
+    },
+    "adapter": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "description": "adapter name, written once by new"
+    },
+    "declared": {
+      "type": "object",
+      "description": "owner intent; only the set verb writes these fields",
+      "additionalProperties": false,
+      "required": [
+        "purpose",
+        "notes",
+        "keep",
+        "key_pointer",
+        "login_user",
+        "port",
+        "route",
+        "hourly_rate",
+        "monthly_rate",
+        "rate_source",
+        "desired_build"
+      ],
+      "propertyNames": {
+        "enum": [
+          "purpose",
+          "notes",
+          "keep",
+          "key_pointer",
+          "login_user",
+          "port",
+          "route",
+          "hourly_rate",
+          "monthly_rate",
+          "rate_source",
+          "desired_build"
+        ]
+      },
+      "properties": {
+        "purpose": { "type": "string" },
+        "notes": { "type": "string" },
+        "keep": { "type": "boolean" },
+        "key_pointer": { "type": "string" },
+        "login_user": { "type": "string" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "route": { "type": "string" },
+        "hourly_rate": { "type": "string" },
+        "monthly_rate": { "type": "string" },
+        "rate_source": { "type": "string", "enum": ["api", "catalog", "manual"] },
+        "desired_build": { "type": "string" }
+      }
+    },
+    "observed": {
+      "type": "object",
+      "description": "what an adapter saw; only the observe verb writes these fields, with --how",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "address",
+        "size",
+        "specs",
+        "running_build",
+        "provider_id"
+      ],
+      "propertyNames": {
+        "enum": [
+          "state",
+          "address",
+          "size",
+          "specs",
+          "running_build",
+          "provider_id"
+        ]
+      },
+      "properties": {
+        "state": { "type": "string" },
+        "address": { "type": "string" },
+        "size": { "type": "string" },
+        "specs": { "type": "string" },
+        "running_build": { "type": "string" },
+        "provider_id": { "type": "string" }
+      }
+    },
+    "change_log": {
+      "type": "array",
+      "description": "append-only change entries; Value is deliberately absent",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["field", "verb"],
+        "properties": {
+          "field": { "type": "string" },
+          "verb": { "type": "string", "enum": ["set", "observe"] },
+          "how": { "type": "string" },
+          "at": { "type": "string" }
+        }
+      }
+    }
+  }
+}

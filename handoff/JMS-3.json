@@ -1,0 +1,24 @@
+{
+  "card": "JMS-3",
+  "task_id": "t_2219071d",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/1",
+  "branch": "jms/JMS-3-bootstrap",
+  "base": "wave/1-ledger",
+  "commit": "9b25fb2c9ff9e4c53905e434e898471c241c995d",
+  "summary": "Bootstrapped the cobra command surface with the A7 0/1/2 exit map and one pure schema-1 JSON envelope; a harness enumerates verbs from the root so a later verb cannot bypass the contract.",
+  "gates": "green: gofmt -l . (empty); go vet ./... (empty); go build ./... (empty); CGO_ENABLED=0 go build ./... (empty); GOFLAGS=-mod=readonly go test -p 1 -count=1 ./internal/output/ -> ok github.com/algoboy-kevin/go-james/internal/output 0.293s; gh pr checks 1 -> no checks reported on the 'jms/JMS-3-bootstrap' branch",
+  "not_proven": [
+    "go test -race ./... was not run locally (CI gate only; no checks are configured on the PR)",
+    "No runnable james binary: cmd/james is an importable package james so the internal/output harness can enumerate the root; a package main entrypoint in the same directory would conflict",
+    "Store, schema, adapter, gate, evidence, plan and billed-action behaviour: every verb except version is an intentional not_implemented refusal at bootstrap",
+    "sync --apply is a mode of sync in the README, not a separate root command; no --apply flag is bound yet",
+    "Byte-for-byte parity with a future frozen --json contract (slice F)",
+    "No cloud call, database, daemon, board change or merge was performed"
+  ],
+  "deviations": [
+    "Pushed the parent-created wave/1-ledger branch at its existing local tip 5d1d9da (identical to remote development) because the PR base was not published on origin; no merge or rewrite was done",
+    "--json is bound per verb from the A7 flag table rather than as a persistent root flag, so init/new/start/stop correctly reject it with exit 2",
+    "cmd/james is package james (library) rather than package main, to keep the root enumerable from internal/output/envelope_test.go",
+    "go.mod and go.sum were left untouched; no dependency was added and no mod init/get/tidy was run"
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "card": "JMS-5",
+  "task_id": "t_482fafbc",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/4",
+  "branch": "jms/JMS-5-schema-validate",
+  "base": "wave/1-ledger",
+  "commit": "f386ae5a9c2c0a044c30a94a447565fddaf902d9",
+  "summary": "Embedded two Draft 2020-12 schemas byte-for-byte with a TestSchemaDrift harness tying required/enum/pattern/additionalProperties to the Go model and internal/fields tables, and added a pure per-file validate verb that collects sorted path/field/message/fix findings, exits non-zero on errors and never writes. A seeded invalid card was proved end-to-end on a fresh cobra root; TestSchemaDrift went RED under a temporary enum mutation and GREEN after restore.",
+  "gates": "green: gofmt -l . (empty, exit 0); GOFLAGS=-mod=readonly GOMAXPROCS=2 go vet ./... (empty, exit 0); GOFLAGS=-mod=readonly GOMAXPROCS=2 go build ./... (empty, exit 0); GOFLAGS=-mod=readonly GOMAXPROCS=2 go test -p 1 -count=1 ./internal/schema/ ./internal/validate/ ./cmd/james/ -> ok internal/schema 0.242s, ok internal/validate 0.256s, cmd/james [no test files], exit 0. Baseline before edits: gofmt/vet/build empty; both new package paths absent (stat directory not found, exit 1). Mutation proof: adding bogus to the machine rate_source enum made TestSchemaDrift exit 1 with enum/rate_source [api catalog manual bogus] vs [api catalog manual]; restore exited 0 with an empty git diff.",
+  "not_proven": [
+    "validate is NOT reachable from james validate: cmd/james/root.go is a JMS-3 file and outside this card's write roots, so it was not edited; parent must replace the newJSONVerb(\"validate\", ...) registration with newValidateVerb(), (one line). The command itself is proved end-to-end on a fresh cobra root: text exit 1 with path/field/code/fix and zero writes, --json envelope exit 1, clean card exit 0, no-path refusal exit 1",
+    "go test -race ./... was not run locally (CI-only gate per the card)",
+    "CI check result was not yet read when this record was written; gh pr checks follows PR creation",
+    "No runtime JSON-Schema validator was added (A3 rejects that dependency): enum, pattern and required are enforced by internal/validate; minimum, maxLength, oneOf and other JSON Schema keywords are shipped but not enforced at runtime",
+    "Zero store writes are proved for the validate path only; no real ~/.james store was created or read",
+    "No cloud call, daemon, board mutation, merge, david init or credential value was used",
+    "Exact field spellings, id/adapter/max_age patterns and file-name classification remain D1 design decisions, not an owner ruling"
+  ],
+  "deviations": [
+    "Handoff JSON is committed in a second commit after PR creation so it can carry the real PR URL (JMS-4/6 precedent); implementation commit is f386ae5a9c2c0a044c30a94a447565fddaf902d9",
+    "NewValidateVerb is exported (with a package-local newValidateVerb alias) so root registration needs no second root; this is the only API surface added beyond the write roots",
+    "Text findings include the stable finding code in addition to the card's required path, field and fix",
+    "go.mod and go.sum were left untouched; no dependency was added and no go mod init/get/tidy was run"
+  ],
+  "reuse_candidates": [
+    "No go-common package matches embedded JSON Schema or pure validation: market/feed, market/rowsink, market/grid are venue data and decimal is rate formatting; nothing was imported and no private repo was touched",
+    "Future candidate: a go-common collected-findings/sort helper if a second project needs the same path/field/message/fix shape (one consumer today, so not moved under the go-common admission rule)"
+  ]
+}
