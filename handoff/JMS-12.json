@@ -7,13 +7,14 @@
   "commit": "656d9e9d03ad421061b346cc2829013c9d4ea00c",
   "summary": "Implemented ARCHITECTURE A6's published gate table with one stable code and field per row, plus a whole-store check runner and A7 exit-code mapping. Covers PRD §13 reqs 5 and 16 (R5/R16): stale, mismatch, unsupported state, unresolved references and terminal destroyed-with-reason findings. Reuses gates.ResolveEvidence, model.Finding, fields.CheckWrite and the merged status.Stale/status.MismatchFinding/status.RateSourceFinding rules. Tests use t.TempDir fixtures only.",
   "gates": "green on 656d9e9d03ad421061b346cc2829013c9d4ea00c: gofmt -l . -> no output, exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go test -p 1 -count=1 ./internal/gates/ ./cmd/james/ -> ok github.com/algoboy-kevin/go-james/internal/gates 0.252s, ? github.com/algoboy-kevin/go-james/cmd/james [no test files], exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go vet -p 1 ./... -> no output, exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go build -p 1 ./... -> no output, exit 0. Baseline before edits: ok internal/gates 0.359s, cmd/james [no test files], exit 0. Mutation proof: disabling the rate-source gate made TestStateGates/rate_source_unknown FAIL (code = \"\", want \"rate_source_unknown\", exit 1); removing --strict warning handling made TestCheckExitCodes/strict_warning_is_a_finding FAIL (exit = 0, want 1, exit 1); source restored and gates re-run green. -race not run locally (CI-only per card).",
+  "ci": "gh pr checks 17 -> full test suite (linux) pass 18s; gofmt, vet, build, race pass 55s; exit 0.",
   "not_proven": [
     "check is NOT registered on root in this PR: internal/cmd/root.go is the parent's write root and still registers the bootstrap stub. Parent owns registration and the front-door reachability test. cmd/james/check.go is package main; parent should move it into internal/cmd and replace checkExitError with that package's exitStatus. Until that wiring, the cobra RunE error maps to A7 exit 2 for findings; gates.ExitCode is the authoritative 0/1/2 map and is unit-tested.",
     "No end-to-end CLI run against a real store: fixtures use t.TempDir() only; no ~/.james file was read or written.",
     "Denied reads are caller-supplied through Options.DeniedReads; the command adapter passes none, so no denied-read warning can arise from the CLI yet. No cloud read was attempted.",
     "card:<id> for whole-store references and a Reason: line in the card body for a destruction reason are implementation choices: the model/schema carry no reference or reason field. Not owner-ruled.",
     "--max-age omitted or <= 0 disables the staleness gate; freshness defaults from config are not wired.",
-    "-race not run locally; CI result not known at PR creation. check/status wall-clock speed remains UNKNOWN; no performance measurement.",
+    "-race not run locally; CI ran the race gate and both jobs passed (see ci). check/status wall-clock speed remains UNKNOWN; no performance measurement.",
     "No cloud call, credential value, board mutation, david init, merge or write outside the card's write roots."
   ],
   "deviations": [
