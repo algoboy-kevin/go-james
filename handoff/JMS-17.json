@@ -1,10 +1,10 @@
 {
   "card": "JMS-17",
   "task_id": "t_2a7ef2b9",
-  "pr": "",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/21",
   "branch": "jms/JMS-17-plan-ids",
   "base": "wave/6-plan-ids",
-  "commit": "",
+  "commit": "38a5da634c301810873e6c9af08fd713035d2419",
   "changed": [
     "internal/adapter/plan.go",
     "internal/adapter/plan_test.go",
