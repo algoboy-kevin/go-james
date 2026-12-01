@@ -1,4 +1,4 @@
-package james_test
+package cmd_test
 
 import (
 	"bytes"
@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/algoboy-kevin/go-james/cmd/james"
+	"github.com/algoboy-kevin/go-james/internal/cmd"
 	"github.com/algoboy-kevin/go-james/internal/fields"
 	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/output"
@@ -17,10 +17,10 @@ const truthfulHow = "hermes ops show WEB-1"
 
 // recorder is the injected write boundary. A refusal must never reach it.
 type recorder struct {
-	calls []james.Observation
+	calls []cmd.Observation
 }
 
-func (r *recorder) sink(o james.Observation) error {
+func (r *recorder) sink(o cmd.Observation) error {
 	r.calls = append(r.calls, o)
 	return nil
 }
@@ -28,7 +28,7 @@ func (r *recorder) sink(o james.Observation) error {
 func runObserve(args ...string) (string, string, error, *recorder) {
 	rec := &recorder{}
 	var stdout, stderr bytes.Buffer
-	cmd := james.NewObserveVerb(rec.sink)
+	cmd := cmd.NewObserveVerb(rec.sink)
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
 	cmd.SetArgs(args)
@@ -78,8 +78,8 @@ func TestObserveRequiresHow(t *testing.T) {
 	if err == nil {
 		t.Fatal("observe without --how should refuse")
 	}
-	if code := james.ExitCode(err); code != james.ExitFindings {
-		t.Errorf("exit code = %d, want %d", code, james.ExitFindings)
+	if code := cmd.ExitCode(err); code != cmd.ExitFindings {
+		t.Errorf("exit code = %d, want %d", code, cmd.ExitFindings)
 	}
 	if len(rec.calls) != 0 {
 		t.Fatalf("sink called %d time(s) on missing --how; want zero writes", len(rec.calls))
@@ -90,7 +90,7 @@ func TestObserveRequiresHow(t *testing.T) {
 
 	card := sampleCard()
 	before := cloneCard(card)
-	findings := james.Apply(card, james.Observation{Card: "machines/web-1.yaml", Field: "state", Value: "active"})
+	findings := cmd.Apply(card, cmd.Observation{Card: "machines/web-1.yaml", Field: "state", Value: "active"})
 	if len(findings) == 0 || findings[0].Code != "evidence_missing" {
 		t.Fatalf("Apply findings = %+v, want evidence_missing", findings)
 	}
@@ -99,7 +99,7 @@ func TestObserveRequiresHow(t *testing.T) {
 	}
 
 	stdout, _, err, rec = runObserve("--json", "machines/web-1.yaml", "state=active")
-	if err == nil || james.ExitCode(err) != james.ExitFindings {
+	if err == nil || cmd.ExitCode(err) != cmd.ExitFindings {
 		t.Fatalf("--json refusal err = %v, want ExitFindings", err)
 	}
 	if len(rec.calls) != 0 {
@@ -139,7 +139,7 @@ func TestHowRejectsGuess(t *testing.T) {
 			}
 			card := sampleCard()
 			before := cloneCard(card)
-			findings := james.Apply(card, james.Observation{
+			findings := cmd.Apply(card, cmd.Observation{
 				Card: "machines/web-1.yaml", Field: "state", Value: "active", How: tc.how,
 			})
 			if len(findings) == 0 || findings[0].Code != tc.code {
@@ -157,7 +157,7 @@ func TestObserveRefusesDeclaredFieldWithExactRetry(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			card := sampleCard()
 			before := cloneCard(card)
-			findings := james.Apply(card, james.Observation{
+			findings := cmd.Apply(card, cmd.Observation{
 				Card: "c.yaml", Field: name, Value: "x", How: truthfulHow,
 			})
 			if len(findings) != 1 {
@@ -193,7 +193,7 @@ func TestObserveWritesOnlyObservedField(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			card := sampleCard()
 			before := cloneCard(card)
-			findings := james.Apply(card, james.Observation{
+			findings := cmd.Apply(card, cmd.Observation{
 				Card: "c.yaml", Field: name, Value: "new-value", How: truthfulHow,
 			})
 			if len(findings) != 0 {
@@ -235,7 +235,7 @@ func TestObserveRejectsUnknownAndDerivedFields(t *testing.T) {
 		t.Run(tc.field, func(t *testing.T) {
 			card := sampleCard()
 			before := cloneCard(card)
-			findings := james.Apply(card, james.Observation{
+			findings := cmd.Apply(card, cmd.Observation{
 				Card: "c.yaml", Field: tc.field, Value: "x", How: truthfulHow,
 			})
 			if len(findings) != 1 || findings[0].Code != tc.code {
@@ -289,7 +289,7 @@ func TestObserveSuccessCallsSinkOnce(t *testing.T) {
 	if len(rec.calls) != 1 {
 		t.Fatalf("sink calls = %d, want 1", len(rec.calls))
 	}
-	want := james.Observation{Card: "c.yaml", Field: "state", Value: "active", How: truthfulHow}
+	want := cmd.Observation{Card: "c.yaml", Field: "state", Value: "active", How: truthfulHow}
 	if rec.calls[0] != want {
 		t.Errorf("observation = %+v, want %+v", rec.calls[0], want)
 	}
