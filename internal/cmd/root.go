@@ -33,7 +33,9 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		newDoctorVerb(),
 		newListVerb(),
 		newNextVerb(),
-		newObserveVerb(),
+		// observe is registered with the real store sink: a nil sink here
+		// would print the success line and persist nothing (JMS-32).
+		NewObserveVerb(NewFileObserveSink()),
 		NewSetVerb(),
 		newShowVerb(),
 		newSyncVerb(),
