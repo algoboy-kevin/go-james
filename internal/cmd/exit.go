@@ -1,7 +1,7 @@
-// Package james is the command surface: cobra verb registration, exit-code
+// Package cmd is the james command surface: cobra verb registration, exit-code
 // mapping and the single versioned --json envelope. It performs no file,
 // cloud or process I/O of its own; every writer is injected by the caller.
-package james
+package cmd
 
 import (
 	"errors"

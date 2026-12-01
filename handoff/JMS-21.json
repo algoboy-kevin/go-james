@@ -1,0 +1,30 @@
+{
+  "card": "JMS-21",
+  "task_id": "t_e41024fa",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/11",
+  "branch": "jms/JMS-21-gates",
+  "base": "wave/6-release",
+  "commit": "cd6a285",
+  "model_attempted": "upstage/solar-mini-4-5",
+  "handoff_by": "parent",
+  "handoff_reason": "child failed with HTTP 429 (OpenRouter rate limit) after writing substantial work; no replacement model dispatched. Work was judged from disk, gates re-run and green, parent completed commit/PR.",
+  "summary": "Added the go-david-shaped gates workflow (PR triggers on development/main/wave/**, gofmt/vet/build/race, actionlint, shell parse, linux full-suite job), Makefile, a real cmd/james/main.go entrypoint with the root moved to internal/cmd, and version stamping from debug.ReadBuildInfo with an ldflags fallback.",
+  "gates": "gofmt -l . empty; go vet ./... empty; go build ./... empty; go test -p 1 -count=1 ./... green; go test -race -count=1 ./... green; make test green; actionlint on .github/workflows/*.yml PASS; shell parse over scripts/*.sh PASS; built binary version --json prints {\"schema\":1,\"command\":\"version\",\"ok\":true,\"version\":\"(devel)\"}; CI on PR #11: gofmt/vet/build/race pass 54s, full test suite (linux) pass 18s",
+  "changed_files": [
+    ".github/workflows/gates.yml",
+    "Makefile",
+    "cmd/james/main.go",
+    "internal/cmd/",
+    "internal/output/envelope_test.go",
+    "internal/validate/validate_test.go",
+    "internal/version/version.go",
+    "internal/version/version_test.go"
+  ],
+  "not_proved": [
+    "No release tag or published artifact; version is (devel) without ldflags",
+    "No golden suites exist in james; the second CI job runs the full suite instead of inventing goldens",
+    "scripts/*.sh does not exist yet; the shell-parse step is a no-op under nullglob",
+    "Branch protection is not configured; CI checks exist but are not yet required",
+    "No cloud call, credential value, board mutation or david init occurred in this card"
+  ]
+}

@@ -10,7 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/algoboy-kevin/go-james/cmd/james"
+	"github.com/algoboy-kevin/go-james/internal/cmd"
 	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/output"
 	"github.com/algoboy-kevin/go-james/internal/validate"
@@ -275,10 +275,10 @@ func TestValidateVerbExit(t *testing.T) {
 		root := &cobra.Command{Use: "james", SilenceErrors: true, SilenceUsage: true}
 		root.SetOut(&stdout)
 		root.SetErr(&stderr)
-		root.AddCommand(james.NewValidateVerb())
+		root.AddCommand(cmd.NewValidateVerb())
 		root.SetArgs(args)
 		err := root.Execute()
-		return james.ExitCode(err), stdout.String(), stderr.String()
+		return cmd.ExitCode(err), stdout.String(), stderr.String()
 	}
 
 	dir := t.TempDir()
@@ -291,8 +291,8 @@ func TestValidateVerbExit(t *testing.T) {
 
 	t.Run("text findings and non-zero exit", func(t *testing.T) {
 		code, stdout, stderr := runVerb(t, "validate", bad)
-		if code != james.ExitFindings || code == james.ExitOK {
-			t.Fatalf("exit = %d, want %d", code, james.ExitFindings)
+		if code != cmd.ExitFindings || code == cmd.ExitOK {
+			t.Fatalf("exit = %d, want %d", code, cmd.ExitFindings)
 		}
 		for _, want := range []string{bad, "declared.rate_source", "enum_violation", "fix:"} {
 			if !strings.Contains(stdout, want) {
@@ -313,8 +313,8 @@ func TestValidateVerbExit(t *testing.T) {
 
 	t.Run("json envelope", func(t *testing.T) {
 		code, stdout, _ := runVerb(t, "validate", "--json", bad)
-		if code != james.ExitFindings {
-			t.Fatalf("exit = %d, want %d", code, james.ExitFindings)
+		if code != cmd.ExitFindings {
+			t.Fatalf("exit = %d, want %d", code, cmd.ExitFindings)
 		}
 		line := []byte(strings.TrimSuffix(stdout, "\n"))
 		if err := output.CheckEnvelope(line, "validate"); err != nil {
@@ -337,15 +337,15 @@ func TestValidateVerbExit(t *testing.T) {
 	t.Run("clean card exits zero", func(t *testing.T) {
 		clean := write(t, dir, "clean-01.md", strings.Replace(validCard, "id: aws-prod-01", "id: clean-01", 1))
 		code, stdout, _ := runVerb(t, "validate", clean)
-		if code != james.ExitOK {
+		if code != cmd.ExitOK {
 			t.Fatalf("exit = %d, want 0 (stdout %q)", code, stdout)
 		}
 	})
 
 	t.Run("no paths refuses with an envelope", func(t *testing.T) {
 		code, stdout, stderr := runVerb(t, "validate", "--json")
-		if code != james.ExitFindings {
-			t.Fatalf("exit = %d, want %d", code, james.ExitFindings)
+		if code != cmd.ExitFindings {
+			t.Fatalf("exit = %d, want %d", code, cmd.ExitFindings)
 		}
 		if stderr != "" {
 			t.Errorf("stderr = %q, want empty", stderr)
