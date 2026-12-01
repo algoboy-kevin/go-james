@@ -1,0 +1,596 @@
+// File plan_test.go: the A9 two-step safety proofs (PRD §13 reqs 8 and 16;
+// docs/requirements/R8.yaml, R16.yaml; ARCHITECTURE A11 test names).
+//
+// Every case drives a real cobra command object with injected store, sink,
+// adapter and clock. No case touches ~/.james, a cloud SDK, a credential, the
+// wall clock or a generated id.
+
+package main
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+	"go.yaml.in/yaml/v3"
+
+	"github.com/algoboy-kevin/go-james/internal/adapter"
+	internalcmd "github.com/algoboy-kevin/go-james/internal/cmd"
+	"github.com/algoboy-kevin/go-james/internal/model"
+	"github.com/algoboy-kevin/go-james/internal/propose"
+	"github.com/algoboy-kevin/go-james/internal/yamlio"
+)
+
+// testAdapter is the recording fake provider. It counts validated reads and
+// writes and returns fixture facts; it never opens a socket or reads a key.
+type testAdapter struct {
+	facts  map[string]string
+	deny   bool
+	reads  int
+	writes int
+}
+
+var _ adapter.Adapter = (*testAdapter)(nil)
+
+func (a *testAdapter) Contract() adapter.Contract { return adapter.Shared() }
+
+func (a *testAdapter) Observe(opt adapter.Options) (adapter.Observation, error) {
+	if err := adapter.Validate(adapter.ObserveOp, opt); err != nil {
+		return adapter.Observation{}, err
+	}
+	a.reads++
+	if a.deny {
+		return adapter.Observation{}, adapter.ErrDeniedRead
+	}
+	facts := make(map[string]string, len(a.facts))
+	for field, value := range a.facts {
+		facts[field] = value
+	}
+	return adapter.Observation{Facts: facts, How: opt.How}, nil
+}
+
+func (a *testAdapter) Propose(opt adapter.Options) ([]adapter.Proposal, error) {
+	if err := adapter.Validate(adapter.ProposeOp, opt); err != nil {
+		return nil, err
+	}
+	obs, err := a.Observe(opt)
+	if err != nil {
+		return nil, err
+	}
+	changes := propose.Diff(nil, obs.Facts, obs.How)
+	out := make([]adapter.Proposal, 0, len(changes))
+	for _, change := range changes {
+		out = append(out, adapter.Proposal{Change: change})
+	}
+	return out, nil
+}
+
+func (a *testAdapter) Start(opt adapter.Options) (adapter.Plan, error) {
+	return a.plan(adapter.StartOp, opt)
+}
+
+func (a *testAdapter) Stop(opt adapter.Options) (adapter.Plan, error) {
+	return a.plan(adapter.StopOp, opt)
+}
+
+func (a *testAdapter) plan(op string, opt adapter.Options) (adapter.Plan, error) {
+	if err := adapter.Validate(op, opt); err != nil {
+		return adapter.Plan{}, err
+	}
+	a.writes++
+	return adapter.Plan{ID: opt.PlanID, Operation: op}, nil
+}
+
+func testFacts() map[string]string {
+	return map[string]string{
+		"state":         "active",
+		"address":       "203.0.113.10",
+		"size":          "t3.micro",
+		"specs":         "2 vCPU / 1 GiB",
+		"running_build": "james-1.0.0",
+	}
+}
+
+type writeCall struct {
+	Name string
+	Data []byte
+}
+
+type recordingSink struct{ Calls []writeCall }
+
+func (s *recordingSink) Write(name string, data []byte) error {
+	s.Calls = append(s.Calls, writeCall{Name: name, Data: append([]byte(nil), data...)})
+	return nil
+}
+
+type fileSink struct {
+	root  string
+	Calls []string
+}
+
+func (s *fileSink) Write(name string, data []byte) error {
+	path := filepath.Join(s.root, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return err
+	}
+	s.Calls = append(s.Calls, name)
+	return nil
+}
+
+type dirStore struct{ root string }
+
+func (s dirStore) Read(name string) ([]byte, error) {
+	return os.ReadFile(filepath.Join(s.root, filepath.FromSlash(name)))
+}
+
+type fixture struct {
+	store dirStore
+	root  string
+	name  string
+	card  model.Card
+}
+
+func newFixture(t *testing.T, state string) fixture {
+	t.Helper()
+	root := t.TempDir()
+	name := "machines/jms-1.yaml"
+	if err := os.MkdirAll(filepath.Join(root, "machines"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	card := model.Card{
+		ID: "jms-1", Name: "test-card", Adapter: "fake",
+		Observed: model.ObservedFields{
+			State: state, Address: "198.51.100.10", Size: "t2.micro",
+			Specs: "1 vCPU / 1 GiB", RunningBuild: "james-0.9.0", ProviderID: "i-test-1",
+		},
+		ChangeLog: []model.Change{{
+			Field: "observed.state", Verb: "observe", How: "fake list", At: "2026-12-01T09:00:00Z",
+		}},
+	}
+	writeCardFile(t, filepath.Join(root, filepath.FromSlash(name)), card, "owner note\n")
+	return fixture{store: dirStore{root: root}, root: root, name: name, card: card}
+}
+
+func writeCardFile(t *testing.T, path string, card model.Card, body string) {
+	t.Helper()
+	front, err := yaml.Marshal(&card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := append([]byte("---\n"), front...)
+	data = append(data, []byte("---\n")...)
+	data = append(data, body...)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func depsFor(fx fixture, sink writeSink, a *testAdapter) ActionDeps {
+	return ActionDeps{
+		Store: fx.store, Sink: sink,
+		NewAdapter: func(name, account string, regions []string) (adapter.Adapter, error) { return a, nil },
+		At:         "2026-12-01T12:00:00Z",
+	}
+}
+
+func runCommand(c *cobra.Command, args ...string) (string, error) {
+	var out bytes.Buffer
+	c.SetOut(&out)
+	c.SetErr(&out)
+	c.SetArgs(args)
+	err := c.Execute()
+	return out.String(), err
+}
+
+func baseArgs(name string) []string {
+	return []string{name, "--account", "dev-profile", "--region", "test-region-1", "--how", "fake list instances"}
+}
+
+var planIDPattern = regexp.MustCompile(`plan ([0-9a-f]{64})`)
+
+func planIDFrom(t *testing.T, out string) string {
+	t.Helper()
+	match := planIDPattern.FindStringSubmatch(out)
+	if match == nil {
+		t.Fatalf("no 64-hex plan id in output %q", out)
+	}
+	return match[1]
+}
+
+func countFiles(t *testing.T, root string) int {
+	t.Helper()
+	n := 0
+	err := filepath.WalkDir(root, func(_ string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			n++
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func assertRefused(t *testing.T, err error, code string, sink *recordingSink, a *testAdapter) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("expected refusal %q", code)
+	}
+	var refusal *actionRefusal
+	if !errors.As(err, &refusal) {
+		t.Fatalf("error %T is not the shared refusal shape: %v", err, err)
+	}
+	if refusal.refusal.Code != code {
+		t.Fatalf("refusal code = %q, want %q", refusal.refusal.Code, code)
+	}
+	if got := exitCode(err); got != internalcmd.ExitFindings {
+		t.Fatalf("exit code = %d, want %d", got, internalcmd.ExitFindings)
+	}
+	if len(sink.Calls) != 0 {
+		t.Fatalf("refusal wrote %d time(s), want 0", len(sink.Calls))
+	}
+	if a.writes != 0 {
+		t.Fatalf("refusal called the billed adapter %d time(s), want 0", a.writes)
+	}
+}
+
+func assertPlanIsNameOnly(t *testing.T, out string) {
+	t.Helper()
+	for _, value := range []string{"203.0.113.10", "t3.micro", "james-1.0.0", "AKIA", "ghp_", "sk-", "-----BEGIN"} {
+		if strings.Contains(out, value) {
+			t.Fatalf("plan output leaked value %q: %s", value, out)
+		}
+	}
+}
+
+// TestPlanRequiresYesAndId is the R8 acceptance: a billed action writes zero
+// bytes and zero files without both --yes and the exact printed id; the
+// matching pair performs exactly one recorded write.
+func TestPlanRequiresYesAndId(t *testing.T) {
+	cases := []struct {
+		name string
+		verb func(ActionDeps) *cobra.Command
+		from string
+	}{
+		{"start", NewStartVerb, "stopped"},
+		{"stop", NewStopVerb, "active"},
+		{"sync apply", NewSyncApplyVerb, "stopped"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newFixture(t, tc.from)
+			a := &testAdapter{facts: testFacts()}
+			sink := &recordingSink{}
+			deps := depsFor(fx, sink, a)
+
+			filesBefore := countFiles(t, fx.root)
+			out, err := runCommand(tc.verb(deps), baseArgs(fx.name)...)
+			if err != nil {
+				t.Fatalf("plan step: %v", err)
+			}
+			id := planIDFrom(t, out)
+			assertPlanIsNameOnly(t, out)
+			if !strings.Contains(out, "0 files written") {
+				t.Fatalf("plan step did not report zero writes: %q", out)
+			}
+			if len(sink.Calls) != 0 || a.writes != 0 || a.reads != 1 {
+				t.Fatalf("plan step: writes=%d adapter writes=%d reads=%d; want 0,0,1",
+					len(sink.Calls), a.writes, a.reads)
+			}
+			if got := countFiles(t, fx.root); got != filesBefore {
+				t.Fatalf("plan step changed file count %d -> %d", filesBefore, got)
+			}
+
+			_, err = runCommand(tc.verb(deps), append(baseArgs(fx.name), "--plan", id)...)
+			assertRefused(t, err, adapter.ConfirmationRequiredCode, sink, a)
+
+			_, err = runCommand(tc.verb(deps), append(baseArgs(fx.name), "--yes")...)
+			assertRefused(t, err, "plan_required", sink, a)
+
+			_, err = runCommand(tc.verb(deps), append(baseArgs(fx.name), "--yes", "--plan", strings.Repeat("0", 64))...)
+			assertRefused(t, err, "stale_plan", sink, a)
+
+			out, err = runCommand(tc.verb(deps), append(baseArgs(fx.name), "--yes", "--plan", id)...)
+			if err != nil {
+				t.Fatalf("apply with exact plan: %v", err)
+			}
+			if len(sink.Calls) != 1 || a.writes != 1 {
+				t.Fatalf("apply: sink writes=%d adapter writes=%d; want 1,1", len(sink.Calls), a.writes)
+			}
+			if sink.Calls[0].Name != fx.name {
+				t.Fatalf("wrote %q, want %q", sink.Calls[0].Name, fx.name)
+			}
+			if !strings.Contains(out, "1 write") {
+				t.Fatalf("apply output does not report one write: %q", out)
+			}
+			if !bytes.Contains(sink.Calls[0].Data, []byte("---\n")) {
+				t.Fatal("applied bytes are not a front-matter card")
+			}
+		})
+	}
+}
+
+// TestStalePlanRefused is the second half of R8: every cloud input is part
+// of adapter.PlanID, so a change after printing invalidates the id. The apply
+// is refused with a fresh-plan instruction and no write, partial or whole.
+func TestStalePlanRefused(t *testing.T) {
+	type variant struct {
+		name   string
+		mutate func(*testing.T, fixture, *testAdapter)
+		apply  func(fixture, string) []string
+		verb   func(ActionDeps) *cobra.Command
+		fresh  func(fixture) []string
+	}
+	variants := []variant{
+		{
+			name: "observed fact changed",
+			mutate: func(t *testing.T, fx fixture, a *testAdapter) {
+				a.facts["state"] = "stopped"
+			},
+			apply: func(fx fixture, id string) []string {
+				return append(baseArgs(fx.name), "--yes", "--plan", id)
+			},
+			verb:  NewStartVerb,
+			fresh: func(fx fixture) []string { return baseArgs(fx.name) },
+		},
+		{
+			name: "proposal changed",
+			mutate: func(t *testing.T, fx fixture, a *testAdapter) {
+				a.facts["address"] = "198.51.100.77"
+			},
+			apply: func(fx fixture, id string) []string {
+				return append(baseArgs(fx.name), "--yes", "--plan", id)
+			},
+			verb:  NewStartVerb,
+			fresh: func(fx fixture) []string { return baseArgs(fx.name) },
+		},
+		{
+			name: "account changed",
+			apply: func(fx fixture, id string) []string {
+				return []string{fx.name, "--account", "other-profile", "--region", "test-region-1",
+					"--how", "fake list instances", "--yes", "--plan", id}
+			},
+			verb: NewStartVerb,
+			fresh: func(fx fixture) []string {
+				return []string{fx.name, "--account", "other-profile", "--region", "test-region-1", "--how", "fake list instances"}
+			},
+		},
+		{
+			name: "regions changed",
+			apply: func(fx fixture, id string) []string {
+				return []string{fx.name, "--account", "dev-profile", "--region", "test-region-2",
+					"--how", "fake list instances", "--yes", "--plan", id}
+			},
+			verb: NewStartVerb,
+			fresh: func(fx fixture) []string {
+				return []string{fx.name, "--account", "dev-profile", "--region", "test-region-2", "--how", "fake list instances"}
+			},
+		},
+		{
+			name: "operation changed",
+			apply: func(fx fixture, id string) []string {
+				return append(baseArgs(fx.name), "--yes", "--plan", id)
+			},
+			verb:  NewStopVerb,
+			fresh: func(fx fixture) []string { return baseArgs(fx.name) },
+		},
+		{
+			name: "card id changed",
+			mutate: func(t *testing.T, fx fixture, a *testAdapter) {
+				data, err := fx.store.Read(fx.name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var card model.Card
+				if _, findings := yamlio.Decode(fx.name, data, &card); len(findings) != 0 {
+					t.Fatalf("fixture does not decode: %v", findings)
+				}
+				card.ID = "jms-2"
+				writeCardFile(t, filepath.Join(fx.root, filepath.FromSlash(fx.name)), card, "owner note\n")
+			},
+			apply: func(fx fixture, id string) []string {
+				return append(baseArgs(fx.name), "--yes", "--plan", id)
+			},
+			verb:  NewStartVerb,
+			fresh: func(fx fixture) []string { return baseArgs(fx.name) },
+		},
+	}
+
+	for _, tc := range variants {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newFixture(t, "stopped")
+			a := &testAdapter{facts: testFacts()}
+			sink := &recordingSink{}
+			deps := depsFor(fx, sink, a)
+
+			out, err := runCommand(NewStartVerb(deps), baseArgs(fx.name)...)
+			if err != nil {
+				t.Fatalf("original plan: %v", err)
+			}
+			oldID := planIDFrom(t, out)
+
+			if tc.mutate != nil {
+				tc.mutate(t, fx, a)
+			}
+			out, err = runCommand(tc.verb(deps), tc.fresh(fx)...)
+			if err != nil {
+				t.Fatalf("recomputed plan: %v", err)
+			}
+			newID := planIDFrom(t, out)
+			if newID == oldID {
+				t.Fatalf("recomputed plan id did not change: %s", oldID)
+			}
+
+			_, err = runCommand(tc.verb(deps), tc.apply(fx, oldID)...)
+			assertRefused(t, err, "stale_plan", sink, a)
+			var refusal *actionRefusal
+			if errors.As(err, &refusal) && !strings.Contains(refusal.refusal.Fix, "fresh plan") {
+				t.Fatalf("stale refusal has no fresh-plan instruction: %+v", refusal.refusal)
+			}
+			if got := countFiles(t, fx.root); got != 1 {
+				t.Fatalf("stale apply left %d files, want only the original card", got)
+			}
+		})
+	}
+}
+
+// TestNoDeleteDestroyedWithReason is the R16 acceptance: a retired machine
+// reaches terminal destroyed with a reason in its body, its log is kept, its
+// file remains, and no delete/destroy verb exists.
+func TestNoDeleteDestroyedWithReason(t *testing.T) {
+	fx := newFixture(t, "active")
+	a := &testAdapter{facts: testFacts()}
+	sink := &fileSink{root: fx.root}
+	deps := depsFor(fx, sink, a)
+	verb := func() *cobra.Command { return NewStopVerb(deps) }
+
+	out, err := runCommand(verb(), baseArgs(fx.name)...)
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	id := planIDFrom(t, out)
+	args := append(baseArgs(fx.name), "--reason", "owner retired the machine", "--yes", "--plan", id)
+	if _, err := runCommand(verb(), args...); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if len(sink.Calls) != 1 {
+		t.Fatalf("sink writes = %d, want 1", len(sink.Calls))
+	}
+	path := filepath.Join(fx.root, filepath.FromSlash(fx.name))
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("original card file is gone: %v", err)
+	}
+	var card model.Card
+	body, findings := yamlio.Decode(fx.name, data, &card)
+	if len(findings) != 0 {
+		t.Fatalf("applied card does not decode: %v", findings)
+	}
+	if card.Observed.State != "destroyed" {
+		t.Fatalf("state = %q, want destroyed", card.Observed.State)
+	}
+	if !strings.Contains(string(body), reasonBodyPrefix+" owner retired the machine") {
+		t.Fatalf("reason not in body: %q", body)
+	}
+	if len(card.ChangeLog) != len(fx.card.ChangeLog)+1 {
+		t.Fatalf("change log has %d entries, want %d", len(card.ChangeLog), len(fx.card.ChangeLog)+1)
+	}
+	if card.ChangeLog[0] != fx.card.ChangeLog[0] {
+		t.Fatal("original change log entry was rewritten")
+	}
+	if finding := mustNoDeleteGate(fx.name, card, body); finding != "" {
+		t.Fatal(finding)
+	}
+
+	root := internalcmd.NewRootCmd(io.Discard, io.Discard)
+	for _, command := range root.Commands() {
+		switch strings.ToLower(command.Name()) {
+		case "delete", "destroy", "rm":
+			t.Fatalf("a delete/destroy verb is registered: %s", command.Name())
+		}
+	}
+}
+
+func mustNoDeleteGate(name string, card model.Card, body []byte) string {
+	// This mirrors gates.reasonFromBody without duplicating its rule in code
+	// under test: the reason must be readable from the first Reason: line.
+	reason := ""
+	for _, line := range strings.Split(string(body), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, reasonBodyPrefix) {
+			reason = strings.TrimSpace(strings.TrimPrefix(line, reasonBodyPrefix))
+			break
+		}
+	}
+	if reason == "" {
+		return "the A6 destroyed-state gate could not read a reason from the body"
+	}
+	if len(card.ChangeLog) == 0 {
+		return "the A6 destroyed-state gate requires a kept change log"
+	}
+	return ""
+}
+
+// TestDeniedReadIsUnknown proves a denied cloud read is a warning about an
+// UNKNOWN machine, never a stop or a disappearance, and writes nothing.
+func TestDeniedReadIsUnknown(t *testing.T) {
+	fx := newFixture(t, "active")
+	a := &testAdapter{facts: testFacts(), deny: true}
+	sink := &recordingSink{}
+	deps := depsFor(fx, sink, a)
+
+	out, err := runCommand(NewStopVerb(deps), append(baseArgs(fx.name), "--yes", "--plan", strings.Repeat("1", 64))...)
+	if err == nil {
+		t.Fatal("a denied read was accepted")
+	}
+	var refusal *actionRefusal
+	if !errors.As(err, &refusal) || refusal.refusal.Code != "denied_read" {
+		t.Fatalf("error = %v (%T), want denied_read refusal", err, err)
+	}
+	if !strings.Contains(out, "UNKNOWN") {
+		t.Fatalf("denial output does not name UNKNOWN: %q", out)
+	}
+	if len(sink.Calls) != 0 || a.writes != 0 {
+		t.Fatalf("denied read wrote %d file(s) and called the billed adapter %d time(s)", len(sink.Calls), a.writes)
+	}
+	data, err := fx.store.Read(fx.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var card model.Card
+	if _, findings := yamlio.Decode(fx.name, data, &card); len(findings) != 0 {
+		t.Fatalf("fixture does not decode: %v", findings)
+	}
+	if card.Observed.State != "active" {
+		t.Fatalf("denied read changed state to %q, want unchanged active", card.Observed.State)
+	}
+}
+
+// TestPlanIDMatchesDerivation pins the printed id to adapter.PlanID itself,
+// so a verb cannot invent a second id scheme beside the merged A11 model.
+func TestPlanIDMatchesDerivation(t *testing.T) {
+	fx := newFixture(t, "stopped")
+	a := &testAdapter{facts: testFacts()}
+	sink := &recordingSink{}
+	deps := depsFor(fx, sink, a)
+
+	out, err := runCommand(NewStartVerb(deps), baseArgs(fx.name)...)
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	printed := planIDFrom(t, out)
+
+	obs := adapter.Observation{Facts: testFacts(), How: "fake list instances"}
+	changes := propose.Diff(observedValues(fx.card), obs.Facts, obs.How)
+	proposals := make([]adapter.Proposal, 0, len(changes))
+	for _, change := range changes {
+		proposals = append(proposals, adapter.Proposal{Change: change})
+	}
+	expected, err := adapter.PlanID(adapter.PlanInputs{
+		Operation: adapter.StartOp, CardID: fx.card.ID, Adapter: "fake",
+		Account: "dev-profile", Regions: []string{"test-region-1"},
+		Proposals: proposals, Observation: obs,
+	})
+	if err != nil {
+		t.Fatalf("adapter.PlanID: %v", err)
+	}
+	if printed != expected {
+		t.Fatalf("printed id %s != adapter.PlanID %s", printed, expected)
+	}
+	if len(sink.Calls) != 0 || a.writes != 0 {
+		t.Fatal("deriving an id wrote to the sink or billed the adapter")
+	}
+}
