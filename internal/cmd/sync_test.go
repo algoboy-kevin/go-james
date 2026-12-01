@@ -326,7 +326,7 @@ func TestSyncRefusesUnknownAdapter(t *testing.T) {
 	fake := adapter.NewAWS(testAccount, []string{testRegion})
 
 	stdout, _, err := executeSync(awsDeps(SyncDeps{Store: store, Now: time.Unix(0, 0).UTC()}, fake),
-		"--adapter", "digitalocean", "--account", testAccount, "--region", testRegion)
+		"--adapter", "not-a-provider", "--account", testAccount, "--region", testRegion)
 	if err == nil {
 		t.Fatalf("an unknown adapter was accepted; output:\n%s", stdout)
 	}

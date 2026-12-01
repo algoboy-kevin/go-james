@@ -136,15 +136,19 @@ func TestAWSRefusesSecretValues(t *testing.T) {
 }
 
 func TestAWSUnknownAdapter(t *testing.T) {
-	got, err := adapter.NewAdapter("digitalocean", "dev", []string{"ams3"})
+	got, err := adapter.NewAdapter("not-a-provider", "dev", []string{"ams3"})
 	if err == nil {
-		t.Fatalf("NewAdapter(digitalocean) = %+v; want a refusal", got)
+		t.Fatalf("NewAdapter(not-a-provider) = %+v; want a refusal", got)
 	}
-	if !strings.Contains(err.Error(), "digitalocean") {
+	if !strings.Contains(err.Error(), "not-a-provider") {
 		t.Errorf("refusal %q does not name the refused adapter", err)
 	}
-	if !reflect.DeepEqual(adapter.KnownAdapters(), []string{"aws"}) {
-		t.Errorf("KnownAdapters() = %v; want [aws]", adapter.KnownAdapters())
+	want := []string{"aws", adapter.DigitalOceanName}
+	if !reflect.DeepEqual(adapter.KnownAdapters(), want) {
+		t.Errorf("KnownAdapters() = %v; want %v", adapter.KnownAdapters(), want)
+	}
+	if _, err := adapter.NewAdapter(adapter.DigitalOceanName, "dev", []string{"ams3"}); err != nil {
+		t.Errorf("NewAdapter(digitalocean) refused after registry wiring: %v", err)
 	}
 }
 

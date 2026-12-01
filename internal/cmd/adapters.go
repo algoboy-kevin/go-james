@@ -2,14 +2,13 @@
 // ARCHITECTURE A8; PRD §13 requirement 11). It lists the registered providers
 // and the flag names each accepts, and writes nothing.
 //
-// The verb is staged here, in package main, with the rest of the wave's
-// staging; the parent moves it into internal/cmd at review and registers it on
-// the root command. It is deliberately thin: its only dependencies are the
+// The parent moved it into internal/cmd at review and registered it on the
+// root command. It is deliberately thin: its only dependencies are the
 // provider registry (adapter.KnownAdapters and adapter.NewAdapter), so a test
 // can point it at a fake registry and prove that no store, file or clock is
 // touched.
 
-package main
+package cmd
 
 import (
 	"fmt"
