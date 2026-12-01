@@ -71,6 +71,10 @@ func ExitCode(err error) int {
 	if errors.As(err, &ce) {
 		return ce.Code
 	}
+	var action *actionRefusal
+	if errors.As(err, &action) {
+		return ExitFindings
+	}
 	return ExitUsage
 }
 
@@ -96,11 +100,17 @@ func reportError(stderr io.Writer, err error) int {
 	}
 	var refusal *refusalError
 	var ce *cliError
+	var action *actionRefusal
 	switch {
 	case errors.As(err, &refusal):
 		fmt.Fprintf(stderr, "%s: %s\n", prefix, refusal.Message)
 		if refusal.Fix != "" {
 			fmt.Fprintf(stderr, "fix: %s\n", refusal.Fix)
+		}
+	case errors.As(err, &action):
+		fmt.Fprintf(stderr, "%s: %s\n", prefix, action.refusal.Message)
+		if action.refusal.Fix != "" {
+			fmt.Fprintf(stderr, "fix: %s\n", action.refusal.Fix)
 		}
 	case errors.As(err, &ce):
 		fmt.Fprintf(stderr, "%s: %s\n", prefix, ce.Msg)
