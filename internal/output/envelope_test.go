@@ -29,14 +29,15 @@ var nonJSONVerbs = map[string]string{
 
 // jsonExpectations pins the exit code and ok bit of every --json verb.
 // Version is the one implemented verb at bootstrap; the rest refuse until
-// their own cards land. Adding a verb to the root without an entry here fails
-// TestJsonEnvelopeAllVerbs.
+// their own cards land, except check, which now runs for real and reports
+// "cannot run" (2) on an empty temp store. Adding a verb to the root without
+// an entry here fails TestJsonEnvelopeAllVerbs.
 var jsonExpectations = map[string]struct {
 	exit int
 	ok   bool
 }{
 	"adapters": {cmd.ExitFindings, false},
-	"check":    {cmd.ExitFindings, false},
+	"check":    {cmd.ExitUsage, false},
 	"doctor":   {cmd.ExitFindings, false},
 	"list":     {cmd.ExitFindings, false},
 	"next":     {cmd.ExitFindings, false},
@@ -71,6 +72,7 @@ func run(args ...string) (int, string, string) {
 }
 
 func TestJsonEnvelopeAllVerbs(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	root := cmd.NewRootCmd(io.Discard, io.Discard)
 	for _, name := range rootVerbs(t) {
 		t.Run(name, func(t *testing.T) {
