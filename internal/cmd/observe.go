@@ -5,15 +5,19 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/algoboy-kevin/go-james/internal/fields"
 	"github.com/algoboy-kevin/go-james/internal/gates"
 	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/output"
+	"github.com/algoboy-kevin/go-james/internal/yamlio"
 )
 
 const observeName = "observe"
@@ -93,8 +97,9 @@ func setObserved(card *model.Card, name, value string) {
 }
 
 // NewObserveVerb builds the observe command with an injected write boundary.
-// A nil sink makes a successful observation report the gate result without
-// persisting it; a caller that owns the store supplies the real sink.
+// The real registration passes NewFileObserveSink: a nil sink reports the gate
+// result without persisting it, so it belongs in gate tests only and must
+// never be what root.go registers (JMS-32).
 func NewObserveVerb(sink ObserveSink) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           observeName,
@@ -174,8 +179,15 @@ func NewObserveVerb(sink ObserveSink) *cobra.Command {
 			return refuseFindings(findings)
 		}
 		// Every gate passed: the sink is the only write and it runs once.
+		// A sink refusal is a finding, so text and --json both take the
+		// same refusal path as a gate failure instead of the generic
+		// "cannot run" exit a bare error would produce.
 		if sink != nil {
 			if err := sink(obs); err != nil {
+				var refusal *refusalError
+				if errors.As(err, &refusal) {
+					return refuse(refusal.Code, refusal.Message, refusal.Fix)
+				}
 				return &verbError{name: observeName, err: err}
 			}
 		}
@@ -196,7 +208,79 @@ func NewObserveVerb(sink ObserveSink) *cobra.Command {
 	return cmd
 }
 
-// newObserveVerb is the package-local spelling for root registration. The
-// parent registers it on the wave branch after this PR lands; this card does
-// not edit cmd/james/root.go.
-func newObserveVerb() *cobra.Command { return NewObserveVerb(nil) }
+// NewFileObserveSink returns the real observe write boundary: it resolves the
+// card through the same read-store/findCard path `show` uses, decodes it with
+// yamlio, applies the observation and publishes the mutated card through the
+// same writeCard writer `set` uses. The Markdown body is carried over
+// byte-for-byte. It is the boundary root registers; a gate refusal never
+// reaches it.
+func NewFileObserveSink() ObserveSink { return applyObserveToStore }
+
+// applyObserveToStore is the store-backed sink. Every refusal is a
+// refusalError, so the verb prints it as a finding (exit 1) instead of the
+// generic "cannot run" exit. The card is read twice on purpose: findCard
+// resolves the reference against the store listing, then the resolved path is
+// read again for the bytes that are rewritten, so a reference can never point
+// outside the machine directory.
+func applyObserveToStore(obs Observation) error {
+	root, err := resolveStore("")
+	if err != nil {
+		return &refusalError{
+			Code: "store_unusable", Message: "observe cannot find the store: " + err.Error(),
+			Fix: "set a home directory, then run the observe command again",
+		}
+	}
+	cards, _, err := readStore(ReadDeps{Store: dirReadStore{root: root}})
+	if err != nil {
+		return &refusalError{
+			Code: "store_unusable", Message: "observe cannot read the store: " + err.Error(),
+			Fix: "run 'james init' first, or make the ~/.james store readable, then observe again",
+		}
+	}
+	item, found := findCard(cards, obs.Card)
+	if !found {
+		gate := gates.UnresolvedRefGate(obs.Card, "id", obs.Card)
+		return &refusalError{Code: gate.Code, Message: gate.Message, Fix: gate.Fix}
+	}
+	path := filepath.Join(root, filepath.FromSlash(item.name))
+	data, err := readCard(path)
+	if err != nil {
+		return &refusalError{
+			Code: "unreadable_card", Message: err.Error(),
+			Fix: "check the card path and permissions, then run the observe command again",
+		}
+	}
+
+	var card model.Card
+	body, strict := yamlio.Decode(item.name, data, &card)
+	if len(strict) != 0 {
+		f := strict[0]
+		return &refusalError{Code: "invalid_card", Message: f.Message, Fix: f.Fix}
+	}
+	// Gate once more at the write boundary: the verb gates before calling the
+	// sink, and the sink refuses to persist a card Apply rejected.
+	if findings := Apply(&card, obs); len(findings) != 0 {
+		f := findings[0]
+		return &refusalError{Code: f.Code, Message: f.Message, Fix: f.Fix}
+	}
+
+	front, err := yaml.Marshal(&card)
+	if err != nil {
+		return &refusalError{
+			Code: "write_failed", Message: fmt.Sprintf("cannot render card %q: %v", path, err),
+			Fix: "fix the card content and run the observe command again",
+		}
+	}
+	updated := make([]byte, 0, len(front)+len(body)+8)
+	updated = append(updated, "---\n"...)
+	updated = append(updated, front...)
+	updated = append(updated, "---\n"...)
+	updated = append(updated, body...)
+	if err := writeCard(path, updated); err != nil {
+		return &refusalError{
+			Code: "write_failed", Message: err.Error(),
+			Fix: "check the card directory is writable and run the observe command again",
+		}
+	}
+	return nil
+}
