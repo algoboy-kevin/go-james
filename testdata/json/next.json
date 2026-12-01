@@ -1,0 +1,1 @@
+{"schema":1,"command":"next","ok":true,"action":{"code":"fixture_code","reason":"fixture reason","files":["fixture"],"steps":["fixture step"]}}

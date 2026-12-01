@@ -1,0 +1,1 @@
+schema=1 command=status ok=true fields=total,counts,costs,stale,mismatches,findings,derived_findings,next

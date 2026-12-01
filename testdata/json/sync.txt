@@ -1,0 +1,1 @@
+schema=1 command=sync ok=true fields=adapter,account,regions,max_age,proposals,skipped,findings
