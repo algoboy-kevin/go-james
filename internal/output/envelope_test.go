@@ -36,7 +36,7 @@ var jsonExpectations = map[string]struct {
 	exit int
 	ok   bool
 }{
-	"adapters": {cmd.ExitFindings, false},
+	"adapters": {cmd.ExitOK, true},
 	"check":    {cmd.ExitUsage, false},
 	"doctor":   {cmd.ExitFindings, false},
 	"list":     {cmd.ExitFindings, false},

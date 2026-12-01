@@ -74,14 +74,19 @@ func NewAWS(account string, regions []string) *AWS {
 
 // KnownAdapters returns the registered provider names in stable order. It is
 // the list the registry refuses names against.
-func KnownAdapters() []string { return []string{awsName} }
+func KnownAdapters() []string { return []string{awsName, DigitalOceanName} }
 
-// NewAdapter returns the registered provider for name. Only aws exists at this
-// wave; any other name is a refusal rather than a guess. It is the factory the
-// sync verb uses, so adding a provider needs one case here.
+// NewAdapter returns the registered provider for name. Only the two in-process
+// fakes exist at this wave; any other name is a refusal rather than a guess.
+// It is the factory the sync verb uses, so adding a provider needs one case
+// here.
 func NewAdapter(name, account string, regions []string) (Adapter, error) {
-	if strings.EqualFold(strings.TrimSpace(name), awsName) {
+	key := strings.ToLower(strings.TrimSpace(name))
+	switch key {
+	case awsName:
 		return NewAWS(account, regions), nil
+	case DigitalOceanName:
+		return NewDigitalOcean(account, regions), nil
 	}
 	return nil, fmt.Errorf("adapter %q is not implemented (known: %s)",
 		name, strings.Join(KnownAdapters(), ", "))
