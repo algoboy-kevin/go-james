@@ -4,7 +4,7 @@ statement: "`james` shall provide `aws` and `digitalocean` adapters with the sam
 rationale: "Two providers on one contract keeps the verb surface fixed (PRD §8, §13 req 10; ARCHITECTURE A8)."
 priority: must
 phase: "1.0.0"
-state: approved
+state: done
 features: ["F2", "F7"]
 needs: []
 blocked: false

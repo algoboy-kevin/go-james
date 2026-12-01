@@ -4,7 +4,7 @@ statement: "Every read verb shall support `--json` with a documented versioned s
 rationale: "The viewer renders `james --json` and owns no facts, so the shape must be frozen and versioned (PRD §10, §11, §13 req 12; ARCHITECTURE A7)."
 priority: must
 phase: "1.0.0"
-state: approved
+state: done
 features: ["F5"]
 needs: []
 blocked: false

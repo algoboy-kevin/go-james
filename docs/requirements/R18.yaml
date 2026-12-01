@@ -4,7 +4,7 @@ statement: "A fresh cloud read shall be skipped when the last observation is new
 rationale: "Freshness is a stored fact with a threshold; the skip keeps an expensive read honest (PRD §9 step 2; ARCHITECTURE A5)."
 priority: should
 phase: "1.0.0"
-state: approved
+state: done
 features: ["F2"]
 needs: []
 blocked: false

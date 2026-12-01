@@ -4,7 +4,7 @@ statement: "A machine shall not be deleted; it shall move to `destroyed` with a 
 rationale: "Deleting destroys evidence and loses the id; a terminal state preserves both (PRD §6 rule 4; ARCHITECTURE A6, A9)."
 priority: must
 phase: "1.0.0"
-state: approved
+state: done
 features: ["F1"]
 needs: []
 blocked: false

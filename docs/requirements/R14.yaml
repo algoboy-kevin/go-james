@@ -4,7 +4,7 @@ statement: "`james next` shall return one action with its reason, files to read 
 rationale: "One action with fixed steps is what an agent can follow; advice is not a report progress line (PRD §13 req 14; ARCHITECTURE A7)."
 priority: should
 phase: "1.0.0"
-state: approved
+state: done
 features: ["F3"]
 needs: []
 blocked: false

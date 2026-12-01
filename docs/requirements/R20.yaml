@@ -4,7 +4,7 @@ statement: "A new provider shall be added by implementing the adapter contract, 
 rationale: "Extensibility is proven by a third provider that needs no new verb (PRD §8, §13 req 20; ARCHITECTURE A8)."
 priority: should
 phase: "1.0.0"
-state: approved
+state: done
 features: ["F7"]
 needs: []
 blocked: false
