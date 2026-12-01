@@ -1,0 +1,24 @@
+{
+  "card": "JMS-8",
+  "task_id": "t_c106f398",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/8",
+  "branch": "jms/JMS-8-new-ids",
+  "commit": "73f8d42628b7c3ef8e03883cb664a788e18a44f7",
+  "summary": "Real new verb scaffolds one machine card with the next free id (<adapter>-<slug>-<n>.yaml) taken from the existing card filenames; one file per card, refusals on empty title, unknown adapter, existing path and slug escape, and the write goes through atomic.go's same-directory temp + fsync + no-clobber path.",
+  "gates": "green: gofmt -l . (empty); GOFLAGS=-mod=readonly GOMAXPROCS=2 go vet -p 1 ./... (empty); GOFLAGS=-mod=readonly GOMAXPROCS=2 go build -p 1 ./... (empty); GOFLAGS=-mod=readonly GOMAXPROCS=2 go test -p 1 -count=1 ./internal/ids/ ./cmd/james/ -> ok internal/ids 0.259s, ok cmd/james 0.597s. Baseline before edits (5614526): gofmt/vet/build empty; cmd/james ok 1.086s; internal/ids absent. Mutation proof: NextID max+1 -> max made TestNewNextFreeId/next_after_the_same_machine fail with 'card aws-prod-web-1 already exists'; ids.go restored byte-identically (sha256 4b11c74ae0ae931dedfa249d50ab1354204bebdd1f0ed60ecf8b5335180b3a47) and the suite re-ran green. No -race locally.",
+  "not_proven": [
+    "Verb is not registered on root by this card (root.go untouched per card); parent registers NewNewVerb(NewFileSink()) with a reachability test",
+    "No -race run locally; CI check result to be read with gh pr checks after PR creation",
+    "No real ~/.james store was created or written; every test uses t.TempDir, and the default resolveStore(\"\") path is not exercised",
+    "The path_exists refusal is proven with a directory at the next target path (a trailing number would be counted and move the id); the TOCTOU window between the verb's Lstat and createNoClobber is not fault-injected",
+    "Slug escape is unreachable through new (the adapter is a known set and the title is slugified); the guard is tested at the ids layer",
+    "No cloud call, network use, credential value, board mutation, merge or david init was used"
+  ],
+  "deviations": [
+    "ID shape is <adapter>-<slug>-<n>.yaml: the account slot has no input on new or root.go, and the shipped validate requires stem == id, so the slug sits before the numeric counter",
+    "TestAtomicCreateNoClobber already exists in init_test.go (JMS-5) and passes; it was not redeclared, and the new-verb write path is covered by TestNewVerbRefusesExistingCard",
+    "handoff/JMS-8.json is committed in a second commit after PR creation so it carries the real PR URL",
+    "new takes --adapter plus one positional title (README flag column and the existing root stub), not the workflow table's positional <adapter> <title>",
+    "No --json on new (the README gives it none); text output only, like init"
+  ]
+}
