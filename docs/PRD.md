@@ -208,6 +208,7 @@ Ruled by the owner (2026-12-01): repository name `go-james`, public; store at `~
 | D1 | Exact card schema and field names | open — one strict YAML file per machine, declared and observed fields kept separate |
 | D2 | SQLite vs YAML/Markdown for the local store | **re-opened by owner question, not re-ruled**; YAML/Markdown remains the ruled truth, SQLite only as a derived index if measurement justifies it |
 | D3 | Language and CLI shape | ruled: Go, david-like |
+| D3b | CLI framework, YAML library, test harness | ruled 2026-12-01 under owner "do it": cobra v1.10.2 + pflag v1.0.9, go.yaml.in/yaml/v3 v3.0.6, Go `testing` with injected writers; recorded in the charter D3b row and JMS-3's `RULING` comment |
 | D4 | v1 scope | ruled: read model + plan-gated start/stop/sync |
 | D5 | Future plugin role | ruled: read-only viewer |
 | D6 | Cloud observation path | ruled: direct AWS/DO API reads |

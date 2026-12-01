@@ -51,19 +51,19 @@ Package ownership (one line each; gate commands name these exact import paths) `
 
 ## A2. CLI framework
 
-**Choice.** A CLI framework owns the verb surface: command registration, flag parsing (interspersed flags, `--` terminator, repeatable `--region`) and help/usage. One `newRootCmd(stdout, stderr)` binds every command to injected writers; `Execute` receives args explicitly; `SilenceErrors`/`SilenceUsage` are set so the tool prints nothing unchosen. `cmd/james/exit.go` maps framework errors and `*cliError` to A7's 0/1/2. The exact framework is **open**: the owner ruled "Go CLI, like david" (D3) and go-david adopted cobra under its own GD-37 ruling, but no framework is ruled for james and no dependency is present yet `[PROBED: no go.mod]`. This is recorded as D3b under Open questions rather than decided here.
+**Choice.** A CLI framework owns the verb surface: command registration, flag parsing (interspersed flags, `--` terminator, repeatable `--region`) and help/usage. One `newRootCmd(stdout, stderr)` binds every command to injected writers; `Execute` receives args explicitly; `SilenceErrors`/`SilenceUsage` are set so the tool prints nothing unchosen. `cmd/james/exit.go` maps framework errors and `*cliError` to A7's 0/1/2. D3b is **ruled**: cobra v1.10.2 with pflag v1.0.9, adopted under the owner's 2026-12-01 "do it" and recorded in the charter and JMS-3's `RULING` comment.
 
-**Rejected.** Hand-rolling a dispatcher and an interspersed-flag splitter when a maintained framework exists: it re-implements help, completion and flag parsing that a framework gives for free (the go-david GD-37 ruling, cited as reference only `[READ]`) — but adopting cobra for james is not assumed; the owner must rule it.
+**Rejected.** Hand-rolling a dispatcher and an interspersed-flag splitter when a maintained framework exists: it re-implements help, completion and flag parsing that a framework gives for free (the go-david GD-37 ruling, cited as reference only `[READ]`). Cobra is now the ruled choice; the rejection stands.
 
-**Evidence.** The verb/flag surface is fixed by README's two tables and PRD §10 `[READ]`. No framework was downloaded or measured, so binary-size comparisons are `UNKNOWN` `[UNVERIFIED]`; no size figure is invented.
+**Evidence.** The verb/flag surface is fixed by README's two tables and PRD §10 `[READ]`. Cobra v1.10.2 and pflag v1.0.9 are the declared dependencies; binary-size comparisons remain `UNKNOWN` `[UNVERIFIED]` because no size figure was measured.
 
-**Cost.** A framework adds runtime modules; help text becomes the framework's. Flag names, compact/JSON bytes and every golden are independent of the framework choice, so this decision can be made later without touching the contract.
+**Cost.** A framework adds runtime modules; help text becomes the framework's. Flag names, compact/JSON bytes and every golden are independent of the framework choice; that choice is now fixed as cobra/pflag (D3b).
 
 ---
 
 ## A3. Strict YAML and schemas
 
-**Choice.** Machine cards are strict YAML with david-style front matter and an optional Markdown body `[READ: charter D1; PRD §§6, 14]`. Decode with a `KnownFields(true)`-style strict node walk that rejects unknown fields, duplicate keys, alias/anchor nodes, tabs, non-mapping roots and ambiguous plain scalars (YAML-1.1 boolean words, decimal-looking strings). One JSON Schema per file type is `go:embed`-ed and written unchanged by `init`; a build-time drift test compares `required`, `enum`, `pattern` and `additionalProperties` in the schema against the Go tables `[DESIGN, structure copied from go-david A3/A4]`. The specific YAML library is **not ruled** here and no library was fetched or probed, so naming one is `UNKNOWN` `[UNVERIFIED]`; library choice is left to task JM-2 and flagged as open under D1.
+**Choice.** Machine cards are strict YAML with david-style front matter and an optional Markdown body `[READ: charter D1; PRD §§6, 14]`. Decode with a `KnownFields(true)`-style strict node walk that rejects unknown fields, duplicate keys, alias/anchor nodes, tabs, non-mapping roots and ambiguous plain scalars (YAML-1.1 boolean words, decimal-looking strings). One JSON Schema per file type is `go:embed`-ed and written unchanged by `init`; a build-time drift test compares `required`, `enum`, `pattern` and `additionalProperties` in the schema against the Go tables `[DESIGN, structure copied from go-david A3/A4]`. The YAML library is ruled (D3b): go.yaml.in/yaml/v3 v3.0.6 with `KnownFields(true)`, implemented by JM-2. The drift test compares the embedded schemas with the Go tables.
 
 **Rejected.** Generating structs from schemas or adding a runtime JSON-Schema validator: both keep the shipped schema files *and* add a dependency, so neither removes the drift problem (go-david A4 reasoning, reference only `[READ]`).
 
@@ -240,9 +240,9 @@ Both rows are verbatim from PRD §8 and the README adapter table `[READ]`. The c
 | `init`/`new` (A10) | `TestInitIdempotent`, `TestInitNoOverwrite`, `TestInitDryRun`, `TestNewNextFreeId`, `TestAtomicCreateNoClobber` |
 | No side effects (A12) | `TestNoNetworkNoDaemonNoDb`, `TestStoreWritesStayUnderJames` |
 
-A new test is proven discriminating by breaking the behaviour under test, observing red, then restoring. `testscript`-style CLI tests use `testdata/script/`; the test dependency is not yet chosen (A2 left the framework open, so the harness choice is D3b). `-race` runs in CI, not locally in this build lane.
+A new test is proven discriminating by breaking the behaviour under test, observing red, then restoring. A command is proven reachable through `NewRootCmd` with injected writers and front-door tests; the CLI harness uses Go's `testing` package with Cobra command objects, not a separate testscript dependency. The framework/harness choice is ruled (D3b): cobra v1.10.2 with pflag v1.0.9. `-race` runs in CI, not locally in this build lane.
 
-**Rejected.** `os/exec` for every CLI case (heavy fixture setup); declaring a test green before it exists. No test suite exists yet: `UNKNOWN` `[UNVERIFIED]`.
+**Rejected.** `os/exec` for every CLI case (heavy fixture setup); declaring a test green before it exists. The suite now exists in `internal/*` and is run by `go test -p 1 -count=1 ./...`.
 
 **Evidence.** PRD §15 success measures — "a stub third adapter implementing the same contract passes the same test suite" and "zero [billed actions] fire on an ambiguous instruction" `[READ]`; §13 requirement coverage below.
 
@@ -325,12 +325,12 @@ These are the PRD/charter open items, carried forward unchanged — none is sile
 
 - **D1 (open)** — Exact card schema and field names. Default: one strict YAML file per machine, declared and observed fields kept separate. The field spellings in A4 are carried semantics, not a ruling.
 - **D2 (re-opened, not re-ruled)** — SQLite vs YAML/Markdown for the local store. YAML/Markdown remains the ruled truth; SQLite only as a derived index if measurement justifies it. A14 designs to files as truth.
-- **D3 (ruled)** — Language/CLI shape: Go, david-like. **D3b (new, open)** — which CLI framework and test harness; A2 does not rule one.
+- **D3 (ruled)** — Language/CLI shape: Go, david-like. **D3b (ruled 2026-12-01)** — CLI framework cobra v1.10.2 + pflag v1.0.9 (A2), strict YAML go.yaml.in/yaml/v3 v3.0.6 (A3), Go `testing` harness with injected writers (A11); recorded in the charter D3b row and JMS-3's `RULING` comment.
 - **D4 (ruled)** — v1 scope: read model + plan-gated start/stop/sync.
 - **D5 (ruled)** — future plugin is a read-only viewer over `james --json`; james owns all writes.
 - **D6 (ruled)** — cloud observation calls AWS/DO APIs directly.
-- **D7 (ruled)** — `david init` is later and explicitly authorized; not done here.
+- **D7 (ruled)** — `david init` was later and explicitly authorized; ran 2026-12-01 after wave 1 merged (`5e332b9`) with `--no-agents-md --yes`. No managed block in AGENTS.md; do not re-run it there.
 - **D8 (open)** — machine ID scheme and filenames. PRD proposes `<provider>-<account>-<id>` with a slug.
 - **D9 (carried)** — cost-rate source policy: named source only, `?` when unknown.
 - **D10 (carried)** — destruction semantics: no delete, `destroyed` with reason; not re-ruled for james.
-- **D11 (open)** — release version and first cut line; no version ruling yet.
+- **D11 (open)** — release version and first cut line. Version plan drafted 2026-12-01: 1.0.0 = fleet ledger + gated actions (reqs 1–20), 1.1.0 = cutover readiness (reqs 17, 21–24); cut, tag and owner acceptance still open.
