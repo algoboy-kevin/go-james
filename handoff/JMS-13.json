@@ -1,0 +1,28 @@
+{
+  "card": "JMS-13",
+  "task_id": "t_6a29df23",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/27",
+  "branch": "jms/JMS-13-read-model",
+  "base": "wave/9-read-model",
+  "commit": "f96f65b3d4f3ecb0f870a253adc8e7b91c7c14ae",
+  "model": "tencent/hy4-flash (openrouter)",
+  "summary": "Added five read-only cobra verbs (list, show, status, next, doctor) with injected store/clock and --json envelopes through output.BuildEnvelope, plus the pure internal/next rule (one action, reason, files, fixed steps, zero writes) and pure internal/status dashboard and doctor-health rules built on the merged status, gates, model, yamlio and output primitives. Covers R13, R14 and R15 under ARCHITECTURE A5/A7; no store write, cloud call or credential value.",
+  "gates": "GOFLAGS=-mod=readonly GOMAXPROCS=2 go test -p 1 -count=1 ./internal/next/ ./internal/status/ ./cmd/james/ -> 'ok github.com/algoboy-kevin/go-james/internal/next 0.255s; ok github.com/algoboy-kevin/go-james/internal/status 0.318s; ? github.com/algoboy-kevin/go-james/cmd/james [no test files]', exit 0; gofmt -l . -> no output, exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go vet -p 1 ./... -> no output, exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go build -p 1 ./... -> no output, exit 0; scratch harness over the five verb objects with injected memory store/fixed clock -> 'ok github.com/algoboy-kevin/go-james/harness 0.310s', exit 0. -race not run locally (CI-only).",
+  "not_proven": [
+    "No real ~/.james store or credential was touched; all evidence uses seeded temp stores and memory stores. No cloud call or board mutation.",
+    "The five verb objects are not registered on internal/cmd/root.go (parent-owned), so built-binary front-door output is not proved here; the scratch harness proves the command objects directly.",
+    "gh pr checks not quoted at creation time; PR #27 was opened before CI ran. Parent should quote the checks at review.",
+    "No go test -race locally (CI-only gate on an 8-core shared host).",
+    "No owner acceptance, requirement-state update or release tag; R13.yaml, R14.yaml and R15.yaml remain not_run under david ownership.",
+    "Fixed step text, the 24h default freshness window and the suggested unmanaged-Markdown front matter are design choices under A7/D1, not owner rulings.",
+    "next always exits 0 by A7; the other read verbs use a verb-local readExit type that the parent must map in internal/cmd.ExitCode when registering them."
+  ],
+  "deviations": [
+    "cmd/james is package main, so internal/cmd/root.go cannot import the constructors directly; parent must move these five files into internal/cmd or re-export them when replacing the bootstrap slots. Shared plumbing lives in list.go and travels with the set.",
+    "readExit is a new verb-local error type carrying the A7 code; internal/cmd.ExitCode currently recognises only its own unexported error types.",
+    "unmanaged_markdown is a new stable code named in internal/next and emitted by doctor but not added to the A6 table in internal/gates (outside write roots); adding it is a minor change the parent may make.",
+    "internal/status/dashboard.go repeats the newest-observation pick from gates.lastObservation because derived.go is read-only for this card; both apply the same rule.",
+    "status emits both gate findings (findings) and derived findings (derived_findings); stale and mismatch codes can appear in both. Neither output mutates a card or the store.",
+    "No files outside the ten named write roots were changed in the repo; the verb harness lives only in the agent scratch directory."
+  ]
+}
