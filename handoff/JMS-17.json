@@ -1,0 +1,32 @@
+{
+  "card": "JMS-17",
+  "task_id": "t_2a7ef2b9",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/21",
+  "branch": "jms/JMS-17-plan-ids",
+  "base": "wave/6-plan-ids",
+  "commit": "38a5da634c301810873e6c9af08fd713035d2419",
+  "changed": [
+    "internal/adapter/plan.go",
+    "internal/adapter/plan_test.go",
+    "handoff/JMS-17.json"
+  ],
+  "summary": "Added a deterministic plan-id model in internal/adapter/plan.go: PlanInputs plus ValidatePlanInputs, PlanID and BuildPlan. The id is a length-prefixed SHA-256 over operation, card id, adapter, account name, sorted regions, sorted proposals, sorted observed facts and the observation source; no clock, random source, package-level mutable state or I/O, and generating a plan writes nothing. Supports ARCHITECTURE A9/A11 and PRD §13 requirement 8 / docs/requirements/R8.yaml (R8.1, R8.2 supporting).",
+  "gates": "green at final commit with GOFLAGS=-mod=readonly GOMAXPROCS=2, -p 1, cold cache: GOFLAGS=-mod=readonly GOMAXPROCS=2 go test -p 1 -count=1 ./internal/adapter/ -> 'ok  github.com/algoboy-kevin/go-james/internal/adapter 0.260s', exit 0; gofmt -l . -> no output, exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go vet -p 1 ./... -> no output, exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go build -p 1 ./... -> no output, exit 0. Golden id a90d899f23c51b02333bd6f9742723b883b9ed6b2141094f48912ae2e35e910e passed in two separate go test processes. Discrimination checks: breaking fact-value hashing and region canonicalisation each produced the expected red test, then plan.go was restored (sha256 9272350c7c0929abdd220bb370aace61ca697c6594f6baafe70cbc1f6c9f4ab5). No -race locally (CI-only). Baseline before edits: ok 0.362s, exit 0.",
+  "not_proven": [
+    "No CLI or apply wiring: aws.go Start/Stop still echo opt.PlanID; cmd/** is outside the write roots. No verb prints the derived plan and nothing consumes it; stale-plan refusal with a fresh-plan instruction belongs to JMS-18.",
+    "No live cloud call and no real provider behaviour: the repo adapters are in-process fakes.",
+    "No OS-level syscall tracing: zero writes is proven by a populated temp-store byte-and-mode identity check plus a structural import check, not by intercepting every filesystem call.",
+    "Process independence is proven by a pinned golden id reproduced in two separate go test processes, not by running a compiled james binary in two processes.",
+    "go test -race was deliberately not run locally (CI-only per the card, 8-core shared host).",
+    "Secret refusal is the existing shape heuristic, not entropy analysis of real credentials.",
+    "No board mutation, david item state change, owner acceptance or release tag; R8 stays draft / criteria not_run as owned by david.",
+    "CI check results were not available at PR creation; they are quoted in the PR body update after gh pr checks."
+  ],
+  "deviations": [
+    "plan.go adds PlanInputs and two refusal codes (card_id_required, adapter_required) as helpers; the existing Plan, Proposal, Observation and Refusal types are reused, not redefined.",
+    "Plan generation applies the shared Validate gate with ProposeOp so account/region/--how secret checks run without imposing the apply-time --plan/--yes gate (JMS-18).",
+    "Region ids and proposals are sorted into a canonical order (--region is a repeatable set), documented in PlanInputs.",
+    "handoff/JMS-17.json needs a follow-up commit to record the real PR URL and commit SHA after the PR is created; the implementation commit is the one at which gates ran.",
+    "The golden id is a literal: an intentional change to the canonical encoding must update it deliberately."
+  ]
+}
