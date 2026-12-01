@@ -43,8 +43,8 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 			bindString(c, "section", "", "print one section")
 		}),
 		newSyncVerb(),
-		newBootstrapVerb("start", "plan a billed start; apply with --plan and --yes", planFlags),
-		newBootstrapVerb("stop", "plan a billed stop; apply with --plan and --yes", planFlags),
+		newStartVerb(),
+		newStopVerb(),
 		newJSONVerb("status", "print counts, cost, drift, stale cards and next action", func(c *cobra.Command) {
 			bindString(c, "adapter", "", "adapter name or all")
 		}),
