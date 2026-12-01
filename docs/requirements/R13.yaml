@@ -23,7 +23,7 @@ criteria:
     text: "`status` prints the next action"
     state: passed
     evidence_level: unit
-    evidence: "\"if action.Code != string(gates.RateSourceUnknown) {\" -- internal/status/dashboard_test.go:216"
+    evidence: "\"if action.Code == \"\" || len(action.Steps) == 0 || len(action.Steps) != len(next.Next(next.Input{Findings: result.Findings}).Steps) {\" -- internal/status/dashboard_test.go:213"
 body: |
   ## Acceptance
 

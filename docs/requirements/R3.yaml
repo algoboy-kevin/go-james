@@ -13,7 +13,7 @@ criteria:
     text: "`observe` requires a `--how` text"
     state: passed
     evidence_level: unit
-    evidence: "\"code: \"evidence_missing\",\" -- internal/cmd/root_observe_test.go:135"
+    evidence: "\"if !strings.Contains(stdout, tc.code) {\" -- internal/cmd/root_observe_test.go:147"
   - id: "R3.2"
     text: "`observe` writes observed fields only"
     state: passed
