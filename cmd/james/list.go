@@ -1,0 +1,337 @@
+// Command james: the read-model verb surface (ARCHITECTURE A5/A7, R13/R14/R15).
+// This file owns the plumbing shared by list, show, status, next and doctor:
+// a read-only store view, an injected clock, strict YAML decoding through
+// yamlio, one JSON envelope emitter and one refusal type. No verb here writes
+// a file, calls a cloud API or reads a credential value. The parent registers
+// the five constructors on internal/cmd/root.go at review.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/algoboy-kevin/go-james/internal/gates"
+	"github.com/algoboy-kevin/go-james/internal/ids"
+	"github.com/algoboy-kevin/go-james/internal/model"
+	"github.com/algoboy-kevin/go-james/internal/output"
+	"github.com/algoboy-kevin/go-james/internal/status"
+	"github.com/algoboy-kevin/go-james/internal/yamlio"
+)
+
+// ReadStore is the read-only store contract. It has no write, delete or
+// create method, so a read verb cannot mutate the store even by mistake.
+type ReadStore interface {
+	List() ([]string, error)
+	Read(name string) ([]byte, error)
+}
+
+// ReadDeps is every I/O dependency of a read verb. A nil Store resolves to
+// the fixed ~/.james store; a nil Now resolves to time.Now; a zero MaxAge
+// resolves to the default freshness window. Tests inject all three.
+type ReadDeps struct {
+	Store  ReadStore
+	Config []byte
+	Now    func() time.Time
+	MaxAge time.Duration
+}
+
+const defaultMaxAge = 24 * time.Hour
+
+// dirReadStore reads only under <root>/machines and never writes.
+type dirReadStore struct{ root string }
+
+func (s dirReadStore) List() ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(s.root, ids.MachinesDir))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		out = append(out, filepath.ToSlash(filepath.Join(ids.MachinesDir, e.Name())))
+	}
+	return out, nil
+}
+
+func (s dirReadStore) Read(name string) ([]byte, error) {
+	return os.ReadFile(filepath.Join(s.root, filepath.FromSlash(name)))
+}
+
+// defaultReadDeps resolves the fixed ~/.james store (PRD §6). A missing config
+// is not an error: the schema pass is simply skipped.
+func defaultReadDeps() (ReadDeps, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ReadDeps{}, fmt.Errorf("resolve home directory: %w", err)
+	}
+	root := filepath.Join(home, ".james")
+	cfg, err := os.ReadFile(filepath.Join(root, "config.yaml"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return ReadDeps{}, fmt.Errorf("read store config: %w", err)
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		cfg = nil
+	}
+	return ReadDeps{Store: dirReadStore{root: root}, Config: cfg}, nil
+}
+
+func resolveDeps(deps ReadDeps) (ReadDeps, error) {
+	if deps.Store == nil {
+		resolved, err := defaultReadDeps()
+		if err != nil {
+			return ReadDeps{}, err
+		}
+		deps.Store = resolved.Store
+		if deps.Config == nil {
+			deps.Config = resolved.Config
+		}
+	}
+	if deps.Now == nil {
+		deps.Now = time.Now
+	}
+	if deps.MaxAge <= 0 {
+		deps.MaxAge = defaultMaxAge
+	}
+	return deps, nil
+}
+
+// readCard is one decoded card plus its byte-for-byte Markdown body.
+type readCard struct {
+	name string
+	card model.Card
+	body []byte
+}
+
+// readStore decodes every card in the injected store. A bad card contributes
+// findings and is skipped; one bad card never hides the rest. No byte read
+// from the store is changed.
+func readStore(deps ReadDeps) ([]readCard, []model.Finding, error) {
+	resolved, err := resolveDeps(deps)
+	if err != nil {
+		return nil, nil, err
+	}
+	deps = resolved
+
+	var findings []model.Finding
+	if len(deps.Config) != 0 {
+		var cfg model.Config
+		if strict := yamlio.DecodeYAML("config.yaml", deps.Config, &cfg); len(strict) != 0 {
+			findings = append(findings, yamlFindings("config.yaml", strict)...)
+		} else if cfg.SchemaVersion != 0 && cfg.SchemaVersion != gates.SupportedSchemaVersion {
+			findings = append(findings, gates.SchemaVersionUnsupportedGate(
+				"config.yaml", cfg.SchemaVersion, gates.SupportedSchemaVersion))
+		}
+	}
+
+	names, err := deps.Store.List()
+	if err != nil {
+		return nil, nil, fmt.Errorf("list store: %w", err)
+	}
+	cards := make([]readCard, 0, len(names))
+	for _, name := range names {
+		ext := strings.ToLower(filepath.Ext(name))
+		if ext != ".yaml" && ext != ".yml" {
+			continue
+		}
+		data, err := deps.Store.Read(name)
+		if err != nil {
+			return nil, nil, fmt.Errorf("read card %q: %w", name, err)
+		}
+		var card model.Card
+		body, strict := yamlio.Decode(name, data, &card)
+		if len(strict) != 0 {
+			findings = append(findings, yamlFindings(name, strict)...)
+			continue
+		}
+		cards = append(cards, readCard{name: name, card: card, body: body})
+	}
+	return cards, findings, nil
+}
+
+// yamlFindings maps yamlio's strict-decode problems onto the stable A6 code
+// used by gates and validate, so every read verb spells "invalid_yaml" once.
+func yamlFindings(path string, in []yamlio.Finding) []model.Finding {
+	out := make([]model.Finding, 0, len(in))
+	for _, f := range in {
+		out = append(out, model.Finding{
+			Code:     "invalid_yaml",
+			Severity: model.SeverityError,
+			Card:     path,
+			Field:    f.Field,
+			Message:  f.Message,
+			Fix:      f.Fix,
+		})
+	}
+	return out
+}
+
+// readExit is the A7 exit code a read verb carries after it has already
+// printed its envelope or text. The parent's internal/cmd.ExitCode maps it at
+// review, alongside the other verb-local error types.
+type readExit struct {
+	Code    int
+	Message string
+	Fix     string
+}
+
+func (e *readExit) Error() string { return e.Message }
+
+// unreadable is the exit-2 refusal for a store that cannot be read at all.
+func unreadable(name string, err error) error {
+	return &readExit{
+		Code:    2,
+		Message: name + " cannot run: " + err.Error(),
+		Fix:     "make the ~/.james store readable, then run " + name + " again",
+	}
+}
+
+// emitEnvelope writes exactly one versioned --json envelope to the command's
+// injected writer. It is the only place these verbs call BuildEnvelope.
+func emitEnvelope(c *cobra.Command, name string, ok bool, refusal any, fields ...output.Field) error {
+	line, err := output.BuildEnvelope(name, ok, refusal, fields...)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(c.OutOrStdout(), string(line))
+	return err
+}
+
+// findingText prints one finding with its stable code and actionable fix.
+func findingText(w io.Writer, f model.Finding) {
+	fmt.Fprintf(w, "%s: %s [%s]: %s\n  fix: %s\n", f.Card, f.Field, f.Code, f.Message, f.Fix)
+}
+
+// findCard resolves a user reference to a decoded card. It accepts a store
+// path, a bare file name, a file stem or the immutable id, and never reads a
+// path that did not come from Store.List.
+func findCard(cards []readCard, ref string) (readCard, bool) {
+	want := strings.TrimSpace(ref)
+	if want == "" {
+		return readCard{}, false
+	}
+	path := want
+	if !strings.Contains(path, "/") {
+		path = filepath.ToSlash(filepath.Join(ids.MachinesDir, want))
+	}
+	for _, item := range cards {
+		if item.name == path || item.name == want {
+			return item, true
+		}
+		stem := strings.TrimSuffix(filepath.Base(item.name), filepath.Ext(item.name))
+		if stem == want || item.card.ID == want {
+			return item, true
+		}
+	}
+	return readCard{}, false
+}
+
+// NewListVerb builds the `james list` command: --adapter, --state, --json.
+func NewListVerb(deps ReadDeps) *cobra.Command {
+	cmd := &cobra.Command{Use: "list", Short: "print one line per machine card"}
+	cmd.Flags().String("adapter", "", "adapter name or all")
+	cmd.Flags().String("state", "", "filter by state")
+	cmd.Flags().Bool("json", false, "print one versioned JSON envelope")
+	cmd.RunE = func(c *cobra.Command, args []string) error { return runList(c, deps) }
+	return cmd
+}
+
+func newListVerb() *cobra.Command { return NewListVerb(ReadDeps{}) }
+
+type listRow struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Adapter    string `json:"adapter"`
+	State      string `json:"state"`
+	CostPerDay string `json:"cost_per_day"`
+}
+
+func runList(c *cobra.Command, deps ReadDeps) error {
+	asJSON, err := c.Flags().GetBool("json")
+	if err != nil {
+		return err
+	}
+	adapter, err := c.Flags().GetString("adapter")
+	if err != nil {
+		return err
+	}
+	state, err := c.Flags().GetString("state")
+	if err != nil {
+		return err
+	}
+	cards, findings, err := readStore(deps)
+	if err != nil {
+		return unreadable("list", err)
+	}
+
+	rows := make([]listRow, 0, len(cards))
+	for _, item := range cards {
+		if adapter != "" && adapter != "all" && item.card.Adapter != adapter {
+			continue
+		}
+		if state != "" && item.card.Observed.State != state {
+			continue
+		}
+		rows = append(rows, listRow{
+			ID:         item.card.ID,
+			Name:       item.card.Name,
+			Adapter:    item.card.Adapter,
+			State:      item.card.Observed.State,
+			CostPerDay: listCost(item),
+		})
+	}
+
+	if asJSON {
+		if err := emitEnvelope(c, "list", len(findings) == 0, listRefusal(findings),
+			output.Field{Name: "cards", Value: rows},
+			output.Field{Name: "findings", Value: findings},
+		); err != nil {
+			return err
+		}
+	} else {
+		for _, row := range rows {
+			fmt.Fprintf(c.OutOrStdout(), "%s  %s  %s  %s  %s\n",
+				row.ID, row.Name, row.Adapter, row.State, row.CostPerDay)
+		}
+		for _, f := range findings {
+			findingText(c.OutOrStdout(), f)
+		}
+	}
+	if len(findings) != 0 {
+		return &readExit{Code: 1, Message: "list reported one or more findings", Fix: "fix the findings and run list again"}
+	}
+	return nil
+}
+
+// derivedCost is the single cost/day call for every read verb. It uses the
+// merged status rule, so list, show and status cannot disagree on a price.
+func derivedCost(name string, card model.Card) status.Cost {
+	return status.CostPerDay(name, status.RateInput{
+		Source:  card.Declared.RateSource,
+		Hourly:  card.Declared.HourlyRate,
+		Monthly: card.Declared.MonthlyRate,
+	})
+}
+
+func listCost(item readCard) string {
+	return derivedCost(item.name, item.card).PerDay
+}
+
+func listRefusal(findings []model.Finding) any {
+	if len(findings) == 0 {
+		return nil
+	}
+	return output.Finding{
+		Code:    findings[0].Code,
+		Message: fmt.Sprintf("list reported %d finding(s)", len(findings)),
+		Fix:     findings[0].Fix,
+	}
+}
