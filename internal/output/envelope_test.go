@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/algoboy-kevin/go-james/internal/cmd"
 	"github.com/algoboy-kevin/go-james/internal/output"
@@ -37,14 +40,14 @@ var jsonExpectations = map[string]struct {
 	ok   bool
 }{
 	"adapters": {cmd.ExitOK, true},
-	"check":    {cmd.ExitUsage, false},
-	"doctor":   {cmd.ExitFindings, false},
-	"list":     {cmd.ExitFindings, false},
-	"next":     {cmd.ExitFindings, false},
+	"check":    {cmd.ExitOK, true},
+	"doctor":   {cmd.ExitOK, true},
+	"list":     {cmd.ExitOK, true},
+	"next":     {cmd.ExitOK, true},
 	"observe":  {cmd.ExitFindings, false},
 	"set":      {cmd.ExitFindings, false},
-	"show":     {cmd.ExitFindings, false},
-	"status":   {cmd.ExitFindings, false},
+	"show":     {cmd.ExitOK, true},
+	"status":   {cmd.ExitOK, true},
 	"sync":     {cmd.ExitFindings, false},
 	"validate": {cmd.ExitFindings, false},
 	"version":  {cmd.ExitOK, true},
@@ -71,8 +74,42 @@ func run(args ...string) (int, string, string) {
 	return code, stdout.String(), stderr.String()
 }
 
+// seedEnvelopeStore redirects HOME to a clean temp store with one valid card,
+// so the real read verbs can produce success envelopes instead of the old
+// bootstrap stub's refusal.
+func seedEnvelopeStore(t *testing.T) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	machines := filepath.Join(home, ".james", "machines")
+	if err := os.MkdirAll(machines, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	card := fmt.Sprintf(`---
+id: fixture
+name: fixture
+adapter: aws
+declared:
+  purpose: envelope harness
+  rate_source: manual
+  hourly_rate: "0.10"
+observed:
+  state: active
+change_log:
+  - field: state
+    verb: observe
+    how: james observe --adapter aws
+    at: %q
+---
+# harness body
+`, time.Now().UTC().Format(time.RFC3339))
+	if err := os.WriteFile(filepath.Join(machines, "fixture.yaml"), []byte(card), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestJsonEnvelopeAllVerbs(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	seedEnvelopeStore(t)
 	root := cmd.NewRootCmd(io.Discard, io.Discard)
 	for _, name := range rootVerbs(t) {
 		t.Run(name, func(t *testing.T) {
@@ -94,7 +131,11 @@ func TestJsonEnvelopeAllVerbs(t *testing.T) {
 				t.Fatalf("verb %s has no --json flag", name)
 			}
 
-			code, stdout, stderr := run(name, "--json")
+			args := []string{name, "--json"}
+			if name == "show" {
+				args = []string{name, "fixture.yaml", "--json"}
+			}
+			code, stdout, stderr := run(args...)
 			if code != want.exit {
 				t.Fatalf("%s --json exit = %d, want %d (stdout %q stderr %q)", name, code, want.exit, stdout, stderr)
 			}
@@ -144,6 +185,7 @@ func TestJsonEnvelopeAllVerbs(t *testing.T) {
 }
 
 func TestExitCodeMap(t *testing.T) {
+	seedEnvelopeStore(t)
 	tests := []struct {
 		name   string
 		args   []string
@@ -153,7 +195,7 @@ func TestExitCodeMap(t *testing.T) {
 	}{
 		{"success", []string{"version", "--json"}, cmd.ExitOK, true, false},
 		{"success text", []string{"version"}, cmd.ExitOK, true, false},
-		{"refusal", []string{"list", "--json"}, cmd.ExitFindings, true, false},
+		{"refusal", []string{"show", "missing", "--json"}, cmd.ExitFindings, true, false},
 		{"init preview", []string{"init", "--dry-run", "--store", t.TempDir()}, cmd.ExitOK, true, false},
 		{"bad flag", []string{"list", "--not-a-flag"}, cmd.ExitUsage, false, true},
 		{"unknown verb", []string{"bogus"}, cmd.ExitUsage, false, true},

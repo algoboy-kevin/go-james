@@ -2,7 +2,7 @@
 // not a report progress line: it always exits 0, prints one action and never
 // writes. The rule itself is pure in internal/next; this file only supplies a
 // read-only store, an injected clock and the one JSON envelope.
-package main
+package cmd
 
 import (
 	"fmt"
@@ -48,7 +48,7 @@ func runNext(c *cobra.Command, deps ReadDeps) error {
 	action := nextRule.Next(nextRule.Input{Findings: checked.Findings, Cards: names})
 
 	if asJSON {
-		if err := emitEnvelope(c, "next", true, nil,
+		if err := emitEnvelope(c, "next", true, nil, 0,
 			output.Field{Name: "action", Value: action},
 		); err != nil {
 			return err

@@ -4,7 +4,7 @@
 // yamlio, one JSON envelope emitter and one refusal type. No verb here writes
 // a file, calls a cloud API or reads a credential value. The parent registers
 // the five constructors on internal/cmd/root.go at review.
-package main
+package cmd
 
 import (
 	"errors"
@@ -104,8 +104,8 @@ func resolveDeps(deps ReadDeps) (ReadDeps, error) {
 	return deps, nil
 }
 
-// readCard is one decoded card plus its byte-for-byte Markdown body.
-type readCard struct {
+// listCardRecord is one decoded card plus its byte-for-byte Markdown body.
+type listCardRecord struct {
 	name string
 	card model.Card
 	body []byte
@@ -114,7 +114,7 @@ type readCard struct {
 // readStore decodes every card in the injected store. A bad card contributes
 // findings and is skipped; one bad card never hides the rest. No byte read
 // from the store is changed.
-func readStore(deps ReadDeps) ([]readCard, []model.Finding, error) {
+func readStore(deps ReadDeps) ([]listCardRecord, []model.Finding, error) {
 	resolved, err := resolveDeps(deps)
 	if err != nil {
 		return nil, nil, err
@@ -136,7 +136,7 @@ func readStore(deps ReadDeps) ([]readCard, []model.Finding, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("list store: %w", err)
 	}
-	cards := make([]readCard, 0, len(names))
+	cards := make([]listCardRecord, 0, len(names))
 	for _, name := range names {
 		ext := strings.ToLower(filepath.Ext(name))
 		if ext != ".yaml" && ext != ".yml" {
@@ -152,7 +152,7 @@ func readStore(deps ReadDeps) ([]readCard, []model.Finding, error) {
 			findings = append(findings, yamlFindings(name, strict)...)
 			continue
 		}
-		cards = append(cards, readCard{name: name, card: card, body: body})
+		cards = append(cards, listCardRecord{name: name, card: card, body: body})
 	}
 	return cards, findings, nil
 }
@@ -195,14 +195,21 @@ func unreadable(name string, err error) error {
 }
 
 // emitEnvelope writes exactly one versioned --json envelope to the command's
-// injected writer. It is the only place these verbs call BuildEnvelope.
-func emitEnvelope(c *cobra.Command, name string, ok bool, refusal any, fields ...output.Field) error {
+// injected writer. It is the only place these verbs call BuildEnvelope. A
+// refusal envelope is already reported on stdout, so it returns exitStatus
+// (silent in reportError) instead of readExit, which would print stderr twice.
+func emitEnvelope(c *cobra.Command, name string, ok bool, refusal any, code int, fields ...output.Field) error {
 	line, err := output.BuildEnvelope(name, ok, refusal, fields...)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(c.OutOrStdout(), string(line))
-	return err
+	if _, err := fmt.Fprintln(c.OutOrStdout(), string(line)); err != nil {
+		return err
+	}
+	if !ok {
+		return &verbError{name: name, err: &exitStatus{code: code}}
+	}
+	return nil
 }
 
 // findingText prints one finding with its stable code and actionable fix.
@@ -213,10 +220,10 @@ func findingText(w io.Writer, f model.Finding) {
 // findCard resolves a user reference to a decoded card. It accepts a store
 // path, a bare file name, a file stem or the immutable id, and never reads a
 // path that did not come from Store.List.
-func findCard(cards []readCard, ref string) (readCard, bool) {
+func findCard(cards []listCardRecord, ref string) (listCardRecord, bool) {
 	want := strings.TrimSpace(ref)
 	if want == "" {
-		return readCard{}, false
+		return listCardRecord{}, false
 	}
 	path := want
 	if !strings.Contains(path, "/") {
@@ -231,7 +238,7 @@ func findCard(cards []readCard, ref string) (readCard, bool) {
 			return item, true
 		}
 	}
-	return readCard{}, false
+	return listCardRecord{}, false
 }
 
 // NewListVerb builds the `james list` command: --adapter, --state, --json.
@@ -290,7 +297,7 @@ func runList(c *cobra.Command, deps ReadDeps) error {
 	}
 
 	if asJSON {
-		if err := emitEnvelope(c, "list", len(findings) == 0, listRefusal(findings),
+		if err := emitEnvelope(c, "list", len(findings) == 0, listRefusal(findings), 1,
 			output.Field{Name: "cards", Value: rows},
 			output.Field{Name: "findings", Value: findings},
 		); err != nil {
@@ -321,7 +328,7 @@ func derivedCost(name string, card model.Card) status.Cost {
 	})
 }
 
-func listCost(item readCard) string {
+func listCost(item listCardRecord) string {
 	return derivedCost(item.name, item.card).PerDay
 }
 

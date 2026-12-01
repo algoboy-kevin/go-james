@@ -3,7 +3,7 @@
 // gates.Check for stable findings and next.Next for the one action — and
 // writes nothing. The adapter filter is applied to the dashboard, not to the
 // whole-store check, so a finding on another adapter is never hidden.
-package main
+package cmd
 
 import (
 	"fmt"
@@ -76,7 +76,7 @@ func runStatus(c *cobra.Command, deps ReadDeps) error {
 				Fix:     "fix the findings listed and run status again",
 			}
 		}
-		if err := emitEnvelope(c, "status", ok, refusal,
+		if err := emitEnvelope(c, "status", ok, refusal, code,
 			output.Field{Name: "total", Value: dashboard.Total},
 			output.Field{Name: "counts", Value: dashboard.Counts},
 			output.Field{Name: "costs", Value: dashboard.Costs},

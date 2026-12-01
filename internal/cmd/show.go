@@ -2,7 +2,7 @@
 // It prints one card's detail, its Markdown body or one front-matter section.
 // Like every read verb it takes an injected store, supports --json through
 // output.BuildEnvelope and writes nothing.
-package main
+package cmd
 
 import (
 	"fmt"
@@ -53,7 +53,7 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string) error {
 			Fix:     "run james list --json, then show <file name or id>",
 		}
 		if asJSON {
-			if err := emitEnvelope(c, "show", false, refusal); err != nil {
+			if err := emitEnvelope(c, "show", false, refusal, 2); err != nil {
 				return err
 			}
 			return &readExit{Code: 2, Message: refusal.Message, Fix: refusal.Fix}
@@ -71,7 +71,7 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string) error {
 		gate := gates.UnresolvedRefGate(ref, "id", ref)
 		refusal := output.Finding{Code: gate.Code, Message: gate.Message, Fix: gate.Fix}
 		if asJSON {
-			if err := emitEnvelope(c, "show", false, refusal,
+			if err := emitEnvelope(c, "show", false, refusal, 1,
 				output.Field{Name: "findings", Value: findings},
 			); err != nil {
 				return err
@@ -93,7 +93,7 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string) error {
 			}
 			refusal = showRefusal(f[0])
 		}
-		if err := emitEnvelope(c, "show", ok, refusal,
+		if err := emitEnvelope(c, "show", ok, refusal, 1,
 			output.Field{Name: "card", Value: item.card},
 			output.Field{Name: "body", Value: string(item.body)},
 			output.Field{Name: "section", Value: section},
@@ -134,7 +134,7 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string) error {
 
 // showSection renders one front-matter section through yaml.Marshal, so it
 // cannot drift from the model's field names. No credential value is read.
-func showSection(item readCard, section string) (string, bool) {
+func showSection(item listCardRecord, section string) (string, bool) {
 	var value any
 	switch section {
 	case "id":

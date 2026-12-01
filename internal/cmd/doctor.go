@@ -2,7 +2,7 @@
 // reports store health — schema version, unmanaged Markdown with the front
 // matter each would need, duplicate ids and the merged gate findings — and
 // writes ZERO files. Every byte it reads comes from the injected store.
-package main
+package cmd
 
 import (
 	"fmt"
@@ -81,7 +81,7 @@ func runDoctor(c *cobra.Command, deps ReadDeps) error {
 				Fix:     "fix the findings listed and run doctor again",
 			}
 		}
-		if err := emitEnvelope(c, "doctor", ok, refusal,
+		if err := emitEnvelope(c, "doctor", ok, refusal, code,
 			output.Field{Name: "store_ok", Value: health.StoreOK},
 			output.Field{Name: "card_count", Value: health.CardCount},
 			output.Field{Name: "unmanaged_count", Value: health.UnmanagedCount},
