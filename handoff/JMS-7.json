@@ -1,0 +1,23 @@
+{
+  "card": "JMS-7",
+  "task_id": "t_dd9adc2c",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/7",
+  "branch": "jms/JMS-7-init",
+  "base": "wave/1-ledger",
+  "commit": "0dd52ded435816caf6339db2a8cb00e502d44cf8",
+  "summary": "Real init verb creates the ~/.james skeleton (config, embedded schemas, machines/) only when paths are absent, previews without --yes or a terminal, and publishes each file through a same-directory fsynced no-clobber writer; a seeded card is never touched.",
+  "gates": "green: gofmt -l . (empty); GOFLAGS=-mod=readonly GOMAXPROCS=2 go vet ./... (empty); go build ./... (empty); GOFLAGS=-mod=readonly GOMAXPROCS=2 go test -p 1 -count=1 ./cmd/james/ -> ok github.com/algoboy-kevin/go-james/cmd/james 0.516s. Baseline before edits (47da732): same gates empty/ok 0.500s. Mutation proof: removing the pre-existence guard and replacing os.Link with os.Rename made TestAtomicCreateNoClobber fail on both existing-file cases (create over existing path returned <nil>, want fs.ErrExist); atomic.go restored byte-identically (sha256 c7200c44fca7d22928eaf07a30788c103e847aa0cdb7f7dca8a6e767e67974f7) and the suite re-ran green. No -race locally.",
+  "not_proven": [
+    "Verb is not registered on root by this card (root.go untouched per brief); parent registers NewInitVerb/newInitVerb with a reachability test",
+    "No -race run locally; CI check result to be read with gh pr checks after PR creation",
+    "Terminal y/yes confirmation is implemented but only the 'n' answer is covered by a test; --yes and no-TTY previews are covered",
+    "TTY detection uses process os.Stdin/os.Stdout char-device state, not the injected cobra writers; tests inject the decision",
+    "A10 mentions a docs skeleton; no docs file content is specified by A10, PRD req 1 or the card, so no docs files were created",
+    "No cloud call, credential value, board mutation, merge or david init was used"
+  ],
+  "deviations": [
+    "No-clobber publish uses link(2)+unlink of the same-directory temp file because Go stdlib has no portable renameat2/RENAME_NOREPLACE; the file is fsynced before publish and EEXIST is preserved",
+    "Handoff JSON is committed in a second commit after PR creation so it carries the real PR URL (JMS-6/JMS-9 precedent); the first commit is the code commit named above",
+    "No edit to cmd/james/root.go per BRIEF v2 addition; parent owns registration on the wave branch"
+  ]
+}
