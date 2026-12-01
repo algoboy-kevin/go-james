@@ -53,7 +53,24 @@ func vrReadDoc(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
 	}
-	return string(raw)
+	doc := string(raw)
+	// The register is a david supporting document (DOC4), so it carries YAML
+	// front matter. The parser below works on the rendered body; skip the
+	// front-matter block while keeping the rest byte-for-byte.
+	if strings.HasPrefix(doc, "---\n") {
+		if close := strings.Index(doc[4:], "\n---\n"); close >= 0 {
+			front := doc[4 : 4+close]
+			if start := strings.Index(front, "\nbody: |\n"); start >= 0 {
+				body := front[start+len("\nbody: |\n"):]
+				lines := strings.Split(body, "\n")
+				for i, line := range lines {
+					lines[i] = strings.TrimPrefix(line, "  ")
+				}
+				doc = strings.Join(lines, "\n")
+			}
+		}
+	}
+	return doc
 }
 
 // vrParseTable splits the document into its first line, the header and the rows
