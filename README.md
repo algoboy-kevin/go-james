@@ -2,11 +2,11 @@
 
 A file-backed product CLI for cloud machines, intended as the backend for a future replacement of the `hermes-ops` plugin — the same shape as `david` behind `hermes-product`.
 
-Status: repository created. Product thesis, requirements and acceptance are not settled yet. No implementation and no `david` workspace yet; `david init` is a later, explicitly authorized step.
+Status: the 1.0.0 CLI is built on `development` but **not cut or released** — no tag, no release notes and no owner acceptance yet; see [PRD §19](docs/PRD.md#open) for the known limitations.
 
 ## Proposed command surface
 
-Nothing below is implemented yet. The table follows the shape of david's Commands table; every verb will accept `-h, --help`, and every read verb will accept `--json`.
+The table below is the shipped surface as of 1.0.0 on `development`; it follows the shape of david's Commands table. Every verb accepts `-h, --help`, and every read verb accepts `--json` (a versioned `{"schema":1,...}` envelope). The invocation notes under the table are part of the contract too.
 
 | Verb | What it does | Flags |
 |---|---|---|
@@ -36,6 +36,16 @@ Global flags:
 | `--region <id>` | cloud region/scope; repeatable |
 | `--max-age <duration>` | skip a fresh cloud read when the last observation is recent enough |
 | `--json` | machine-readable envelope for the viewer and agents |
+
+### Invocation notes
+
+Verified against the shipped binary; exit codes are in ARCHITECTURE A7.
+
+- `new` requires `--adapter`; a missing or unknown adapter is refused.
+- `set` takes a card path; `show` and `observe` are looser and also accept a file name, a stem or a card id.
+- `validate` needs at least one path.
+- `--store` is accepted only by `init`.
+- `check` reports staleness only when a positive `--max-age` is passed, while `status` uses a 24h default.
 
 ## Adapters
 
