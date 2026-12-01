@@ -4,7 +4,7 @@ statement: "`james status` shall print counts by state, cost, stale cards, misma
 rationale: "An owner needs one screen before deciding; the next action names the step (PRD §13 req 13; ARCHITECTURE A7)."
 priority: should
 phase: "1.0.0"
-state: approved
+state: done
 features: ["F3"]
 needs: []
 blocked: false

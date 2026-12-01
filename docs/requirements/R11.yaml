@@ -4,7 +4,7 @@ statement: "Every adapter shall accept `--account` and repeatable `--region`, an
 rationale: "One flag set across providers, and credentials stay named profiles (PRD §8; ARCHITECTURE A8)."
 priority: should
 phase: "1.0.0"
-state: approved
+state: done
 features: ["F7"]
 needs: []
 blocked: false
