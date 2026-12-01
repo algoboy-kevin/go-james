@@ -1,10 +1,10 @@
 {
   "card": "JMS-14",
   "task_id": "t_2f2c4bf6",
-  "pr": "PENDING",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/15",
   "branch": "jms/JMS-14-adapter-contract",
   "base": "wave/3-adapters",
-  "commit": "PENDING",
+  "commit": "2480ee11611ab16267445552bab15c2d1bac0605",
   "changed": [
     "internal/adapter/adapter.go",
     "internal/adapter/adapter_test.go",
@@ -25,6 +25,6 @@
   "deviations": [
     "The contract exposes --how (A4/A9 observe source) and --plan/--yes (A9 plan gate) in addition to the brief's --account and repeatable --region, because the brief also requires a source-bearing observe and two-step plan-gated writes.",
     "adapter.Proposal embeds propose.Change instead of restating its fields; the dependency is one-way (adapter -> propose), so no import cycle.",
-    "The pr and commit fields in this file are filled in a follow-up commit after the PR exists; the first commit carries the code and the rest of the handoff record."
+    "The pr URL in this file was filled in a follow-up commit after the PR opened; the commit field names the implementation commit at which the gates were run."
   ]
 }
