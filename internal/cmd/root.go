@@ -30,24 +30,16 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		newInitVerb(),
 		newNewVerb(),
 		newCheckVerb(),
-		newJSONVerb("doctor", "report store health without writing", nil),
-		newJSONVerb("list", "print one line per machine card", func(c *cobra.Command) {
-			bindString(c, "adapter", "", "adapter name or all")
-			bindString(c, "state", "", "filter by state")
-		}),
-		newJSONVerb("next", "print the next action and its fixed steps", nil),
+		newDoctorVerb(),
+		newListVerb(),
+		newNextVerb(),
 		newObserveVerb(),
 		NewSetVerb(),
-		newJSONVerb("show", "print one card's detail or body", func(c *cobra.Command) {
-			bindBool(c, "body", "print the Markdown body")
-			bindString(c, "section", "", "print one section")
-		}),
+		newShowVerb(),
 		newSyncVerb(),
 		newStartVerb(),
 		newStopVerb(),
-		newJSONVerb("status", "print counts, cost, drift, stale cards and next action", func(c *cobra.Command) {
-			bindString(c, "adapter", "", "adapter name or all")
-		}),
+		newStatusVerb(),
 		newValidateVerb(),
 		newVersionCmd(),
 	)

@@ -75,6 +75,10 @@ func ExitCode(err error) int {
 	if errors.As(err, &action) {
 		return ExitFindings
 	}
+	var read *readExit
+	if errors.As(err, &read) {
+		return read.Code
+	}
 	return ExitUsage
 }
 
@@ -101,6 +105,7 @@ func reportError(stderr io.Writer, err error) int {
 	var refusal *refusalError
 	var ce *cliError
 	var action *actionRefusal
+	var read *readExit
 	switch {
 	case errors.As(err, &refusal):
 		fmt.Fprintf(stderr, "%s: %s\n", prefix, refusal.Message)
@@ -111,6 +116,11 @@ func reportError(stderr io.Writer, err error) int {
 		fmt.Fprintf(stderr, "%s: %s\n", prefix, action.refusal.Message)
 		if action.refusal.Fix != "" {
 			fmt.Fprintf(stderr, "fix: %s\n", action.refusal.Fix)
+		}
+	case errors.As(err, &read):
+		fmt.Fprintf(stderr, "%s: %s\n", prefix, read.Message)
+		if read.Fix != "" {
+			fmt.Fprintf(stderr, "fix: %s\n", read.Fix)
 		}
 	case errors.As(err, &ce):
 		fmt.Fprintf(stderr, "%s: %s\n", prefix, ce.Msg)
