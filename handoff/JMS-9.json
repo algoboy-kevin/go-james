@@ -9,7 +9,7 @@
   "gates": "green: gofmt -l . (empty); GOFLAGS=-mod=readonly GOMAXPROCS=2 go vet -p 1 ./... (empty); go build -p 1 ./... (empty); GOFLAGS=-mod=readonly GOMAXPROCS=2 go test -p 1 -count=1 ./cmd/james/ -> ok github.com/algoboy-kevin/go-james/cmd/james 0.371s. Baseline before edits (994ac6a): gofmt/vet/build empty, cmd/james test ok 0.386s, internal/fields ok 0.300s. Mutation proof: disabling the CheckWrite refusal made TestSetVerbRefusesObservedFields exit 1 with six subtest failures; restored byte-identically and re-ran green. No -race locally.",
   "not_proven": [
     "Verb is not registered on root by this card (root.go untouched per brief); parent registers NewSetVerb with a reachability test",
-    "No -race run locally; CI checks not yet reported at PR creation",
+    "No -race run locally; gh pr checks 6 -> \"no checks reported on the 'jms/JMS-9-set' branch\" (no CI workflow yet)",
     "--json errors carry the shared envelope and exit 1; text errors use refusalError on stderr (existing validate pattern)",
     "Front-matter comments/key order are re-rendered from model.Card; Markdown body is byte-preserved",
     "No timestamp in the change-log entry (at is optional in the schema); verb reads no clock",
