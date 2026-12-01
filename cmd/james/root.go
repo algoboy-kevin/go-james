@@ -46,11 +46,8 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 			bindString(c, "state", "", "filter by state")
 		}),
 		newJSONVerb("next", "print the next action and its fixed steps", nil),
-		newJSONVerb("observe", "record one observed field with a --how source", func(c *cobra.Command) {
-			bindString(c, "adapter", "", "adapter name")
-			bindString(c, "how", "", "command run or API read")
-		}),
-		newJSONVerb("set", "change one declared field", nil),
+		newObserveVerb(),
+		NewSetVerb(),
 		newJSONVerb("show", "print one card's detail or body", func(c *cobra.Command) {
 			bindBool(c, "body", "print the Markdown body")
 			bindString(c, "section", "", "print one section")
