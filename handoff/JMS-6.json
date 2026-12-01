@@ -1,0 +1,31 @@
+{
+  "card": "JMS-6",
+  "task_id": "t_efd4686c",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/3",
+  "branch": "jms/JMS-6-card-fields",
+  "base": "wave/1-ledger",
+  "commit": "588f0b46217ae06182d5b26c8b485530b489c480",
+  "summary": "Added the machine-card model and the single-writer A4 field table: declared fields are set-only, observed fields are observe-only with --how, and derived fields have no writer and are not stored on the card. Refusals name the field, the owning verb and the exact PRD §10 retry command; the three A11 tests pass and TestSetRejectsObservedField was proved RED under a temporary mutation.",
+  "gates": "green: gofmt -l . (empty); GOFLAGS=-mod=readonly GOMAXPROCS=2 go vet ./... (empty); GOFLAGS=-mod=readonly GOMAXPROCS=2 go build ./... (empty); GOFLAGS=-mod=readonly GOMAXPROCS=2 go test -p 1 -count=1 ./internal/model/ ./internal/fields/ -> ? internal/model [no test files], ok internal/fields 0.244s. Baseline before edits: gofmt/vet/build empty, package test exit 1 because internal/fields did not exist yet. Mutation proof: inserting an observed-under-set allowance made the fields package test exit 1 with six TestSetRejectsObservedField subtest failures plus TestCheckWritesCollectsEveryRefusal; restored from backup and re-ran green.",
+  "not_proven": [
+    "No CLI verb is wired: set/observe do not exist yet, so refusal-without-write is proved at the pure-gate level only, not end-to-end",
+    "go test -race ./... was not run locally (CI-only gate per the brief); CI check result is recorded separately",
+    "Derived values are not computed anywhere; only their absence from stored types and non-writability is proved",
+    "No schema file or strict YAML decode of Card is tested: schema and A3 drift test belong to later cards and are outside this card's write roots",
+    "unknown_field and derived_field_typed codes are design choices, not a frozen public code table",
+    "Exact field spellings are not owner-ruled (D1 open)",
+    "No cloud call, database, daemon, board mutation, merge, david init or credential value was used"
+  ],
+  "deviations": [
+    "Handoff JSON is committed in a second commit after PR creation so it can carry the real PR URL (JMS-4 precedent); implementation commit is 588f0b46217ae06182d5b26c8b485530b489c480",
+    "Field spellings and the keep(bool)/hourly_rate/monthly_rate/rate_source/desired_build/running_build/provider_id choices are D1 design decisions, not a ruling",
+    "Identity (id, name, adapter) and change_log are outside the A4 writable-field table and allowlisted by the structural test; no fourth owner was invented",
+    "fields imports model so refusals are already model.Finding values; model does not import fields, and fields_test is an external package",
+    "go.mod and go.sum were left untouched; no dependency was added and no go mod init/get/tidy was run"
+  ],
+  "reuse_candidates": [
+    "No go-common package matches pure field ownership or refusal findings; nothing was imported and no private repo was touched",
+    "Future candidate: go-common/decimal for formatting declared rates into cost/day strings in a later status verb (one consumer today, so not moved under the go-common admission rule)",
+    "Not matches: market/rowsink, market/feed and market/grid (all venue data, not card fields)"
+  ]
+}
