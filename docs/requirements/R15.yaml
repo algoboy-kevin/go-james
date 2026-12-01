@@ -1,0 +1,23 @@
+id: "R15"
+title: "doctor reports store health and writes nothing"
+statement: "`james doctor` shall report store health and write nothing."
+rationale: "Health must be readable without a mutation; the check is read-only (PRD §13 req 15; ARCHITECTURE A7)."
+priority: should
+phase: "1.0.0"
+state: draft
+features: ["F3"]
+needs: []
+blocked: false
+criteria:
+  - id: "R15.1"
+    text: "`doctor` reports store health"
+    state: not_run
+    evidence_level: none
+  - id: "R15.2"
+    text: "`doctor` writes nothing"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  A full `doctor` run on a seeded store leaves the store byte-identical and reports the findings it would act on. No run exists yet.

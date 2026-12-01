@@ -1,0 +1,19 @@
+id: "R18"
+title: "a fresh cloud read is skipped when the last observation is newer than --max-age"
+statement: "A fresh cloud read shall be skipped when the last observation is newer than `--max-age`."
+rationale: "Freshness is a stored fact with a threshold; the skip keeps an expensive read honest (PRD §9 step 2; ARCHITECTURE A5)."
+priority: should
+phase: "1.0.0"
+state: draft
+features: ["F2"]
+needs: []
+blocked: false
+criteria:
+  - id: "R18.1"
+    text: "a fresh cloud read is skipped when the last observation is newer than `--max-age`"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  A fake adapter records calls; a read inside `--max-age` makes zero calls. No run exists yet.

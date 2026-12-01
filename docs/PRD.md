@@ -10,7 +10,7 @@ body: ""
 
 # PRD: james (draft for owner review)
 
-Draft written 2026-12-01 from the owner's intake and the charter at `/Users/kevin/Documents/Github/quantlab/products/go-james.md`. Repository: `go-james` (`https://github.com/algoboy-kevin/go-james`); binary: `james`. Target release is **not cut** — no version ruling yet. `david init` has not run on this repository; this file carries david's `prd` front matter so it can be adopted without being renamed.
+Draft written 2026-12-01 from the owner's intake and the charter at `/Users/kevin/Documents/Github/quantlab/products/go-james.md`. Repository: `go-james` (`https://github.com/algoboy-kevin/go-james`); binary: `james`. Target release is **not cut** — no version ruling yet. This file is david's `prd` singleton item; `david init` ran on 2026-12-01 with `--no-agents-md` after wave 1 merged at `5e332b9`, and the numbered requirements moved to item files under `docs/requirements/`.
 
 ## 1. Summary {#summary}
 
@@ -18,7 +18,7 @@ Draft written 2026-12-01 from the owner's intake and the charter at `/Users/kevi
 
 The CLI is the core. A future ops plugin will be a **read-only viewer** over `james <verb> --json`: it will render facts but own none and write none. This is the same shape as `david` behind `hermes-product`. The store is local-only; the repository holds CLI code and product documents, not machine facts.
 
-Status of this document: **draft**. The goals and boundaries below follow owner rulings; the numbered requirements in section 13 are pending requirement work, not yet accepted, and open decisions in section 19 remain open.
+Status of this document: **draft**. The goals and boundaries below follow owner rulings; the 24 requirements are owned by the item files `docs/requirements/R1.yaml`–`R24.yaml` (one per requirement, each with its own criteria, priority, phase and state), and open decisions in section 19 remain open.
 
 ## 2. Problem {#problem}
 
@@ -56,7 +56,6 @@ Status of this document: **draft**. The goals and boundaries below follow owner 
 - No secret storage, no automatic approval of a billed action, no "destroy" verb.
 - No cross-machine state column typed by hand; no percentage or cost figure invented from memory.
 - No migration of the existing ops SQLite store until the model is accepted (F6 is proposed, unscoped).
-- No `david init` on `go-james` yet — a later, explicitly authorized step.
 
 ## 6. The model {#model}
 
@@ -138,38 +137,13 @@ The plugin becomes a read-only viewer: it calls `james <verb> --json`, renders t
 
 ## 12. Agent guidance {#agents}
 
-After `david init` is authorized, the generated `AGENTS.md` block and guides will tell an agent where the store is, which field each verb may write, the two-step action gate and when to stop and ask. Until then, the README's proposed tables and this PRD are the only written contract. No approval-gated AGENTS.md edit is authorized in this round.
+`david init` ran on 2026-12-01 with `--no-agents-md` (GD-20 owns `AGENTS.md`), so no managed `david` block exists in that file; the guides live in `.david/guides/` and point at the items. The README's proposed tables and this PRD remain the written contract for the CLI.
 
 ## 13. Requirements {#requirements}
 
-Pending requirement work, with priority (M must, S should, C could). These become item files after the model is accepted; they are not yet accepted criteria.
+The 24 requirements are owned by one item file each: `docs/requirements/R1.yaml` through `docs/requirements/R24.yaml`. Each item carries the "shall" in `statement`, its own acceptance criteria (`R1.1`, `R1.2`, …), its priority, its release phase and its state. No criterion has a measured result yet: every one is `not_run` with `evidence_level: none` until a run against `james` exists.
 
-| # | Pri | Statement |
-|---|---|---|
-| 1 | M | When `james init` runs, it shall create `~/.james/` and its config without moving or overwriting any existing card. |
-| 2 | M | `james` shall keep one machine per file and shall write declared fields only through `set`. |
-| 3 | M | `james observe` shall require a `--how` text and shall write observed fields only. |
-| 4 | M | When `validate` runs, `james` shall report every invalid card with path, field and fix and exit non-zero. |
-| 5 | M | When `check` runs, `james` shall report stale cards, mismatches, unsupported states and unresolved references. |
-| 6 | M | `james` shall compute cost, staleness and mismatch from a named source and shall never store a guessed rate. |
-| 7 | M | `james sync` shall be read-only by default and print proposals naming the command that observed each change. |
-| 8 | M | Before any billed action, `james` shall print a plan with an id; applying it shall require `--yes` and that exact id. |
-| 9 | M | A denied cloud read shall be reported as `UNKNOWN`, never as an absent or stopped machine. |
-| 10 | M | `james` shall provide `aws` and `digitalocean` adapters with the same four operations and the same flag names. |
-| 11 | S | Every adapter shall accept `--account` and repeatable `--region`, and no adapter shall accept a secret value. |
-| 12 | M | Every read verb shall support `--json` with a documented versioned shape. |
-| 13 | S | `james status` shall print counts by state, cost, stale cards, mismatches and the next action. |
-| 14 | S | `james next` shall return one action with its reason, files to read and fixed steps, without writing. |
-| 15 | S | `james doctor` shall report store health and write nothing. |
-| 16 | M | A machine shall not be deleted; it shall move to `destroyed` with a reason and keep its change log. |
-| 17 | S (1.1.0) | An export verb shall produce a portable backup of the local store. |
-| 18 | S | A fresh cloud read shall be skipped when the last observation is newer than `--max-age`. |
-| 19 | M | The binary shall run without a database, daemon, network dependency at rest or language model. |
-| 20 | S | A new provider shall be added by implementing the adapter contract, with no change to the verb surface. |
-| 21 | M (1.1.0) | When `james adopt` runs with a provider id discovered by sync, `james` shall create one card with observed fields and a truthful `--how`, and shall refuse to overwrite an existing card. |
-| 22 | M (1.1.0) | `james` shall compute liveness, watched process/path freshness and service set from observed facts or declared watch fields, shall report `UNKNOWN` when the source is denied, and shall never type those derived values. |
-| 23 | S (1.1.0) | `james` shall store key pointer, login user, SSH port and route as declared fields written only by `set`, and shall refuse a credential value in any of them. |
-| 24 | S (1.1.0) | When `james import-ops` runs with a path to a frozen ops SQLite store, it shall create one card per machine under `~/.james/` without modifying the source, shall refuse to overwrite an existing card, and shall copy no credential value. |
+This section no longer restates a requirement. The table that used to sit here was removed when the items were created, so this document points at the items instead of copying them.
 
 ## 14. Compatibility {#compat}
 
@@ -227,7 +201,7 @@ The architecture document is a separate deliverable and precedes slice A. No sli
 
 ## 19. Open decisions {#open}
 
-Ruled by the owner (2026-12-01): repository name `go-james`, public; store at `~/.james/` with YAML/Markdown machine cards and config, local-only; Go CLI like david; v1 scope is read model plus plan-gated start/stop/sync; cloud observation calls AWS/DO APIs directly; the future plugin is a read-only viewer over `james --json` and james owns all writes; `david init` is later; the kanban board is `go-james`.
+Ruled by the owner (2026-12-01): repository name `go-james`, public; store at `~/.james/` with YAML/Markdown machine cards and config, local-only; Go CLI like david; v1 scope is read model plus plan-gated start/stop/sync; cloud observation calls AWS/DO APIs directly; the future plugin is a read-only viewer over `james --json` and james owns all writes; `david init` was ruled later and ran on 2026-12-01 after wave 1 merged (`5e332b9`) with `--no-agents-md`; the kanban board is `go-james`.
 
 | # | Decision | Default / status |
 |---|---|---|
@@ -237,7 +211,7 @@ Ruled by the owner (2026-12-01): repository name `go-james`, public; store at `~
 | D4 | v1 scope | ruled: read model + plan-gated start/stop/sync |
 | D5 | Future plugin role | ruled: read-only viewer |
 | D6 | Cloud observation path | ruled: direct AWS/DO API reads |
-| D7 | `david init` timing | ruled: later, explicitly authorized |
+| D7 | `david init` timing | ruled: later, explicitly authorized; ran 2026-12-01 after wave 1 merged (`5e332b9`), with `--no-agents-md` |
 | D8 | Machine ID scheme and filenames | open — proposed `<provider>-<account>-<id>` with a slug |
 | D9 | Cost-rate source policy | carry the ops rule: named source only, `?` when unknown |
 | D10 | Destruction semantics | carry the ops rule: no delete, `destroyed` with reason; not re-ruled |
@@ -245,4 +219,4 @@ Ruled by the owner (2026-12-01): repository name `go-james`, public; store at `~
 
 ## 20. Provenance {#provenance}
 
-Written 2026-12-01 from the owner's intake (verbatim in the charter changelog), the product-management skill, the `go-david` PRD as a structural reference, the `hermes-ops` plugin's operating rules and the README tables on commit `6066045`. No second reader has reviewed it; nothing here authorizes implementation, cloud action or `david init`.
+Written 2026-12-01 from the owner's intake (verbatim in the charter changelog), the product-management skill, the `go-david` PRD as a structural reference, the `hermes-ops` plugin's operating rules and the README tables on commit `6066045`. No second reader has reviewed it; nothing here authorizes implementation or cloud action. `david init` ran on 2026-12-01 (owner ruling, after wave 1 merged at `5e332b9`) with `--no-agents-md`; the requirements and features now live in the item files.

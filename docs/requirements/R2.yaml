@@ -1,0 +1,23 @@
+id: "R2"
+title: "one machine per file and declared fields written only by set"
+statement: "`james` shall keep one machine per file and shall write declared fields only through `set`."
+rationale: "One file per machine and a single writer for declared fields is the ownership invariant (PRD §6 rules 1–2; ARCHITECTURE A4)."
+priority: must
+phase: "1.0.0"
+state: draft
+features: ["F1"]
+needs: []
+blocked: false
+criteria:
+  - id: "R2.1"
+    text: "one machine is stored per file"
+    state: not_run
+    evidence_level: none
+  - id: "R2.2"
+    text: "declared fields are written only through `set`"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  A seeded store holds N cards; `set` changes one declared field and no other field; an observed field written by `set` is refused. No run exists yet.

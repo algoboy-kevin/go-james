@@ -1,0 +1,35 @@
+id: "R22"
+title: "liveness, watch freshness and service set are computed, never typed"
+statement: "`james` shall compute liveness, watched process/path freshness and service set from observed facts or declared watch fields, shall report `UNKNOWN` when the source is denied, and shall never type those derived values."
+rationale: "A machine is only known to work if its work is observed; all three values are derived (PRD §13 req 22; ARCHITECTURE A1–A14 has no liveness task, so the PRD is the only record)."
+priority: must
+phase: "1.1.0"
+state: draft
+features: ["F9"]
+needs: []
+blocked: false
+criteria:
+  - id: "R22.1"
+    text: "liveness is computed from observed facts or declared watch fields"
+    state: not_run
+    evidence_level: none
+  - id: "R22.2"
+    text: "watched process/path freshness is computed"
+    state: not_run
+    evidence_level: none
+  - id: "R22.3"
+    text: "the service set is computed"
+    state: not_run
+    evidence_level: none
+  - id: "R22.4"
+    text: "a denied source is reported `UNKNOWN`"
+    state: not_run
+    evidence_level: none
+  - id: "R22.5"
+    text: "no derived value is typed"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  Table tests over watched process, watched path, newest file age and service set; every value is computed, no threshold is invented, and a denial yields `UNKNOWN`. No run exists yet.

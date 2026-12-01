@@ -1,0 +1,31 @@
+id: "R24"
+title: "import-ops creates one card per machine without touching the source"
+statement: "When `james import-ops` runs with a path to a frozen ops SQLite store, it shall create one card per machine under `~/.james/` without modifying the source, shall refuse to overwrite an existing card, and shall copy no credential value."
+rationale: "Cutover must not lose the live machine's record, and the frozen source must stay frozen (PRD §13 req 24; ARCHITECTURE A1–A14 has no import task, so the PRD is the only record)."
+priority: should
+phase: "1.1.0"
+state: draft
+features: ["F6"]
+needs: []
+blocked: false
+criteria:
+  - id: "R24.1"
+    text: "one card per machine is created under `~/.james/`"
+    state: not_run
+    evidence_level: none
+  - id: "R24.2"
+    text: "the source store is not modified"
+    state: not_run
+    evidence_level: none
+  - id: "R24.3"
+    text: "an existing card is not overwritten"
+    state: not_run
+    evidence_level: none
+  - id: "R24.4"
+    text: "no credential value is copied"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  A fixture SQLite store is read read-only; one card per machine is created, an existing card is refused, no credential is copied and counts are reported. No run exists yet.

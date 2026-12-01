@@ -1,0 +1,23 @@
+id: "R19"
+title: "the binary runs without database, daemon, network at rest or language model"
+statement: "The binary shall run without a database, daemon, network dependency at rest or language model."
+rationale: "A single static file the owner can run is the product boundary (PRD §4 goal 8, §13 req 19; ARCHITECTURE A12)."
+priority: must
+phase: "1.0.0"
+state: draft
+features: ["F1"]
+needs: []
+blocked: false
+criteria:
+  - id: "R19.1"
+    text: "the binary runs without a database, daemon or network dependency at rest"
+    state: not_run
+    evidence_level: none
+  - id: "R19.2"
+    text: "it runs without a language model"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  A built binary reads, validates and writes a store with no network access; no database file, daemon process or model is used. No run exists yet.

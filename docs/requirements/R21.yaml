@@ -1,0 +1,27 @@
+id: "R21"
+title: "adopt creates one card from a sync-discovered id and never overwrites"
+statement: "When `james adopt` runs with a provider id discovered by sync, `james` shall create one card with observed fields and a truthful `--how`, and shall refuse to overwrite an existing card."
+rationale: "Untracked machines become cards instead of staying invisible (PRD §13 req 21; ARCHITECTURE A1–A14 has no adopt task, so the PRD is the only record)."
+priority: must
+phase: "1.1.0"
+state: draft
+features: ["F8"]
+needs: []
+blocked: false
+criteria:
+  - id: "R21.1"
+    text: "`adopt` creates one card with observed fields"
+    state: not_run
+    evidence_level: none
+  - id: "R21.2"
+    text: "the `--how` is truthful"
+    state: not_run
+    evidence_level: none
+  - id: "R21.3"
+    text: "an existing card is not overwritten"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  A fake adapter returns an uncarded id; `adopt` writes exactly one card, a duplicate is refused, and no other file is written. No run exists yet.

@@ -1,0 +1,27 @@
+id: "R11"
+title: "adapters accept --account and repeatable --region and no secret value"
+statement: "Every adapter shall accept `--account` and repeatable `--region`, and no adapter shall accept a secret value."
+rationale: "One flag set across providers, and credentials stay named profiles (PRD §8; ARCHITECTURE A8)."
+priority: should
+phase: "1.0.0"
+state: draft
+features: ["F7"]
+needs: []
+blocked: false
+criteria:
+  - id: "R11.1"
+    text: "every adapter accepts `--account`"
+    state: not_run
+    evidence_level: none
+  - id: "R11.2"
+    text: "`--region` is repeatable on every adapter"
+    state: not_run
+    evidence_level: none
+  - id: "R11.3"
+    text: "no adapter accepts a secret value"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  Flag parsing rejects a key, token or password where a profile name is expected, on every adapter. No run exists yet.

@@ -1,0 +1,27 @@
+id: "R23"
+title: "pointer fields are declared, set-only and refuse a credential value"
+statement: "`james` shall store key pointer, login user, SSH port and route as declared fields written only by `set`, and shall refuse a credential value in any of them."
+rationale: "Cutover keeps the operator's connection facts without storing secrets (PRD §13 req 23; ARCHITECTURE A1–A14 has no pointer-fields task, so the PRD is the only record)."
+priority: should
+phase: "1.1.0"
+state: draft
+features: ["F10"]
+needs: []
+blocked: false
+criteria:
+  - id: "R23.1"
+    text: "key pointer, login user, SSH port and route are declared fields"
+    state: not_run
+    evidence_level: none
+  - id: "R23.2"
+    text: "only `set` writes them"
+    state: not_run
+    evidence_level: none
+  - id: "R23.3"
+    text: "a credential value is refused in any of them"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  `set` accepts a path or provider key name for each field, `observe` cannot write them, and a key/token/password-shaped value is refused. No run exists yet.
