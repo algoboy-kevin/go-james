@@ -162,10 +162,14 @@ Pending requirement work, with priority (M must, S should, C could). These becom
 | 14 | S | `james next` shall return one action with its reason, files to read and fixed steps, without writing. |
 | 15 | S | `james doctor` shall report store health and write nothing. |
 | 16 | M | A machine shall not be deleted; it shall move to `destroyed` with a reason and keep its change log. |
-| 17 | C | An export verb shall produce a portable backup of the local store. |
+| 17 | S (1.1.0) | An export verb shall produce a portable backup of the local store. |
 | 18 | S | A fresh cloud read shall be skipped when the last observation is newer than `--max-age`. |
 | 19 | M | The binary shall run without a database, daemon, network dependency at rest or language model. |
 | 20 | S | A new provider shall be added by implementing the adapter contract, with no change to the verb surface. |
+| 21 | M (1.1.0) | When `james adopt` runs with a provider id discovered by sync, `james` shall create one card with observed fields and a truthful `--how`, and shall refuse to overwrite an existing card. |
+| 22 | M (1.1.0) | `james` shall compute liveness, watched process/path freshness and service set from observed facts or declared watch fields, shall report `UNKNOWN` when the source is denied, and shall never type those derived values. |
+| 23 | S (1.1.0) | `james` shall store key pointer, login user, SSH port and route as declared fields written only by `set`, and shall refuse a credential value in any of them. |
+| 24 | S (1.1.0) | When `james import-ops` runs with a path to a frozen ops SQLite store, it shall create one card per machine under `~/.james/` without modifying the source, shall refuse to overwrite an existing card, and shall copy no credential value. |
 
 ## 14. Compatibility {#compat}
 
@@ -219,6 +223,8 @@ Read from the owner's own systems, not from an external survey.
 
 The architecture document is a separate deliverable and precedes slice A. No slice is dispatched until the owner rules the charter and names a model.
 
+**Release plan (owner request 2026-12-01).** **1.0.0 — the fleet ledger:** slices A–F, requirements 1–20 (requirement 17 stays deferred here), cards `JMS-3`…`JMS-22`. It deliberately excludes SSH/run, logs, deploy, adopt, liveness, pointer fields, export and import. **1.1.0 — cutover readiness:** requirement 17 promoted to `S` plus new requirements 21–24; card `JMS-19` promoted from deferred and cards `JMS-23`…`JMS-26` in wave G (adopt, liveness/watch fields, pointer fields, one-time ops-store import). Alerts, provisioning, reboot and arbitrary remote commands stay out of both releases unless a new release is opened. This is a **version plan, not a cut**: no tag, no release notes and no owner acceptance have happened.
+
 ## 19. Open decisions {#open}
 
 Ruled by the owner (2026-12-01): repository name `go-james`, public; store at `~/.james/` with YAML/Markdown machine cards and config, local-only; Go CLI like david; v1 scope is read model plus plan-gated start/stop/sync; cloud observation calls AWS/DO APIs directly; the future plugin is a read-only viewer over `james --json` and james owns all writes; `david init` is later; the kanban board is `go-james`.
@@ -235,7 +241,7 @@ Ruled by the owner (2026-12-01): repository name `go-james`, public; store at `~
 | D8 | Machine ID scheme and filenames | open — proposed `<provider>-<account>-<id>` with a slug |
 | D9 | Cost-rate source policy | carry the ops rule: named source only, `?` when unknown |
 | D10 | Destruction semantics | carry the ops rule: no delete, `destroyed` with reason; not re-ruled |
-| D11 | Release version and first cut line | open — no version ruling yet |
+| D11 | Release version and first cut line | version plan drafted 2026-12-01: 1.0.0 = fleet ledger + gated actions (reqs 1–20), 1.1.0 = cutover readiness (reqs 17, 21–24); cut, tag and owner acceptance still open |
 
 ## 20. Provenance {#provenance}
 
