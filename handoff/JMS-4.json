@@ -1,0 +1,29 @@
+{
+  "card": "JMS-4",
+  "task_id": "t_1a467917",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/2",
+  "branch": "jms/JMS-4-store-yaml",
+  "base": "wave/1-ledger",
+  "commit": "42cf51358bcd53102d1de936fd5093e6fbf6f50b",
+  "summary": "Added the read-only Store interface, the pure config model and a strict YAML front-matter decoder that collects path/field/message/fix findings without doing I/O. Table-driven A11 rejection tests went RED against a stub, GREEN after implementation, and went RED again under a duplicate-key mutation.",
+  "gates": "green: gofmt -l . (empty); go vet ./... (empty); go build ./... (empty); GOFLAGS=-mod=readonly go test -p 1 -count=1 ./internal/store/ ./internal/yamlio/ ./internal/model/ -> ok store 0.258s, ok yamlio 0.281s, model [no test files]; gh pr checks 2 -> no checks reported on the 'jms/JMS-4-store-yaml' branch",
+  "not_proven": [
+    "go test -race ./... was not run locally (CI-only gate per brief)",
+    "CI status: gh pr checks reported no checks on this branch; no workflow result exists to quote",
+    "No concrete store implementation, CLI wiring, schema drift test, card model or field-ownership logic: later cards own them",
+    "No cloud call, database, daemon, board change, merge, david init or credential value was used",
+    "Byte-for-byte parity with a future frozen --json contract (slice F)"
+  ],
+  "deviations": [
+    "Config field spellings (schema_version, adapters, defaults, max_age, cost_source) are design choices; D1 remains open",
+    "Store.List returns store-relative names rather than IDs because the D8 ID scheme is open",
+    "DecodeYAML is exported so config.yaml without front matter can use the same strict checks; CRLF delimiters are accepted and body bytes are never normalised",
+    "Inline YAML fields are accepted by the strict walker but their keys are not name-checked; structural checks still apply",
+    "This handoff record was committed after PR creation so it could carry the real PR URL; implementation commit is 42cf51358bcd53102d1de936fd5093e6fbf6f50b",
+    "go.mod and go.sum were left untouched; no dependency was added and no mod init/get/tidy was run"
+  ],
+  "reuse_candidates": [
+    "No go-common package matches strict YAML/config/store work; nothing was imported from a private repo",
+    "Possible future go-common candidate: a generic strict front-matter/finding walker (only one consumer today, so not moved)"
+  ]
+}
