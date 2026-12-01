@@ -1,4 +1,4 @@
-# james
+# go-james
 
 A file-backed product CLI for cloud machines, intended as the backend for a future replacement of the `hermes-ops` plugin — the same shape as `david` behind `hermes-product`.
 
