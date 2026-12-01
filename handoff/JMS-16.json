@@ -1,0 +1,38 @@
+{
+  "card": "JMS-16",
+  "task_id": "t_b7d2ea67",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/23",
+  "branch": "jms/JMS-16-digitalocean",
+  "base": "wave/7-digitalocean",
+  "commit": "63044a6dc00a6c56f01db1f803791a021a56af03",
+  "changed": [
+    "internal/adapter/digitalocean.go",
+    "internal/adapter/digitalocean_test.go",
+    "internal/adapter/stub_test.go",
+    "cmd/james/adapters.go",
+    "handoff/JMS-16.json"
+  ],
+  "summary": "Added the in-process DigitalOcean Droplet adapter mirroring the merged AWS fake (canned facts, shared Validate gate, secret-shaped name refusal, truthful --how, plan-gated start/stop, ErrDeniedRead denial mapped to the sync UNKNOWN finding, ReadCalls/ReadRegions), a stub third provider with TestThirdProviderStubProof proving the same contract, flags and refusal codes with no new verb or state model, and the read-only `adapters` verb staged in cmd/james for the parent to move into internal/cmd and register. No SDK, no network, no credential, no clock.",
+  "gates": "green at commit 63044a6dc00a6c56f01db1f803791a021a56af03 with GOFLAGS=-mod=readonly GOMAXPROCS=2, -p 1, cold cache: GOFLAGS=-mod=readonly GOMAXPROCS=2 go test -p 1 -count=1 ./internal/adapter/ ./cmd/james/ -> 'ok  github.com/algoboy-kevin/go-james/internal/adapter 0.256s' and '?   github.com/algoboy-kevin/go-james/cmd/james  [no test files]', exit 0; gofmt -l . -> no output, exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go vet -p 1 ./... -> no output, exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go build -p 1 ./... -> no output, exit 0. CI: gh pr checks 23 -> 'gofmt, vet, build, race pass 48s' and 'full test suite (linux) pass 13s', both pass.",
+  "not_proven": [
+    "No real DigitalOcean behaviour and no live account: the fake holds one droplet and reports the same facts for every region. --region is accepted, repeatable and recorded, but no per-region Droplet behaviour is proven.",
+    "No end-to-end CLI: internal/cmd/root.go still registers the bootstrap adapters verb, so the built james binary does not print provider names until the parent wires it. The verb is proven in-process against the real registry and against a fake digitalocean registry.",
+    "No CLI output through the real binary and no reviewed --json golden file.",
+    "go test -race was not run locally (CI-only per the card).",
+    "The adapters verb's permanent test is the parent's front-door test; only a throwaway in-package test ran and was removed, so the committed tree has no test that drives cmd/james/adapters.go.",
+    "Secret refusal is the existing shape heuristic on names and --how tokens, not entropy analysis of real credentials; a realistic provider token of the dop_v1_... shape is not covered by it.",
+    "Denial uses the package's single ErrDeniedRead sentinel, whose message says aws; DigitalOcean returns it wrapped, so errors.Is works but the raw message still names aws. aws.go owns the text and is outside the write roots.",
+    "No owner acceptance, release tag, board mutation, david state change or R10/R11/R20 criterion flip (david owns those); all three stay draft/not_run until david records evidence.",
+    "CI check results were read from gh pr checks after the PR was opened and quoted in the PR body; they are not re-verified after any later push.",
+    "No board mutation, no merge, no release tag."
+  ],
+  "deviations": [
+    "DefaultFacts already exists in aws.go, so the canned table is DigitalOceanFacts: one canned table per provider rather than one package-wide helper, so a test can tell which fake answered.",
+    "The card names cmd/james/adapters.go as the write root, so the verb is staged in package main exactly like the previous wave's verbs were; it imports only cobra, output and adapter, so the move into internal/cmd is mechanical.",
+    "The card requires a test that the adapters verb prints the registered names and flags from a temp store, but its write roots are exclusive of cmd/james test files. I ran that test as a temporary in-package file (real registry names and flags; a fake digitalocean registry; one-line JSON envelope; the temp store stayed empty after every run) and removed it before the commit, so the permanent test is the parent's front-door test at review.",
+    "Plan.Summary mirrors aws.go and names the constructor's region list rather than the validated options, for parity; the plan id (JMS-17) is computed separately from the validated input.",
+    "The verb's text form prints -- before every flag name and marks nothing repeatable on the line; --region repeatability is documented in the README/architecture, not repeated per provider.",
+    "AdaptersDeps is a struct of two function fields rather than a package-level variable, so a test can inject a registry and the verb keeps no package-level mutable state.",
+    "handoff/JMS-16.json is committed after the PR is created so its pr field holds the real URL and the CI result; the implementation commit is the one at which the gates ran."
+  ]
+}
