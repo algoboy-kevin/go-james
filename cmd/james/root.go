@@ -28,10 +28,7 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 	root.AddCommand(
 		newJSONVerb("adapters", "list the available adapters and their flags", nil),
 		newInitVerb(),
-		newBootstrapVerb("new", "scaffold one machine card", func(c *cobra.Command) {
-			bindString(c, "adapter", "", "adapter name")
-			bindBool(c, "dry-run", "preview writes without writing")
-		}),
+		newNewVerb(),
 		newJSONVerb("check", "check cards, gates, evidence and staleness", func(c *cobra.Command) {
 			bindString(c, "max-age", "", "skip a fresh read below this age")
 			bindBool(c, "strict", "treat warnings as findings")
