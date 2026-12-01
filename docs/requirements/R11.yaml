@@ -4,24 +4,29 @@ statement: "Every adapter shall accept `--account` and repeatable `--region`, an
 rationale: "One flag set across providers, and credentials stay named profiles (PRD §8; ARCHITECTURE A8)."
 priority: should
 phase: "1.0.0"
-state: draft
+state: approved
 features: ["F7"]
 needs: []
 blocked: false
 criteria:
   - id: "R11.1"
     text: "every adapter accepts `--account`"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestSecretShapedValueRefused(t *testing.T) {\" -- internal/adapter/adapter_test.go:141"
   - id: "R11.2"
     text: "`--region` is repeatable on every adapter"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestSecretShapedValueRefused(t *testing.T) {\" -- internal/adapter/adapter_test.go:141"
   - id: "R11.3"
     text: "no adapter accepts a secret value"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestSecretShapedValueRefused(t *testing.T) {\" -- internal/adapter/adapter_test.go:141"
 body: |
   ## Acceptance
 
   Flag parsing rejects a key, token or password where a profile name is expected, on every adapter. No run exists yet.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-14 #16 (13923ac), JMS-16 #24 (5f21514). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.

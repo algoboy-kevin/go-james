@@ -4,20 +4,24 @@ statement: "When `james init` runs, it shall create `~/.james/` and its config w
 rationale: "The store is local-only; its first write must not destroy what the owner already has (PRD §9 step 1; ARCHITECTURE A10)."
 priority: must
 phase: "1.0.0"
-state: draft
+state: approved
 features: ["F1"]
 needs: []
 blocked: false
 criteria:
   - id: "R1.1"
     text: "`james init` creates `~/.james/` and its config"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestInitNoOverwrite(t *testing.T) {\" -- internal/cmd/init_test.go:149"
   - id: "R1.2"
     text: "an existing card is neither moved nor overwritten"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestInitNoOverwrite(t *testing.T) {\" -- internal/cmd/init_test.go:149"
 body: |
   ## Acceptance
 
   Run `james init --yes` against a store that already holds one card; the card's path and bytes must be unchanged. No run exists yet, so no evidence is claimed.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on wave 1 commit 5e332b9. Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.

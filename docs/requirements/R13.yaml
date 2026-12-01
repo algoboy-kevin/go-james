@@ -4,24 +4,29 @@ statement: "`james status` shall print counts by state, cost, stale cards, misma
 rationale: "An owner needs one screen before deciding; the next action names the step (PRD §13 req 13; ARCHITECTURE A7)."
 priority: should
 phase: "1.0.0"
-state: draft
+state: approved
 features: ["F3"]
 needs: []
 blocked: false
 criteria:
   - id: "R13.1"
     text: "`status` prints counts by state and cost"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"if action.Code == \"\" || len(action.Steps) == 0 || len(action.Steps) != len(next.Next(next.Input{Findings: result.Findings}).Steps) {\" -- internal/status/dashboard_test.go:213"
   - id: "R13.2"
     text: "`status` reports stale cards and mismatches"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"if action.Code == \"\" || len(action.Steps) == 0 || len(action.Steps) != len(next.Next(next.Input{Findings: result.Findings}).Steps) {\" -- internal/status/dashboard_test.go:213"
   - id: "R13.3"
     text: "`status` prints the next action"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"if action.Code == \"\" || len(action.Steps) == 0 || len(action.Steps) != len(next.Next(next.Input{Findings: result.Findings}).Steps) {\" -- internal/status/dashboard_test.go:213"
 body: |
   ## Acceptance
 
   A seeded store produces the counts, the stale and mismatch lists and one next action. No run exists yet.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-11 #14 (0f54b5c), JMS-13 #28 (1c987cf). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.

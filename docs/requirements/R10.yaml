@@ -4,24 +4,29 @@ statement: "`james` shall provide `aws` and `digitalocean` adapters with the sam
 rationale: "Two providers on one contract keeps the verb surface fixed (PRD §8, §13 req 10; ARCHITECTURE A8)."
 priority: must
 phase: "1.0.0"
-state: draft
+state: approved
 features: ["F2", "F7"]
 needs: []
 blocked: false
 criteria:
   - id: "R10.1"
     text: "both `aws` and `digitalocean` adapters exist"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestAdaptersSameFlags(t *testing.T) {\" -- internal/adapter/adapter_test.go:93"
   - id: "R10.2"
     text: "both expose the same four operations"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestAdaptersSameFlags(t *testing.T) {\" -- internal/adapter/adapter_test.go:93"
   - id: "R10.3"
     text: "both accept the same flag names"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestAdaptersSameFlags(t *testing.T) {\" -- internal/adapter/adapter_test.go:93"
 body: |
   ## Acceptance
 
   Both adapters run against fake inputs and expose identical operation names and flags. No run exists yet.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-14 #16 (13923ac), JMS-15 #20 (f7ba9ac), JMS-16 #24 (5f21514). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.

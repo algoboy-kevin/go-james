@@ -4,20 +4,24 @@ statement: "`james observe` shall require a `--how` text and shall write observe
 rationale: "Observed truth needs a named source, and the verb must not cross into declared truth (PRD §6 rules 1 and 3; ARCHITECTURE A5)."
 priority: must
 phase: "1.0.0"
-state: draft
+state: approved
 features: ["F1"]
 needs: []
 blocked: false
 criteria:
   - id: "R3.1"
     text: "`observe` requires a `--how` text"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestObserveWritesOnlyObservedField(t *testing.T) {\" -- internal/cmd/observe_test.go:191"
   - id: "R3.2"
     text: "`observe` writes observed fields only"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestObserveWritesOnlyObservedField(t *testing.T) {\" -- internal/cmd/observe_test.go:191"
 body: |
   ## Acceptance
 
   `observe` without `--how` and with a guess form both write nothing; a declared field targeted by `observe` is refused. No run exists yet.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on wave 1 commit 5e332b9. Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.

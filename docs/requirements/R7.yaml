@@ -4,20 +4,24 @@ statement: "`james sync` shall be read-only by default and print proposals namin
 rationale: "A proposal is a comparison, not a write; every observed change must trace to the command that saw it (PRD §9 step 2; ARCHITECTURE A9)."
 priority: must
 phase: "1.0.0"
-state: draft
+state: approved
 features: ["F2"]
 needs: []
 blocked: false
 criteria:
   - id: "R7.1"
     text: "`sync` is read-only by default"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"{Field: \"provider_id\", From: \"\", To: \"i-123\", How: how},\" -- internal/propose/propose_test.go:31"
   - id: "R7.2"
     text: "each proposal names the command that observed the change"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"{Field: \"provider_id\", From: \"\", To: \"i-123\", How: how},\" -- internal/propose/propose_test.go:31"
 body: |
   ## Acceptance
 
   A fake adapter returns canned facts; `sync` with no `--apply` writes zero files and each proposal carries the observing command. No run exists yet.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-15 #20 (f7ba9ac). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.

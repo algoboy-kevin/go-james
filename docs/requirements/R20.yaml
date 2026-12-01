@@ -4,20 +4,24 @@ statement: "A new provider shall be added by implementing the adapter contract, 
 rationale: "Extensibility is proven by a third provider that needs no new verb (PRD §8, §13 req 20; ARCHITECTURE A8)."
 priority: should
 phase: "1.0.0"
-state: draft
+state: approved
 features: ["F7"]
 needs: []
 blocked: false
 criteria:
   - id: "R20.1"
     text: "a new provider is added by implementing the adapter contract"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestAdaptersSameFlags(t *testing.T) {\" -- internal/adapter/adapter_test.go:93"
   - id: "R20.2"
     text: "the verb surface does not change"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestAdaptersSameFlags(t *testing.T) {\" -- internal/adapter/adapter_test.go:93"
 body: |
   ## Acceptance
 
   A stub third adapter implementing the same four operations passes the same suite as `aws` and `digitalocean` with no command change. No run exists yet.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-14 #16 (13923ac), JMS-16 #24 (5f21514). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.

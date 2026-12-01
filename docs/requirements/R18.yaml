@@ -4,16 +4,19 @@ statement: "A fresh cloud read shall be skipped when the last observation is new
 rationale: "Freshness is a stored fact with a threshold; the skip keeps an expensive read honest (PRD §9 step 2; ARCHITECTURE A5)."
 priority: should
 phase: "1.0.0"
-state: draft
+state: approved
 features: ["F2"]
 needs: []
 blocked: false
 criteria:
   - id: "R18.1"
     text: "a fresh cloud read is skipped when the last observation is newer than `--max-age`"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestSyncMaxAgeSkipsFreshRead(t *testing.T) {\" -- internal/cmd/sync_test.go:247"
 body: |
   ## Acceptance
 
   A fake adapter records calls; a read inside `--max-age` makes zero calls. No run exists yet.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-15 #20 (f7ba9ac). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.

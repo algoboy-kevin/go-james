@@ -1,0 +1,23 @@
+{
+  "card": "JMS-29",
+  "task_id": "t_d3518af9",
+  "summary": "PM status walk: 40 of 59 criteria now passed with cited committed test lines; 18 requirements approved; 6 delivered features in_progress; 19 criteria remain not_run and are listed with reasons in docs/PRD.md §19.",
+  "before": {"R_draft": 24, "R_approved": 0, "F_planned": 11, "C_not_run": 59, "C_passed": 0},
+  "after": {"R_draft": 6, "R_approved": 18, "F_planned": 5, "F_in_progress": 6, "C_not_run": 19, "C_passed": 40},
+  "requirements_advanced": ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13", "R14", "R15", "R16", "R18", "R20"],
+  "features_advanced": ["F1", "F2", "F3", "F4", "F5", "F7"],
+  "gates": "david validate: 38 files, 0 problems; david check: 0 errors, 1 accepted warning (agents_block_missing); david doctor: no unmanaged Markdown; git status: only docs/PRD.md, docs/requirements/R*.yaml, docs/features/F*.md and handoff/JMS-29.json.",
+  "not_proved": [
+    "No requirement reached in_progress/done: david state gates require a spec at approved or later and S total is 0. No spec was created because this card did not authorize one.",
+    "No feature reached shipped: shipped requires linked requirements done, which the spec gate blocks.",
+    "R19.1/R19.2 have no repo test or measurement; R17 and R21-R24 are 1.1.0 work not built. All 19 open criteria remain not_run.",
+    "Measured acceptance in PRD §15 remains UNKNOWN; no wall-clock, agent-trial or live-cloud measurement was run.",
+    "No release tag or owner acceptance; evidence is unit-test lines plus green CI on merged waves, not live-cloud proof."
+  ],
+  "deviations": [
+    "The card body's original finding (waves 1 and 6, 12 PRs) was stale; BRIEF v1 on the card corrected it to waves 1-11 and HEAD 0b0a389 before execution.",
+    "All 11 feature Markdown files lacked the closing --- front-matter delimiter, which made david set refuse F2 with unsupported_layout; the delimiters were added in this card's in-scope docs/features/F*.md files.",
+    "No requirements or criteria were rewritten; only criterion state/evidence, item state and body evidence notes were added."
+  ],
+  "model": "parent-owned (no child dispatch)"
+}

@@ -4,20 +4,24 @@ statement: "When `check` runs, `james` shall report stale cards, mismatches, uns
 rationale: "The whole-store report is what makes an agent able to decide from files (PRD §13; ARCHITECTURE A6)."
 priority: must
 phase: "1.0.0"
-state: draft
+state: approved
 features: ["F3"]
 needs: []
 blocked: false
 criteria:
   - id: "R5.1"
     text: "`check` reports stale cards and mismatches"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestStateGates(t *testing.T) {\" -- internal/gates/check_test.go:24"
   - id: "R5.2"
     text: "`check` reports unsupported states and unresolved references"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestStateGates(t *testing.T) {\" -- internal/gates/check_test.go:24"
 body: |
   ## Acceptance
 
   A seeded store with a stale card, a mismatch, an unsupported state and a dangling link produces a finding for each; all findings carry a stable code. No run exists yet.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-11 #14 (0f54b5c) and JMS-12 #18 (8edecef). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.

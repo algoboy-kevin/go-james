@@ -4,20 +4,24 @@ statement: "A denied cloud read shall be reported as `UNKNOWN`, never as an abse
 rationale: "Denial is not absence; conflating them would let a refused read look like a machine that died (PRD §7; ARCHITECTURE A9)."
 priority: must
 phase: "1.0.0"
-state: draft
+state: approved
 features: ["F2"]
 needs: []
 blocked: false
 criteria:
   - id: "R9.1"
     text: "a denied cloud read is reported `UNKNOWN`"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestDeniedReadNeverLowersState(t *testing.T) {\" -- internal/gates/check_test.go:180"
   - id: "R9.2"
     text: "a denied read never becomes an absent or stopped machine"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestDeniedReadNeverLowersState(t *testing.T) {\" -- internal/gates/check_test.go:180"
 body: |
   ## Acceptance
 
   A fake adapter returns a denial; the machine keeps its card and the finding names the denied call. No run exists yet.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-15 #20 (f7ba9ac), JMS-12 #18 (8edecef), JMS-18 #26 (c642ab8). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.

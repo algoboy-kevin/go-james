@@ -4,20 +4,24 @@ statement: "When `validate` runs, `james` shall report every invalid card with p
 rationale: "An agent must be able to repair a card from the report alone (PRD §7; ARCHITECTURE A6)."
 priority: must
 phase: "1.0.0"
-state: draft
+state: approved
 features: ["F1", "F3"]
 needs: []
 blocked: false
 criteria:
   - id: "R4.1"
     text: "every invalid card is reported with path, field and fix"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestValidateVerbExit(t *testing.T) {\" -- internal/validate/validate_test.go:271"
   - id: "R4.2"
     text: "`validate` exits non-zero on an invalid card"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"func TestValidateVerbExit(t *testing.T) {\" -- internal/validate/validate_test.go:271"
 body: |
   ## Acceptance
 
   A seeded invalid card yields path, field and fix and a non-zero exit; a valid store exits zero. No run exists yet.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on wave 1 commit 5e332b9. Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.
