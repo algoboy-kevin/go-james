@@ -42,16 +42,11 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 			bindBool(c, "body", "print the Markdown body")
 			bindString(c, "section", "", "print one section")
 		}),
+		newSyncVerb(),
 		newBootstrapVerb("start", "plan a billed start; apply with --plan and --yes", planFlags),
 		newBootstrapVerb("stop", "plan a billed stop; apply with --plan and --yes", planFlags),
 		newJSONVerb("status", "print counts, cost, drift, stale cards and next action", func(c *cobra.Command) {
 			bindString(c, "adapter", "", "adapter name or all")
-		}),
-		newJSONVerb("sync", "compare cards with cloud APIs and print proposals", func(c *cobra.Command) {
-			bindString(c, "adapter", "", "adapter name or all")
-			bindString(c, "account", "", "named credential profile or context")
-			bindStringSlice(c, "region", "cloud region or scope; repeatable")
-			bindString(c, "max-age", "", "skip a fresh read below this age")
 		}),
 		newValidateVerb(),
 		newVersionCmd(),

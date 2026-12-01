@@ -1,9 +1,9 @@
 // Package adapter declares the one provider-neutral contract every james
 // adapter implements (ARCHITECTURE A8; PRD §8 and §13 requirement 10; R10).
 // It is a contract only: no cloud SDK, network call, credential value, clock
-// or file I/O lives here, and neither AWS nor DigitalOcean is implemented in
-// this package. Concrete providers call Validate before any operation and
-// return the typed results below through the same four method names.
+// or file I/O lives here. Concrete providers call Validate before any
+// operation and return the typed results below through the same four method
+// names. The in-process AWS fake lives in aws.go; DigitalOcean is JMS-16.
 package adapter
 
 import (
