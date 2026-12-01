@@ -1,10 +1,10 @@
 {
   "card": "JMS-9",
   "task_id": "t_f3d8e5bd",
-  "pr": "pending (opened after the implementation commit)",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/6",
   "branch": "jms/JMS-9-set",
   "base": "wave/1-ledger",
-  "commit": "pending",
+  "commit": "365d8ee6581c2463da3bad7a0856d9a47c1fb53f",
   "summary": "Bound the real set verb: one declared field changes through an atomic write; observed and derived fields are refused by the internal/fields gate before any file is touched, with exit code 1 and the shared schema-1 JSON envelope.",
   "gates": "green: gofmt -l . (empty); GOFLAGS=-mod=readonly GOMAXPROCS=2 go vet -p 1 ./... (empty); go build -p 1 ./... (empty); GOFLAGS=-mod=readonly GOMAXPROCS=2 go test -p 1 -count=1 ./cmd/james/ -> ok github.com/algoboy-kevin/go-james/cmd/james 0.371s. Baseline before edits (994ac6a): gofmt/vet/build empty, cmd/james test ok 0.386s, internal/fields ok 0.300s. Mutation proof: disabling the CheckWrite refusal made TestSetVerbRefusesObservedFields exit 1 with six subtest failures; restored byte-identically and re-ran green. No -race locally.",
   "not_proven": [
