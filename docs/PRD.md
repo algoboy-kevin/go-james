@@ -141,7 +141,7 @@ The plugin becomes a read-only viewer: it calls `james <verb> --json`, renders t
 
 ## 13. Requirements {#requirements}
 
-The 24 requirements are owned by one item file each: `docs/requirements/R1.yaml` through `docs/requirements/R24.yaml`. Each item carries the "shall" in `statement`, its own acceptance criteria (`R1.1`, `R1.2`, …), its priority, its release phase and its state. No criterion has a measured result yet: every one is `not_run` with `evidence_level: none` until a run against `james` exists.
+The 24 requirements are owned by one item file each: `docs/requirements/R1.yaml` through `docs/requirements/R24.yaml`. Each item carries the "shall" in `statement`, its own acceptance criteria (`R1.1`, `R1.2`, …), its priority, its release phase and its state. Criterion states and evidence live in those item files: a 2026-12-01 status walk recorded 40 of 59 criteria as `passed` with cited lines and 19 as `not_run`. This section does not restate them.
 
 This section no longer restates a requirement. The table that used to sit here was removed when the items were created, so this document points at the items instead of copying them.
 
