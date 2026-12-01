@@ -1,0 +1,1 @@
+{"schema":1,"command":"sync","ok":true,"adapter":"aws","account":"","regions":["us-east-1"],"max_age":"0","proposals":[{"card":"fixture","field":"state","from":"stopped","to":"active","how":"fixture"}],"skipped":[],"findings":[]}

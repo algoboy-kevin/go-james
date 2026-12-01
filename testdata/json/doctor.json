@@ -1,0 +1,1 @@
+{"schema":1,"command":"doctor","ok":true,"store_ok":true,"card_count":1,"unmanaged_count":0,"schema_version":1,"unmanaged":[{"path":"fixture.md","front_matter":"---\nname: fixture\n---"}],"duplicate_ids":[{"id":"fixture","card":"fixture","other":"fixture"}],"findings":[],"health_findings":[]}

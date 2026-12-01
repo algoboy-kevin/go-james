@@ -1,0 +1,1 @@
+schema=1 command=observe ok=true fields=card,field,how
