@@ -4,7 +4,7 @@ statement: "When `check` runs, `james` shall report stale cards, mismatches, uns
 rationale: "The whole-store report is what makes an agent able to decide from files (PRD §13; ARCHITECTURE A6)."
 priority: must
 phase: "1.0.0"
-state: approved
+state: done
 features: ["F3"]
 needs: []
 blocked: false

@@ -4,7 +4,7 @@ statement: "A denied cloud read shall be reported as `UNKNOWN`, never as an abse
 rationale: "Denial is not absence; conflating them would let a refused read look like a machine that died (PRD §7; ARCHITECTURE A9)."
 priority: must
 phase: "1.0.0"
-state: approved
+state: done
 features: ["F2"]
 needs: []
 blocked: false

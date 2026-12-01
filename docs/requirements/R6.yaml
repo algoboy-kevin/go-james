@@ -4,7 +4,7 @@ statement: "`james` shall compute cost, staleness and mismatch from a named sour
 rationale: "A second truth is forbidden; derived values are computed at read time from a named source (PRD §6 rule 2, §7; ARCHITECTURE A5)."
 priority: must
 phase: "1.0.0"
-state: approved
+state: done
 features: ["F1", "F3"]
 needs: []
 blocked: false

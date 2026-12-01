@@ -4,7 +4,7 @@ statement: "`james sync` shall be read-only by default and print proposals namin
 rationale: "A proposal is a comparison, not a write; every observed change must trace to the command that saw it (PRD §9 step 2; ARCHITECTURE A9)."
 priority: must
 phase: "1.0.0"
-state: approved
+state: done
 features: ["F2"]
 needs: []
 blocked: false
