@@ -1,8 +1,8 @@
-// Package main command adapter for the check verb (ARCHITECTURE A7). All
+// Package cmd: command adapter for the check verb (ARCHITECTURE A7). All
 // rules live in internal/gates; this file only parses flags, supplies a
 // store/clock, renders the A7 envelope or text and carries the exit code.
 // No cloud call, no credential value and no write is performed here.
-package main
+package cmd
 
 import (
 	"errors"
@@ -77,23 +77,6 @@ func defaultCheckDeps() (CheckDeps, error) {
 	return CheckDeps{Store: dirCheckStore{root: root}, Config: cfg}, nil
 }
 
-// checkExitError carries the A7 code from the command to the process. The
-// parent owns root registration: when this file is moved into internal/cmd,
-// replace it with that package's exitStatus; until then CheckExitCode is the
-// exported mapping a caller can use.
-type checkExitError struct{ code int }
-
-func (e *checkExitError) Error() string { return fmt.Sprintf("check exit status %d", e.code) }
-
-// CheckExitCode maps a check command error to the A7 exit code.
-func CheckExitCode(err error) int {
-	var ce *checkExitError
-	if errors.As(err, &ce) {
-		return ce.code
-	}
-	return 2
-}
-
 // checkRefusal is a bad-flag refusal: it cannot run, so it maps to exit 2.
 type checkRefusal struct {
 	Message string
@@ -160,7 +143,7 @@ func runCheck(c *cobra.Command, deps CheckDeps) error {
 			reason := "check found one or more errors"
 			fix := "fix the findings listed in \"findings\" and check again"
 			if result.Err != nil {
-				reason = result.Err.Error()
+				reason = "check cannot run: " + result.Err.Error()
 				fix = "make the store readable, then check again"
 			}
 			refusal = output.Finding{Code: "check_failed", Message: reason, Fix: fix}
@@ -182,5 +165,5 @@ func runCheck(c *cobra.Command, deps CheckDeps) error {
 			fmt.Fprintf(c.OutOrStdout(), "check: no findings\n")
 		}
 	}
-	return &checkExitError{code: code}
+	return &exitStatus{code: code}
 }
