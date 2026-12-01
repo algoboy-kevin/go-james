@@ -2,6 +2,9 @@ package next
 
 import (
 	"encoding/json"
+	"go/parser"
+	"go/token"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -126,4 +129,67 @@ func contains(values []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// TestActionCarriesReasonFilesAndFixedSteps proves the one action carries the
+// three parts R14.2 names — its reason, the files to read and the fixed steps —
+// not only a code.
+func TestActionCarriesReasonFilesAndFixedSteps(t *testing.T) {
+	finding := model.Finding{
+		Code: string(gates.Stale), Card: "machines/web-1.yaml", Field: "change_log",
+		Message: "last observation is stale", Fix: "refresh it",
+	}
+	got := Next(Input{Findings: []model.Finding{finding}})
+
+	if got.Reason != finding.Message {
+		t.Fatalf("reason = %q, want the winning finding's message %q", got.Reason, finding.Message)
+	}
+	if !reflect.DeepEqual(got.Files, []string{finding.Card}) {
+		t.Fatalf("files = %q, want the card to read %q", got.Files, finding.Card)
+	}
+	if !reflect.DeepEqual(got.Steps, stepsFor(string(gates.Stale))) {
+		t.Fatalf("steps = %q, want the pinned table %q", got.Steps, stepsFor(string(gates.Stale)))
+	}
+}
+
+// TestRuleHasNoIOImports proves the "without writing" half of R14.3
+// structurally: every non-test file in this package imports pure code only, so
+// no call in it can open a file, a socket or a subprocess. The caller owns all
+// I/O.
+func TestRuleHasNoIOImports(t *testing.T) {
+	allowed := map[string]bool{
+		`"sort"`:    true,
+		`"strings"`: true,
+		`"github.com/algoboy-kevin/go-james/internal/gates"`:  true,
+		`"github.com/algoboy-kevin/go-james/internal/model"`:  true,
+		`"github.com/algoboy-kevin/go-james/internal/status"`: true,
+	}
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatalf("read package dir: %v", err)
+	}
+	checked := 0
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), name, src, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("parse %s: %v", name, err)
+		}
+		checked++
+		for _, spec := range f.Imports {
+			if !allowed[spec.Path.Value] {
+				t.Errorf("%s imports %s; the rule must stay free of file, network and process I/O", name, spec.Path.Value)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no non-test source files found; the import guard proved nothing")
+	}
 }

@@ -13,17 +13,17 @@ criteria:
     text: "`next` returns one action"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestNextWritesNothing(t *testing.T) {\" -- internal/next/next_test.go:82"
+    evidence: "\"if clean.Code != cleanCode || len(clean.Steps) == 0 {\" -- internal/next/next_test.go:55"
   - id: "R14.2"
     text: "with its reason, files to read and fixed steps"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestNextWritesNothing(t *testing.T) {\" -- internal/next/next_test.go:82"
+    evidence: "\"if got.Reason != finding.Message {\" -- internal/next/next_test.go:144"
   - id: "R14.3"
     text: "`next` writes nothing"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestNextWritesNothing(t *testing.T) {\" -- internal/next/next_test.go:82"
+    evidence: "\"if !allowed[spec.Path.Value] {\" -- internal/next/next_test.go:187"
 body: |
   ## Acceptance
 

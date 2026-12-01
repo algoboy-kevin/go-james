@@ -13,12 +13,12 @@ criteria:
     text: "cost, staleness and mismatch are computed from a named source"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestUnknownRatePrintsQuestion(t *testing.T) {\" -- internal/status/derived_test.go:19"
+    evidence: "\"if costA != \"2.40\" || costC != status.Unknown {\" -- internal/status/dashboard_test.go:203"
   - id: "R6.2"
     text: "no guessed rate is stored"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestUnknownRatePrintsQuestion(t *testing.T) {\" -- internal/status/derived_test.go:19"
+    evidence: "\"t.Errorf(\"%s schema carries derived field %q\", section.name, derived)\" -- internal/status/derived_test.go:279"
 body: |
   ## Acceptance
 

@@ -13,12 +13,12 @@ criteria:
     text: "`sync` is read-only by default"
     state: passed
     evidence_level: unit
-    evidence: "\"{Field: \"provider_id\", From: \"\", To: \"i-123\", How: how},\" -- internal/propose/propose_test.go:31"
+    evidence: "\"if !sameTree(before, treeBytes(t, store)) {\" -- internal/cmd/sync_test.go:149"
   - id: "R7.2"
     text: "each proposal names the command that observed the change"
     state: passed
     evidence_level: unit
-    evidence: "\"{Field: \"provider_id\", From: \"\", To: \"i-123\", How: how},\" -- internal/propose/propose_test.go:31"
+    evidence: "\"if !strings.Contains(stdout, \"aws-prod-web-1.yaml: address 203.0.113.99 -> 203.0.113.10 (how: \"+testHow+\")\") {\" -- internal/cmd/sync_test.go:136"
 body: |
   ## Acceptance
 

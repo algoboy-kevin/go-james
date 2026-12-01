@@ -13,12 +13,12 @@ criteria:
     text: "one machine is stored per file"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestSetVerbRefusesObservedFields(t *testing.T) {\" -- internal/cmd/set_test.go:205"
+    evidence: "\"if len(plans) != 1 {\" -- internal/cmd/new_test.go:131"
   - id: "R2.2"
     text: "declared fields are written only through `set`"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestSetVerbRefusesObservedFields(t *testing.T) {\" -- internal/cmd/set_test.go:205"
+    evidence: "\"code: \"field_owner_violation\",\" -- internal/cmd/root_observe_test.go:125"
 body: |
   ## Acceptance
 
