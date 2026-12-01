@@ -59,7 +59,7 @@ Status of this document: **draft**. The goals and boundaries below follow owner 
 
 ## 6. The model {#model}
 
-A **store** is a directory at `~/.james/`: config, schemas and one card per machine. `james` finds it by a fixed path or `--store`; it never creates one outside `init`.
+A **store** is a directory at `~/.james/`: config, schemas and one card per machine. `james` finds it at the fixed `~/.james` path, resolved from the home directory; `--store` is an `init`-only flag that chooses where a new store is created, and every other verb refuses it as an unknown flag. No verb creates a store outside `init`.
 
 | Part | Lives in | Holds |
 |---|---|---|
@@ -117,10 +117,10 @@ Proposed surface; see the repository README for the description-and-flag tables.
 | Command | What it does | Writes |
 |---|---|---|
 | `james init` | create `~/.james/` and config without overwriting | config, skeleton |
-| `james new <adapter> <title>` | scaffold one machine card | one new file |
-| `james set <card> <field>=<value>` | change one declared field after its gate | one card |
+| `james new --adapter <adapter> <title>` | scaffold one machine card | one new file |
+| `james set <path> <field>=<value>` | change one declared field after its gate | one card |
 | `james observe <card> <field>=<value> --how <text>` | record one observed field with its source | one card |
-| `james validate [paths]` | check cards against schemas, per file | nothing |
+| `james validate <path>...` | check cards against schemas, per file | nothing |
 | `james check` | whole-store references, gates, evidence, stale, mismatch | nothing |
 | `james doctor` | read-only store health report | nothing |
 | `james list`, `show`, `status`, `next`, `adapters` | display and decide | nothing |
@@ -129,7 +129,7 @@ Proposed surface; see the repository README for the description-and-flag tables.
 | `james start <card>`, `james stop <card>` | print a plan; apply with `--plan` + `--yes` | cards, cloud state |
 | `james version` | print the version | nothing |
 
-Exit codes and `--json` shapes are part of the public surface once 1.0 is cut; before then they are design, not compatibility.
+`show` and `observe` accept a file name, a stem or a card id. Exit codes and `--json` shapes are part of the public surface once 1.0 is cut; before then they are design, not compatibility.
 
 ## 11. The future ops plugin {#plugin}
 
@@ -154,11 +154,11 @@ This section no longer restates a requirement. The table that used to sit here w
 
 ## 15. Success measures {#success}
 
-- **No second truth:** at acceptance, the future plugin holds zero machine facts and writes zero files under `~/.james/`.
+- **No second truth:** at acceptance, the future plugin holds zero machine facts and writes zero files under `~/.james/` — **NOT RUN** (the plugin does not exist yet).
 - **Two-step actions:** every billed action in a seeded set of cases requires a plan id and owner confirmation; zero fire on an ambiguous instruction.
 - **Adapters are interchangeable:** a stub third adapter implementing the same contract passes the same test suite as `aws` and `digitalocean`.
-- **Agent discovery:** a fresh agent session given only the repository finds this PRD and the README tables without a hint — **UNKNOWN**, not yet measured.
-- **Speed:** `check` and `status` wall-clock on a seeded store — **UNKNOWN**, not yet measured.
+- **Agent discovery:** a fresh agent session given only the repository finds this PRD and the README tables without a hint — **NOT RUN**, not yet measured.
+- **Speed:** Measured 2026-12-01 on an arm64 laptop, 3000-card store, warm cache, `/usr/bin/time -p`: `check` 0.48s, `status` 0.84s, `next` 0.49s. No threshold is declared, so this is a measurement, not a pass.
 - No number above is invented to close a measure.
 
 ## 16. Risks {#risks}
@@ -218,7 +218,9 @@ Ruled by the owner (2026-12-01): repository name `go-james`, public; store at `~
 | D10 | Destruction semantics | carry the ops rule: no delete, `destroyed` with reason; not re-ruled |
 | D11 | Release version and first cut line | version plan drafted 2026-12-01: 1.0.0 = fleet ledger + gated actions (reqs 1–20), 1.1.0 = cutover readiness (reqs 17, 21–24); cut, tag and owner acceptance still open |
 
-**UNRELEASED — known limitations (JMS-30, 2026-12-01).** The status walk advanced 40 of 59 criteria to `passed` with cited test lines and green wave CI; with the approved spec set S1–S6 (`implemented`) now linked, 18 requirements reached `done` and R19 is `in_progress`; five requirements stay `draft` (R17, R21–R24). Five delivered features (F2–F5, F7) are `shipped`; F1 stays `in_progress` because R19 cannot be done. Open criteria stay `not_run`: R17.1–R17.2 (export, 1.1.0), R19.1–R19.2 (no daemon/database/network-at-rest and no language model — no repo test or measurement exists), R21.1–R21.3, R22.1–R22.5, R23.1–R23.3 and R24.1–R24.4 (all 1.1.0 work, not built). Measured acceptance in §15 remains `UNKNOWN`: no wall-clock, agent-trial or live-cloud measurement was run. No release tag or owner acceptance exists.
+**UNRELEASED — known limitations (JMS-30, 2026-12-01).** The status walk advanced 40 of 59 criteria to `passed` with cited test lines and green wave CI; with the approved spec set S1–S6 (`implemented`) now linked, 18 requirements reached `done` and R19 is `in_progress`; five requirements stay `draft` (R17, R21–R24). Five delivered features (F2–F5, F7) are `shipped`; F1 stays `in_progress` because R19 cannot be done. Open criteria stay `not_run`: R17.1–R17.2 (export, 1.1.0), R19.1–R19.2 (no daemon/database/network-at-rest and no language model — no repo test or measurement exists), R21.1–R21.3, R22.1–R22.5, R23.1–R23.3 and R24.1–R24.4 (all 1.1.0 work, not built). Measured acceptance in §15 remains open: one wall-clock measurement is now recorded there, and the agent-trial and live-cloud measures are still not run. No release tag or owner acceptance exists.
+
+**Docs/CLI alignment (JMS-33, 2026-12-01).** The README status line, the §6 store path, the §10 `new`/`set`/`validate` lines and the ARCHITECTURE A7 exit-code map were corrected to the shipped binary's measured behaviour; measured acceptance stays open.
 
 ## 20. Provenance {#provenance}
 
