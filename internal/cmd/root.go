@@ -26,7 +26,7 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 	root.SetErr(stderr)
 	root.SetIn(strings.NewReader(""))
 	root.AddCommand(
-		newJSONVerb("adapters", "list the available adapters and their flags", nil),
+		newAdaptersVerb(),
 		newInitVerb(),
 		newNewVerb(),
 		newCheckVerb(),
