@@ -1,0 +1,302 @@
+package output_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/algoboy-kevin/go-james/cmd/james"
+	"github.com/algoboy-kevin/go-james/internal/output"
+)
+
+// nonJSONVerbs is the exhaustive classification of root commands that
+// legitimately have no --json (README/A7 flag tables, plus cobra's own
+// commands). A new root command must be classified here or be given an
+// envelope expectation below; either way it cannot be born outside the
+// contract.
+var nonJSONVerbs = map[string]string{
+	"init":       "write verb: --store, --dry-run, --yes",
+	"new":        "write verb: --adapter, --dry-run",
+	"start":      "billed action: --plan, --yes",
+	"stop":       "billed action: --plan, --yes",
+	"help":       "cobra-provided help",
+	"completion": "cobra-provided completion",
+}
+
+// jsonExpectations pins the exit code and ok bit of every --json verb.
+// Version is the one implemented verb at bootstrap; the rest refuse until
+// their own cards land. Adding a verb to the root without an entry here fails
+// TestJsonEnvelopeAllVerbs.
+var jsonExpectations = map[string]struct {
+	exit int
+	ok   bool
+}{
+	"adapters": {james.ExitFindings, false},
+	"check":    {james.ExitFindings, false},
+	"doctor":   {james.ExitFindings, false},
+	"list":     {james.ExitFindings, false},
+	"next":     {james.ExitFindings, false},
+	"observe":  {james.ExitFindings, false},
+	"set":      {james.ExitFindings, false},
+	"show":     {james.ExitFindings, false},
+	"status":   {james.ExitFindings, false},
+	"sync":     {james.ExitFindings, false},
+	"validate": {james.ExitFindings, false},
+	"version":  {james.ExitOK, true},
+}
+
+// rootVerbs is the enumeration: the cobra root, not a hand-written verb list.
+func rootVerbs(t *testing.T) []string {
+	t.Helper()
+	root := james.NewRootCmd(io.Discard, io.Discard)
+	names := make([]string, 0, len(jsonExpectations)+len(nonJSONVerbs))
+	for _, cmd := range root.Commands() {
+		names = append(names, cmd.Name())
+	}
+	sort.Strings(names)
+	if len(names) == 0 {
+		t.Fatal("cobra root has no commands")
+	}
+	return names
+}
+
+func run(args ...string) (int, string, string) {
+	var stdout, stderr bytes.Buffer
+	code := james.Execute(args, &stdout, &stderr)
+	return code, stdout.String(), stderr.String()
+}
+
+func TestJsonEnvelopeAllVerbs(t *testing.T) {
+	root := james.NewRootCmd(io.Discard, io.Discard)
+	for _, name := range rootVerbs(t) {
+		t.Run(name, func(t *testing.T) {
+			found, _, err := root.Find([]string{name})
+			if err != nil || found == nil || found.Name() != name {
+				t.Fatalf("cobra root lost verb %s: %v", name, err)
+			}
+			if reason, classified := nonJSONVerbs[name]; classified {
+				if found.Flags().Lookup("json") != nil {
+					t.Errorf("verb %s has --json but is classified as %s", name, reason)
+				}
+				return
+			}
+			want, expected := jsonExpectations[name]
+			if !expected {
+				t.Fatalf("verb %s is on the root but has no envelope expectation", name)
+			}
+			if found.Flags().Lookup("json") == nil {
+				t.Fatalf("verb %s has no --json flag", name)
+			}
+
+			code, stdout, stderr := run(name, "--json")
+			if code != want.exit {
+				t.Fatalf("%s --json exit = %d, want %d (stdout %q stderr %q)", name, code, want.exit, stdout, stderr)
+			}
+			if stderr != "" {
+				t.Errorf("%s --json wrote to stderr: %q", name, stderr)
+			}
+			if strings.Count(stdout, "\n") != 1 || !strings.HasSuffix(stdout, "\n") {
+				t.Fatalf("%s --json = %q, want exactly one newline-terminated line", name, stdout)
+			}
+			line := []byte(strings.TrimSuffix(stdout, "\n"))
+			prefix := fmt.Sprintf("{\"schema\":%d,\"command\":%q,\"ok\":", output.SchemaVersion, name)
+			if !strings.HasPrefix(string(line), prefix) {
+				t.Errorf("%s --json = %s, want prefix %s", name, line, prefix)
+			}
+			if err := output.CheckEnvelope(line, name); err != nil {
+				t.Fatalf("%s --json envelope: %v (%s)", name, err, line)
+			}
+			h, fields, err := output.DecodeEnvelope(line)
+			if err != nil {
+				t.Fatalf("decode %s: %v", name, err)
+			}
+			if h.OK != want.ok {
+				t.Errorf("%s ok = %v, want %v", name, h.OK, want.ok)
+			}
+			raw, hasError := fields["error"]
+			if want.ok {
+				if hasError {
+					t.Errorf("%s success envelope has an error member: %s", name, raw)
+				}
+				return
+			}
+			if !hasError {
+				t.Fatalf("%s refusal envelope has no error member: %s", name, line)
+			}
+			if err := output.ValidateFinding(raw); err != nil {
+				t.Fatalf("%s finding shape: %v", name, err)
+			}
+			var f output.Finding
+			if err := json.Unmarshal(raw, &f); err != nil {
+				t.Fatalf("%s finding decode: %v", name, err)
+			}
+			if f.Code == "" || !strings.Contains(f.Message, name) {
+				t.Errorf("%s finding = %+v, want a non-empty code and a message naming the verb", name, f)
+			}
+		})
+	}
+}
+
+func TestExitCodeMap(t *testing.T) {
+	tests := []struct {
+		name   string
+		args   []string
+		want   int
+		stdout bool // expect non-empty stdout
+		stderr bool // expect non-empty stderr
+	}{
+		{"success", []string{"version", "--json"}, james.ExitOK, true, false},
+		{"success text", []string{"version"}, james.ExitOK, true, false},
+		{"refusal", []string{"list", "--json"}, james.ExitFindings, true, false},
+		{"write refusal text", []string{"init"}, james.ExitFindings, false, true},
+		{"bad flag", []string{"list", "--not-a-flag"}, james.ExitUsage, false, true},
+		{"unknown verb", []string{"bogus"}, james.ExitUsage, false, true},
+		{"no args", nil, james.ExitUsage, false, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			code, stdout, stderr := run(tc.args...)
+			if code != tc.want {
+				t.Errorf("%v exit = %d, want %d (stdout %q stderr %q)", tc.args, code, tc.want, stdout, stderr)
+			}
+			if (stdout != "") != tc.stdout {
+				t.Errorf("%v stdout = %q, want non-empty=%v", tc.args, stdout, tc.stdout)
+			}
+			if (stderr != "") != tc.stderr {
+				t.Errorf("%v stderr = %q, want non-empty=%v", tc.args, stderr, tc.stderr)
+			}
+		})
+	}
+	if got := james.ExitCode(nil); got != james.ExitOK {
+		t.Errorf("ExitCode(nil) = %d, want %d", got, james.ExitOK)
+	}
+	if got := james.ExitCode(fmt.Errorf("cannot run")); got != james.ExitUsage {
+		t.Errorf("ExitCode(unknown) = %d, want %d", got, james.ExitUsage)
+	}
+}
+
+func TestEnvelopeShapes(t *testing.T) {
+	tests := []struct {
+		name    string
+		command string
+		ok      bool
+		finding any
+		payload []output.Field
+		want    string
+	}{
+		{
+			name: "success with payload", command: "list", ok: true,
+			payload: []output.Field{{Name: "count", Value: json.RawMessage(`2`)}},
+			want:    `{"schema":1,"command":"list","ok":true,"count":2}`,
+		},
+		{
+			name: "refusal", command: "show", ok: false,
+			finding: output.Finding{Code: "not_implemented", Message: "show is not implemented in this bootstrap", Fix: "use a build that implements show"},
+			want:    `{"schema":1,"command":"show","ok":false,"error":{"code":"not_implemented","message":"show is not implemented in this bootstrap","fix":"use a build that implements show"}}`,
+		},
+		{
+			name: "success no payload", command: "check", ok: true,
+			want: `{"schema":1,"command":"check","ok":true}`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := output.BuildEnvelope(tc.command, tc.ok, tc.finding, tc.payload...)
+			if err != nil {
+				t.Fatalf("BuildEnvelope: %v", err)
+			}
+			if string(got) != tc.want {
+				t.Errorf("BuildEnvelope = %s, want %s", got, tc.want)
+			}
+			if err := output.CheckEnvelope(got, tc.command); err != nil {
+				t.Errorf("CheckEnvelope(%s): %v", got, err)
+			}
+		})
+	}
+}
+
+func TestBuildEnvelopeRejectsBadInput(t *testing.T) {
+	for _, name := range []string{"schema", "command", "ok", "error", ""} {
+		if _, err := output.BuildEnvelope("list", true, nil, output.Field{Name: name, Value: json.RawMessage(`1`)}); err == nil {
+			t.Errorf("BuildEnvelope accepted reserved payload field %q", name)
+		}
+	}
+	if _, err := output.BuildEnvelope("", true, nil); err == nil {
+		t.Error("BuildEnvelope accepted an empty command")
+	}
+}
+
+func TestDecodeEnvelopeRejectsBadHeaders(t *testing.T) {
+	for _, data := range []string{
+		`{"schema":2,"command":"list","ok":true}`,
+		`{"command":"list","ok":true}`,
+		`{"schema":1,"ok":true}`,
+		`{"schema":1,"command":"list"}`,
+		`{"schema":1,"command":"list","ok":"true"}`,
+		`[{"schema":1,"command":"list","ok":true}]`,
+		`{"schema":1,"command":"list","ok":true}{"schema":1}`,
+		`{"schema":1,`,
+	} {
+		if err := output.CheckEnvelope([]byte(data), "list"); err == nil {
+			t.Errorf("CheckEnvelope(%s) = nil, want an error", data)
+		}
+	}
+	if err := output.CheckEnvelope([]byte(`{"schema":1,"command":"show","ok":true}`), "list"); err == nil {
+		t.Error("CheckEnvelope accepted the wrong command")
+	}
+}
+
+func TestValidateFinding(t *testing.T) {
+	good := `{"code":"not_implemented","message":"m","fix":"f"}`
+	if err := output.ValidateFinding(json.RawMessage(good)); err != nil {
+		t.Errorf("valid finding: %v", err)
+	}
+	for _, raw := range []string{
+		`{"code":"","message":"m","fix":"f"}`,
+		`{"code":"c","message":"","fix":"f"}`,
+		`{"code":"c","message":"m","fix":""}`,
+		`[]`,
+	} {
+		if err := output.ValidateFinding(json.RawMessage(raw)); err == nil {
+			t.Errorf("ValidateFinding(%s) = nil, want an error", raw)
+		}
+	}
+}
+
+func TestFieldsRoundTrip(t *testing.T) {
+	originals := []string{
+		`{"schema":1,"command":"list","ok":true,"count":2}`,
+		`{"schema":1,"command":"version","ok":true,"version":"(devel)"}`,
+		`{"schema":1,"command":"show","ok":false,"error":{"code":"not_implemented","message":"m","fix":"f"}}`,
+	}
+	for _, original := range originals {
+		fields, err := output.Fields([]byte(original))
+		if err != nil {
+			t.Fatalf("Fields(%s): %v", original, err)
+		}
+		h, _, err := output.DecodeEnvelope([]byte(original))
+		if err != nil {
+			t.Fatalf("DecodeEnvelope(%s): %v", original, err)
+		}
+		var finding any
+		payload := make([]output.Field, 0, len(fields))
+		for _, f := range fields {
+			if f.Name == "error" {
+				finding = f.Value
+			} else {
+				payload = append(payload, f)
+			}
+		}
+		got, err := output.BuildEnvelope(h.Command, h.OK, finding, payload...)
+		if err != nil {
+			t.Fatalf("BuildEnvelope(%s): %v", original, err)
+		}
+		if string(got) != original {
+			t.Errorf("round trip = %s, want %s", got, original)
+		}
+	}
+}
