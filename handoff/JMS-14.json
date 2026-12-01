@@ -1,0 +1,30 @@
+{
+  "card": "JMS-14",
+  "task_id": "t_2f2c4bf6",
+  "pr": "PENDING",
+  "branch": "jms/JMS-14-adapter-contract",
+  "base": "wave/3-adapters",
+  "commit": "PENDING",
+  "changed": [
+    "internal/adapter/adapter.go",
+    "internal/adapter/adapter_test.go",
+    "internal/propose/propose.go",
+    "internal/propose/propose_test.go",
+    "handoff/JMS-14.json"
+  ],
+  "summary": "Added the provider-neutral four-operation adapter contract in internal/adapter (observe, propose, start, stop; shared flags --account and repeatable --region plus --how and the --plan/--yes gate) and the pure field diff in internal/propose. Two fake adapters and a stub third adapter run the same suite; a negative test refuses secret-shaped values and a temp-store snapshot proves propose performs no I/O.",
+  "gates": "green at final commit: GOFLAGS=-mod=readonly GOMAXPROCS=2 go test -p 1 -count=1 ./internal/adapter/ ./internal/propose/ -> 'ok  github.com/algoboy-kevin/go-james/internal/adapter 0.256s' and 'ok  github.com/algoboy-kevin/go-james/internal/propose 0.230s', exit 0; gofmt -l . -> no output, exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go vet -p 1 ./... -> no output, exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go build -p 1 ./... -> no output, exit 0.",
+  "not_proven": [
+    "No cloud call and no AWS or DigitalOcean implementation: this card defines the contract only (JMS-15 and JMS-16 own the providers).",
+    "No end-to-end CLI, store writes or apply path: cmd/**, docs/** and other packages are outside the write roots; propose returns changes but nothing applies them.",
+    "go test -race was not run locally (brief reserves it for CI); the four local gates above are the evidence.",
+    "Secret refusal is a shape check on names and --how tokens, not cryptographic entropy analysis of real credentials; a long mixed-case profile name containing digits would be refused conservatively.",
+    "gh pr checks result was not available when the first commit was made; it is quoted in the PR body after the PR opens.",
+    "No owner acceptance, release tag, board mutation or david item state change; R10.yaml remains draft/not_run as owned by david."
+  ],
+  "deviations": [
+    "The contract exposes --how (A4/A9 observe source) and --plan/--yes (A9 plan gate) in addition to the brief's --account and repeatable --region, because the brief also requires a source-bearing observe and two-step plan-gated writes.",
+    "adapter.Proposal embeds propose.Change instead of restating its fields; the dependency is one-way (adapter -> propose), so no import cycle.",
+    "The pr and commit fields in this file are filled in a follow-up commit after the PR exists; the first commit carries the code and the rest of the handoff record."
+  ]
+}
