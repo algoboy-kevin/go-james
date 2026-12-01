@@ -1,0 +1,26 @@
+{
+  "card": "JMS-22",
+  "task_id": "t_7cbf252d",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/31",
+  "branch": "jms/JMS-22-viewer-register",
+  "base": "wave/11-viewer-register",
+  "commit": "fa296432a1924c315c76dc4d56140d656b51b28a",
+  "model": "upstage/solar-mini-4-5 (openrouter)",
+  "summary": "Adds the viewer-facing JSON contract register: docs/json-contract.md registers all 12 frozen verbs with their ordered envelope keys and golden pointers, and output.ViewerRegister() derives the same table from output.Registry() and output.SchemaVersion at call time, with four tests (register/contract, doc/register, authority citations, golden resolution) that fail on drift. No verb or field name is copied into the new code and internal/output still imports only stdlib.",
+  "gates": "GOMAXPROCS=2 gofmt -l . -> empty, exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go test -p 1 -count=1 ./internal/output/ -> 'ok ... internal/output 0.298s' (12 pre-existing + 4 new TestViewer* all pass), exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go vet -p 1 ./... -> empty, exit 0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go build -p 1 ./... -> empty, exit 0. Mutation probe 1 (deleted the '| check |' row from docs/json-contract.md): TestViewerDocMatchesRegister FAIL 'doc has 11 verb rows, register has 12'; restored byte-identically, sha256 -c OK, test green. Mutation probe 2 (removed 'keys = append(keys, register.EnvelopeKeys...)' from viewer.go): TestViewerRegisterMatchesFrozenContract FAIL 'register verb \"adapters\" keys = [providers flags], contract keys = [schema command ok providers flags]'; restored byte-identically, sha256 -c OK, test green. Secret scan: plain 'KEY|TOKEN|SECRET|PASSWORD|BEGIN .*PRIVATE' pattern matches only line 11, the required table header word 'keys' (false positive); word-boundary pattern and the AGENTS.md pattern both no-match, exit 1. CI pending at handoff time.",
+  "not_proven": [
+    "No real ~/.james store, no cloud call and no credential was used; the register derives from the in-process contract, not from a live store.",
+    "The register's JSON encoding is compiled and its values asserted, but no viewer repo consumes it, so no real renderer exercises the shape.",
+    "go test -race ./... and a full-module go test ./... were not run locally; CI owns them.",
+    "Mutating Registry() or ContractVersion in internal/output/contract.go was not probed because contract.go is read-only for this card; the doc-row and register-source probes are the available red evidence.",
+    "The markdown table is hand-maintained from the register; no generator exists, so future key changes are caught only by TestViewerDocMatchesRegister.",
+    "No owner acceptance, no requirement-state update, no release tag."
+  ],
+  "deviations": [
+    "handoff/JMS-22.json is committed in a second commit after the PR opens, because its pr field must name the real PR; the first commit fa296432a1924c315c76dc4d56140d656b51b28a carries exactly the three write-root files.",
+    "The card's plain secret pattern matches its own required table header ('| verb | envelope keys | source |') because of the word 'keys'; both results are reported rather than hiding the match.",
+    "Register repeats the shared header keys in every verb row so it mirrors the document table exactly; the values are derived from EnvelopeKeys per call, not copied.",
+    "No go-common helper existed for a register or doc table (market/feed, market/feedtest, market/rowsink, market/grid, decimal only), so nothing was imported or moved.",
+    "Nothing outside the write roots changed: contract.go, contract_test.go, envelope.go/envelope_test.go, root.go, testdata/json/**, docs/** other than json-contract.md, AGENTS.md, go.mod/go.sum, CI and the kanban board are untouched."
+  ]
+}
