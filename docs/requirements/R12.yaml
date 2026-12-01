@@ -13,12 +13,12 @@ criteria:
     text: "every read verb supports `--json`"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestContractVersionPin(t *testing.T) {\" -- internal/output/contract_test.go:453"
+    evidence: "\"t.Errorf(\"%s --json did not emit one envelope: %v; stdout=%q stderr=%q\", name, err, stdout.String(), stderr.String())\" -- internal/cmd/root_readmodel_test.go:33"
   - id: "R12.2"
     text: "the `--json` shape is documented and versioned"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestContractVersionPin(t *testing.T) {\" -- internal/output/contract_test.go:453"
+    evidence: "\"if version != output.SchemaVersion {\" -- internal/output/viewer_test.go:216"
 body: |
   ## Acceptance
 

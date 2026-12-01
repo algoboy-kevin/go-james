@@ -13,12 +13,12 @@ criteria:
     text: "every invalid card is reported with path, field and fix"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestValidateVerbExit(t *testing.T) {\" -- internal/validate/validate_test.go:271"
+    evidence: "\"for _, want := range []string{bad, \"declared.rate_source\", \"enum_violation\", \"fix:\"} {\" -- internal/validate/validate_test.go:297"
   - id: "R4.2"
     text: "`validate` exits non-zero on an invalid card"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestValidateVerbExit(t *testing.T) {\" -- internal/validate/validate_test.go:271"
+    evidence: "\"if code != cmd.ExitFindings || code == cmd.ExitOK {\" -- internal/validate/validate_test.go:294"
 body: |
   ## Acceptance
 

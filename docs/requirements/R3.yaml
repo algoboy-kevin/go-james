@@ -13,12 +13,12 @@ criteria:
     text: "`observe` requires a `--how` text"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestObserveWritesOnlyObservedField(t *testing.T) {\" -- internal/cmd/observe_test.go:191"
+    evidence: "\"code: \"evidence_missing\",\" -- internal/cmd/root_observe_test.go:135"
   - id: "R3.2"
     text: "`observe` writes observed fields only"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestObserveWritesOnlyObservedField(t *testing.T) {\" -- internal/cmd/observe_test.go:191"
+    evidence: "\"if afterCard.Declared != beforeCard.Declared {\" -- internal/cmd/root_observe_test.go:108"
 body: |
   ## Acceptance
 

@@ -13,7 +13,7 @@ criteria:
     text: "a fresh cloud read is skipped when the last observation is newer than `--max-age`"
     state: passed
     evidence_level: unit
-    evidence: "\"func TestSyncMaxAgeSkipsFreshRead(t *testing.T) {\" -- internal/cmd/sync_test.go:247"
+    evidence: "\"if got := fake.ReadCalls.Load(); got != tc.wantCalls {\" -- internal/cmd/sync_test.go:276"
 body: |
   ## Acceptance
 
