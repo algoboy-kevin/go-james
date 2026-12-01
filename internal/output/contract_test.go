@@ -3,10 +3,14 @@ package output_test
 import (
 	"bytes"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -481,4 +485,78 @@ func mustRead(t *testing.T, path string) []byte {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	return raw
+}
+
+// TestContractFieldsMatchSource closes the gap between the registry and the
+// emitter: a payload field added to internal/cmd without a contract entry, or
+// a registry field no emitter produces, is a finding here. It checks names
+// (not byte order — the goldens pin order) across every non-test command file.
+func TestContractFieldsMatchSource(t *testing.T) {
+	registry := output.Registry()
+	known := make(map[string]bool)
+	for _, verb := range registry.Verbs {
+		for _, field := range verb.Fields {
+			known[field] = true
+		}
+	}
+	seen := make(map[string]bool)
+	paths, err := filepath.Glob(filepath.Join("..", "..", "internal", "cmd", "*.go"))
+	if err != nil {
+		t.Fatalf("glob command sources: %v", err)
+	}
+	if len(paths) == 0 {
+		t.Fatal("no internal/cmd sources found; contract field guard proved nothing")
+	}
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", path, err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			lit, ok := n.(*ast.CompositeLit)
+			if !ok {
+				return true
+			}
+			sel, ok := lit.Type.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "Field" {
+				return true
+			}
+			if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != "output" {
+				return true
+			}
+			for _, elt := range lit.Elts {
+				kv, ok := elt.(*ast.KeyValueExpr)
+				if !ok {
+					continue
+				}
+				key, ok := kv.Key.(*ast.Ident)
+				if !ok || key.Name != "Name" {
+					continue
+				}
+				value, ok := kv.Value.(*ast.BasicLit)
+				if !ok || value.Kind != token.STRING {
+					continue
+				}
+				name, err := strconv.Unquote(value.Value)
+				if err != nil {
+					t.Errorf("unquote field %q in %s: %v", value.Value, path, err)
+					continue
+				}
+				seen[name] = true
+				if !known[name] {
+					t.Errorf("%s: payload field %q is not in the contract registry", path, name)
+				}
+			}
+			return true
+		})
+	}
+	for field := range known {
+		if !seen[field] {
+			t.Errorf("registry field %q is not emitted by any internal/cmd source", field)
+		}
+	}
 }
