@@ -27,11 +27,7 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 	root.SetIn(strings.NewReader(""))
 	root.AddCommand(
 		newJSONVerb("adapters", "list the available adapters and their flags", nil),
-		newBootstrapVerb("init", "create the ~/.james/ skeleton without overwriting", func(c *cobra.Command) {
-			bindString(c, "store", "", "store directory")
-			bindBool(c, "dry-run", "preview writes without writing")
-			bindBool(c, "yes", "confirm the write")
-		}),
+		newInitVerb(),
 		newBootstrapVerb("new", "scaffold one machine card", func(c *cobra.Command) {
 			bindString(c, "adapter", "", "adapter name")
 			bindBool(c, "dry-run", "preview writes without writing")

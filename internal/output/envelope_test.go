@@ -152,7 +152,7 @@ func TestExitCodeMap(t *testing.T) {
 		{"success", []string{"version", "--json"}, james.ExitOK, true, false},
 		{"success text", []string{"version"}, james.ExitOK, true, false},
 		{"refusal", []string{"list", "--json"}, james.ExitFindings, true, false},
-		{"write refusal text", []string{"init"}, james.ExitFindings, false, true},
+		{"init preview", []string{"init", "--dry-run", "--store", t.TempDir()}, james.ExitOK, true, false},
 		{"bad flag", []string{"list", "--not-a-flag"}, james.ExitUsage, false, true},
 		{"unknown verb", []string{"bogus"}, james.ExitUsage, false, true},
 		{"no args", nil, james.ExitUsage, false, true},
