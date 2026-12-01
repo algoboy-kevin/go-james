@@ -1,0 +1,31 @@
+id: R28
+title: destroy is a plan-gated terminate-instances call with explicit permission errors
+statement: When `james destroy <card> --plan <id> --yes` runs, the system shall call
+  `aws ec2 terminate-instances`; a denied call shall return an explicit error and
+  leave the card unchanged.
+rationale: Owner ruled that destroy means real terminate, not a terminal-state shortcut
+  (JMS-38 ruling).
+priority: must
+phase: 1.1.0
+state: draft
+features:
+- F12
+needs: []
+blocked: false
+body: '## Acceptance
+
+
+  Fake runner argv assertions and process-bomb tests; no live terminate in unit tests.'
+criteria:
+- id: R28.1
+  text: destroy builds and runs terminate-instances only with exact plan and --yes
+  state: not_run
+  evidence_level: none
+- id: R28.2
+  text: a denied terminate returns a stable permission-refusal code
+  state: not_run
+  evidence_level: none
+- id: R28.3
+  text: a denied or unconfirmed destroy writes nothing
+  state: not_run
+  evidence_level: none

@@ -1,0 +1,32 @@
+id: R29
+title: ssh and tunnel launch explicit access commands through the runner seam
+statement: When `james ssh` or `james tunnel` runs with an owned card, the system
+  shall build an explicit ssh argv through the same runner seam and shall never place
+  a credential value in argv or reports.
+rationale: Owner wants ssh and tunnel in this rollout, accepting the R19 process-spawn
+  consequence (JMS-38 ruling).
+priority: must
+phase: 1.1.0
+state: draft
+features:
+- F12
+needs: []
+blocked: false
+body: '## Acceptance
+
+
+  Fake ssh binary and injected runner; front-door exit-code tests; key path only,
+  never key contents.'
+criteria:
+- id: R29.1
+  text: ssh opens an interactive session through the runner seam
+  state: not_run
+  evidence_level: none
+- id: R29.2
+  text: tunnel builds an ssh -L/-N argv through the same seam
+  state: not_run
+  evidence_level: none
+- id: R29.3
+  text: no key or credential value appears in argv, stdout, stderr or reports
+  state: not_run
+  evidence_level: none

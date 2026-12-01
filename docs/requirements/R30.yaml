@@ -1,0 +1,37 @@
+id: R30
+title: an offline instance catalog enriches drafts without a provider call
+statement: When a card draft is created from a known instance spec, the system shall
+  read a versioned offline catalog and fill size, vCPU, RAM, disk, architecture and
+  regional price metadata without a provider call; refresh shall be an explicit owner
+  action.
+rationale: Owner wants the old plugin catalog behavior so draft metadata is ready
+  and not refetched (JMS-38 ruling 7).
+priority: must
+phase: 1.1.0
+state: draft
+features:
+- F12
+needs: []
+blocked: false
+body: '## Acceptance
+
+
+  catalog provenance probe with provider_calls=0, validation mutation probes, and
+  missing-price refusal tests.'
+criteria:
+- id: R30.1
+  text: catalog seed and user overlay parse with strict versioned validation
+  state: not_run
+  evidence_level: none
+- id: R30.2
+  text: draft enrichment from the catalog makes zero provider calls
+  state: not_run
+  evidence_level: none
+- id: R30.3
+  text: catalog refresh is explicit and never implicit on draft creation
+  state: not_run
+  evidence_level: none
+- id: R30.4
+  text: an unknown spec or missing regional price is a clear refusal with a fix line
+  state: not_run
+  evidence_level: none

@@ -1,0 +1,34 @@
+id: R25
+title: the AWS CLI adapter reads EC2 instances through aws --profile default
+statement: When `james sync --adapter aws` runs, the system shall call `aws --profile
+  default --region <region> ec2 describe-instances --output json`, parse the returned
+  instances into observed card fields, and report denied reads as UNKNOWN instead
+  of absence.
+rationale: Owner ruling 2026-12-01 amended D6 from direct API reads to the AWS CLI
+  using the default profile; the old hermes-ops plugin already used this process boundary
+  (JMS-38).
+priority: must
+phase: 1.1.0
+state: draft
+features:
+- F12
+needs: []
+blocked: false
+body: '## Acceptance
+
+
+  Real CLI argv is built with `--profile default`; JSON parsing and denial classification
+  are pure and runner-injected. No live cloud call is part of acceptance.'
+criteria:
+- id: R25.1
+  text: list and describe return parsed AWS EC2 instances
+  state: not_run
+  evidence_level: none
+- id: R25.2
+  text: a denied or not-found read produces an explicit finding and no card mutation
+  state: not_run
+  evidence_level: none
+- id: R25.3
+  text: unit tests inject a fake runner and never call a real AWS CLI
+  state: not_run
+  evidence_level: none

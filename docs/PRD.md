@@ -197,7 +197,7 @@ Read from the owner's own systems, not from an external survey.
 
 The architecture document is a separate deliverable and precedes slice A. No slice is dispatched until the owner rules the charter and names a model.
 
-**Release plan (owner request 2026-12-01).** **1.0.0 — the fleet ledger:** slices A–F, requirements 1–20 (requirement 17 stays deferred here), cards `JMS-3`…`JMS-22`. It deliberately excludes SSH/run, logs, deploy, adopt, liveness, pointer fields, export and import. **1.1.0 — cutover readiness:** requirement 17 promoted to `S` plus new requirements 21–24; card `JMS-19` promoted from deferred and cards `JMS-23`…`JMS-26` in wave G (adopt, liveness/watch fields, pointer fields, one-time ops-store import). Alerts, provisioning, reboot and arbitrary remote commands stay out of both releases unless a new release is opened. This is a **version plan, not a cut**: no tag, no release notes and no owner acceptance have happened.
+**Release plan (owner request 2026-12-01).** **1.0.0 — the fleet ledger:** slices A–F, requirements 1–20 (requirement 17 stays deferred here), cards `JMS-3`…`JMS-22`. It deliberately excludes SSH/run, logs, deploy, adopt, liveness, pointer fields, export and import. **1.1.0 — cutover readiness:** requirement 17 promoted to `S` plus new requirements 21–24; card `JMS-19` promoted from deferred and cards `JMS-23`…`JMS-26` in wave G (adopt, liveness/watch fields, pointer fields, one-time ops-store import). Alerts, provisioning, reboot and arbitrary remote commands stay out of both releases unless a new release is opened. **Added to 1.1.0 by owner ruling 2026-12-01:** F12 (AWS CLI integration, access and offline instance catalog) with R25–R30 and S7 — AWS CLI reads via `aws --profile default`, plan-gated start/stop and real terminate, explicit ssh/tunnel, and a versioned offline spec catalog that enriches drafts with zero provider calls. This is a **version plan, not a cut**: no tag, no release notes and no owner acceptance have happened.
 
 ## 19. Open decisions {#open}
 
@@ -211,7 +211,7 @@ Ruled by the owner (2026-12-01): repository name `go-james`, public; store at `~
 | D3b | CLI framework, YAML library, test harness | ruled 2026-12-01 under owner "do it": cobra v1.10.2 + pflag v1.0.9, go.yaml.in/yaml/v3 v3.0.6, Go `testing` with injected writers; recorded in the charter D3b row and JMS-3's `RULING` comment |
 | D4 | v1 scope | ruled: read model + plan-gated start/stop/sync |
 | D5 | Future plugin role | ruled: read-only viewer |
-| D6 | Cloud observation path | ruled: direct AWS/DO API reads |
+| D6 | Cloud observation path | ruled 2026-12-01 under owner "amend D6 to AWS CLI via default profile": read AWS state through `aws --profile default`; earlier direct SDK/API reading is superseded |
 | D7 | `david init` timing | ruled: later, explicitly authorized; ran 2026-12-01 after wave 1 merged (`5e332b9`), with `--no-agents-md` |
 | D8 | Machine ID scheme and filenames | open — proposed `<provider>-<account>-<id>` with a slug |
 | D9 | Cost-rate source policy | carry the ops rule: named source only, `?` when unknown |

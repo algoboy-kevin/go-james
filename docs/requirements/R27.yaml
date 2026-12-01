@@ -1,0 +1,33 @@
+id: R27
+title: start and stop are plan-gated AWS CLI calls with explicit permission errors
+statement: When `james start` or `james stop` is confirmed with an exact plan id and
+  --yes, the system shall call the corresponding AWS CLI command; a policy or rights
+  refusal shall be a clear stable-code error and shall not mutate the card.
+rationale: Owner expects start/stop on the default profile and requires explicit errors
+  when policy denies the call (JMS-38 ruling).
+priority: must
+phase: 1.1.0
+state: draft
+features:
+- F12
+needs: []
+blocked: false
+body: '## Acceptance
+
+
+  Plan-gate mutation probes, fake denied CLI responses and byte-identical store checks.
+  Live smoke is owner-authorized and separate.'
+criteria:
+- id: R27.1
+  text: start and stop call aws ec2 start-instances/stop-instances only after plan
+    confirmation
+  state: not_run
+  evidence_level: none
+- id: R27.2
+  text: a denied provider call returns a stable permission-refusal code
+  state: not_run
+  evidence_level: none
+- id: R27.3
+  text: a denied call leaves the card byte-identical
+  state: not_run
+  evidence_level: none

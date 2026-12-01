@@ -1,0 +1,29 @@
+id: R26
+title: check and list report AWS observations and unknown states without mutating
+  the store
+statement: When `james check` or `james list` runs against AWS-backed cards, the system
+  shall report observed state, stale/mismatch and UNKNOWN findings without writing
+  to the store.
+rationale: The old plugin check wrote observed fields, but go-james keeps read verbs
+  read-only (JMS-38 ruling, D6 amendment).
+priority: must
+phase: 1.1.0
+state: draft
+features:
+- F12
+needs: []
+blocked: false
+body: '## Acceptance
+
+
+  Front-door CLI tests with a fake runner prove behavior and exit codes; card checksums
+  are unchanged.'
+criteria:
+- id: R26.1
+  text: check and list consume the AWS adapter read path
+  state: not_run
+  evidence_level: none
+- id: R26.2
+  text: a read refusal leaves every card byte-identical
+  state: not_run
+  evidence_level: none
