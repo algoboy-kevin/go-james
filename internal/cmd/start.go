@@ -8,7 +8,7 @@
 // so a billed action writes zero bytes without both --yes and the exact id
 // printed by the plan step.
 
-package main
+package cmd
 
 import (
 	"errors"
@@ -189,7 +189,7 @@ func prepareAction(deps ActionDeps, f actionFlags) (*prepared, error) {
 			"an observation without a source is refused", "pass --how <command or API>")
 	}
 
-	changes := propose.Diff(observedValues(card), obs.Facts, obs.How)
+	changes := propose.Diff(observedValuesForAction(card), obs.Facts, obs.How)
 	proposals := make([]adapter.Proposal, 0, len(changes))
 	for _, change := range changes {
 		proposals = append(proposals, adapter.Proposal{Change: change})
@@ -270,7 +270,7 @@ func applyPlan(c *cobra.Command, deps ActionDeps, p *prepared, op string, f acti
 		return err
 	}
 	p.body = updatedBody
-	data, err := renderCard(p)
+	data, err := renderAppliedCard(p)
 	if err != nil {
 		return err
 	}
@@ -309,6 +309,9 @@ func applyPlan(c *cobra.Command, deps ActionDeps, p *prepared, op string, f acti
 	fmt.Fprintf(c.OutOrStdout(), "%s: applied plan %s to %s (1 write)\n", op, plan.ID, p.name)
 	return nil
 }
+
+// newStartVerb is the production spelling for root registration.
+func newStartVerb() *cobra.Command { return NewStartVerb(defaultActionDeps()) }
 
 // NewStartVerb builds the real start command object. --plan/--yes absent means
 // print the plan; both present with the exact id means apply once.
@@ -351,7 +354,7 @@ func mutateStart(deps ActionDeps) cardMutation {
 
 // observedValues mirrors the read-only view used by sync: only observed
 // fields are compared, so a billed plan cannot propose a declared value.
-func observedValues(card model.Card) propose.Values {
+func observedValuesForAction(card model.Card) propose.Values {
 	return propose.Values{
 		"state":         card.Observed.State,
 		"address":       card.Observed.Address,
@@ -381,7 +384,7 @@ func assignObserved(card *model.Card, name, value string) error {
 
 // renderCard writes one complete card with preserved Markdown body. It is
 // shared by the three apply paths so a write cannot be shaped differently.
-func renderCard(p *prepared) ([]byte, error) {
+func renderAppliedCard(p *prepared) ([]byte, error) {
 	front, err := yaml.Marshal(&p.card)
 	if err != nil {
 		return nil, fmt.Errorf("render card %q: %w", p.name, err)

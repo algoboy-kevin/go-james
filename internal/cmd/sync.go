@@ -93,6 +93,11 @@ func NewSyncVerb(deps SyncDeps) *cobra.Command {
 	cmd.Flags().String("account", "", "named credential profile or context (never a key, token or password)")
 	cmd.Flags().StringSlice("region", nil, "cloud region or scope; repeatable")
 	cmd.Flags().String("max-age", "", "skip a read whose last observation is within this age")
+	cmd.Flags().Bool("apply", false, "apply the exact printed plan for one card")
+	cmd.Flags().String("plan", "", "exact plan id printed by the plan step")
+	cmd.Flags().Bool("yes", false, "confirm the exact printed plan")
+	cmd.Flags().String("reason", "", "why a retired machine is destroyed; no credential value")
+	cmd.Args = cobra.MaximumNArgs(1)
 	cmd.RunE = func(c *cobra.Command, args []string) error { return runSync(c, deps) }
 	return cmd
 }
@@ -189,6 +194,19 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 			"use --adapter aws, or omit --adapter to scan every registered adapter")
 	}
 	how := "james sync --adapter " + target
+	if apply, _ := c.Flags().GetBool("apply"); apply {
+		args := c.Flags().Args()
+		if len(args) != 1 {
+			return &verbError{name: syncName, err: &cliError{Code: ExitUsage, Msg: "sync --apply names exactly one card", Fix: "run 'james sync --apply <card> --yes --plan <id>'"}}
+		}
+		planID, _ := c.Flags().GetString("plan")
+		yes, _ := c.Flags().GetBool("yes")
+		reason, _ := c.Flags().GetString("reason")
+		return runSyncApply(c, defaultActionDeps(), actionFlags{
+			card: strings.TrimSpace(args[0]), account: account, regions: regions,
+			how: how, planID: strings.TrimSpace(planID), yes: yes, reason: strings.TrimSpace(reason),
+		})
+	}
 
 	// Validate the read before it touches the store: --account is a name, not a
 	// credential, and a missing or secret-shaped one is a flag-level refusal

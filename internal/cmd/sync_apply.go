@@ -4,7 +4,7 @@
 // the billed operation from the state proposal, recompute the plan id, and
 // write only after --yes and that exact id match.
 
-package main
+package cmd
 
 import (
 	"strings"
@@ -29,21 +29,27 @@ func NewSyncApplyVerb(deps ActionDeps) *cobra.Command {
 	bindActionFlags(c, true)
 	c.RunE = func(c *cobra.Command, args []string) error {
 		f := readActionFlags(c, args, true)
-		p, err := prepareAction(deps, f)
-		if err != nil {
-			return err
-		}
-		op, err := syncOperation(p)
-		if err != nil {
-			return err
-		}
-		plan, err := planFor(op, p, f)
-		if err != nil {
-			return err
-		}
-		return applyPlan(c, deps, p, op, f, plan, mutateSync(deps))
+		return runSyncApply(c, deps, f)
 	}
 	return c
+}
+
+// runSyncApply is the shared second step used by the standalone command and
+// by `sync --apply` on the root command.
+func runSyncApply(c *cobra.Command, deps ActionDeps, f actionFlags) error {
+	p, err := prepareAction(deps, f)
+	if err != nil {
+		return err
+	}
+	op, err := syncOperation(p)
+	if err != nil {
+		return err
+	}
+	plan, err := planFor(op, p, f)
+	if err != nil {
+		return err
+	}
+	return applyPlan(c, deps, p, op, f, plan, mutateSync(deps))
 }
 
 // syncOperation maps the proposed state to one of the two billed operations.

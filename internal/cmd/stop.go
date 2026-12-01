@@ -3,7 +3,7 @@
 // verb: a retired machine moves to the terminal state destroyed, its reason
 // is recorded in the Markdown body, and its change log is preserved.
 
-package main
+package cmd
 
 import (
 	"strings"
@@ -20,6 +20,9 @@ import (
 // has no reason field, so the optional Markdown body is the only place an
 // owner's reason can live without creating a second truth.
 const reasonBodyPrefix = "Reason:"
+
+// newStopVerb is the production spelling for root registration.
+func newStopVerb() *cobra.Command { return NewStopVerb(defaultActionDeps()) }
 
 // NewStopVerb builds the real stop command object. Without --reason a stop
 // lands in stopped; with --reason the machine is retired to destroyed with

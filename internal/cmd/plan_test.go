@@ -5,7 +5,7 @@
 // adapter and clock. No case touches ~/.james, a cloud SDK, a credential, the
 // wall clock or a generated id.
 
-package main
+package cmd
 
 import (
 	"bytes"
@@ -21,7 +21,6 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/algoboy-kevin/go-james/internal/adapter"
-	internalcmd "github.com/algoboy-kevin/go-james/internal/cmd"
 	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/propose"
 	"github.com/algoboy-kevin/go-james/internal/yamlio"
@@ -139,7 +138,7 @@ type fixture struct {
 	card  model.Card
 }
 
-func newFixture(t *testing.T, state string) fixture {
+func newActionFixture(t *testing.T, state string) fixture {
 	t.Helper()
 	root := t.TempDir()
 	name := "machines/jms-1.yaml"
@@ -236,8 +235,8 @@ func assertRefused(t *testing.T, err error, code string, sink *recordingSink, a 
 	if refusal.refusal.Code != code {
 		t.Fatalf("refusal code = %q, want %q", refusal.refusal.Code, code)
 	}
-	if got := exitCode(err); got != internalcmd.ExitFindings {
-		t.Fatalf("exit code = %d, want %d", got, internalcmd.ExitFindings)
+	if got := exitCode(err); got != ExitFindings {
+		t.Fatalf("exit code = %d, want %d", got, ExitFindings)
 	}
 	if len(sink.Calls) != 0 {
 		t.Fatalf("refusal wrote %d time(s), want 0", len(sink.Calls))
@@ -271,7 +270,7 @@ func TestPlanRequiresYesAndId(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			fx := newFixture(t, tc.from)
+			fx := newActionFixture(t, tc.from)
 			a := &testAdapter{facts: testFacts()}
 			sink := &recordingSink{}
 			deps := depsFor(fx, sink, a)
@@ -411,7 +410,7 @@ func TestStalePlanRefused(t *testing.T) {
 
 	for _, tc := range variants {
 		t.Run(tc.name, func(t *testing.T) {
-			fx := newFixture(t, "stopped")
+			fx := newActionFixture(t, "stopped")
 			a := &testAdapter{facts: testFacts()}
 			sink := &recordingSink{}
 			deps := depsFor(fx, sink, a)
@@ -451,7 +450,7 @@ func TestStalePlanRefused(t *testing.T) {
 // reaches terminal destroyed with a reason in its body, its log is kept, its
 // file remains, and no delete/destroy verb exists.
 func TestNoDeleteDestroyedWithReason(t *testing.T) {
-	fx := newFixture(t, "active")
+	fx := newActionFixture(t, "active")
 	a := &testAdapter{facts: testFacts()}
 	sink := &fileSink{root: fx.root}
 	deps := depsFor(fx, sink, a)
@@ -495,7 +494,7 @@ func TestNoDeleteDestroyedWithReason(t *testing.T) {
 		t.Fatal(finding)
 	}
 
-	root := internalcmd.NewRootCmd(io.Discard, io.Discard)
+	root := NewRootCmd(io.Discard, io.Discard)
 	for _, command := range root.Commands() {
 		switch strings.ToLower(command.Name()) {
 		case "delete", "destroy", "rm":
@@ -527,7 +526,7 @@ func mustNoDeleteGate(name string, card model.Card, body []byte) string {
 // TestDeniedReadIsUnknown proves a denied cloud read is a warning about an
 // UNKNOWN machine, never a stop or a disappearance, and writes nothing.
 func TestDeniedReadIsUnknown(t *testing.T) {
-	fx := newFixture(t, "active")
+	fx := newActionFixture(t, "active")
 	a := &testAdapter{facts: testFacts(), deny: true}
 	sink := &recordingSink{}
 	deps := depsFor(fx, sink, a)
@@ -562,7 +561,7 @@ func TestDeniedReadIsUnknown(t *testing.T) {
 // TestPlanIDMatchesDerivation pins the printed id to adapter.PlanID itself,
 // so a verb cannot invent a second id scheme beside the merged A11 model.
 func TestPlanIDMatchesDerivation(t *testing.T) {
-	fx := newFixture(t, "stopped")
+	fx := newActionFixture(t, "stopped")
 	a := &testAdapter{facts: testFacts()}
 	sink := &recordingSink{}
 	deps := depsFor(fx, sink, a)
