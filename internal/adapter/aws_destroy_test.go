@@ -82,7 +82,7 @@ func TestDestroyArgvAndDryRun(t *testing.T) {
 	if inv.Program != "aws" {
 		t.Errorf("Program = %q; want the fixed literal aws", inv.Program)
 	}
-	wantArgs := []string{"ec2", "terminate-instances", "--instance-ids", "i-0123456789abcdef0", "--output", "json"}
+	wantArgs := []string{"--profile", "default", "--region", "us-east-1", "ec2", "terminate-instances", "--instance-ids", "i-0123456789abcdef0", "--output", "json"}
 	if !reflect.DeepEqual(inv.Args, wantArgs) {
 		t.Errorf("Args = %q; want %q", inv.Args, wantArgs)
 	}
@@ -160,6 +160,17 @@ func TestDestroyGateAndProviderID(t *testing.T) {
 		{"missing provider id", func() adapter.Options { o := destroyOptions("", "retired"); return o }(), adapter.ProviderIDRequiredCode},
 		{"missing plan id", func() adapter.Options { o := destroyOptions("i-0123456789abcdef0", "retired"); o.PlanID = ""; return o }(), adapter.PlanIDRequiredCode},
 		{"missing confirmation", func() adapter.Options { o := destroyOptions("i-0123456789abcdef0", "retired"); o.Yes = false; return o }(), adapter.ConfirmationRequiredCode},
+		{"no region", func() adapter.Options {
+			o := destroyOptions("i-0123456789abcdef0", "retired")
+			o.Regions = nil
+			return o
+		}(), adapter.RegionRequiredCode},
+		{"two regions", func() adapter.Options {
+			o := destroyOptions("i-0123456789abcdef0", "retired")
+			o.Regions = []string{"us-east-1", "us-west-2"}
+			return o
+		}(), adapter.RegionAmbiguousCode},
+		{"provider id is not an EC2 id", func() adapter.Options { o := destroyOptions("web-1", "retired"); return o }(), adapter.InvalidInstanceIDCode},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -187,6 +198,9 @@ func TestDestroyStableCodes(t *testing.T) {
 	}
 	if adapter.ReasonRequiredCode != "reason_required" {
 		t.Errorf("ReasonRequiredCode = %q", adapter.ReasonRequiredCode)
+	}
+	if adapter.RegionAmbiguousCode != "aws_region_ambiguous" {
+		t.Errorf("RegionAmbiguousCode = %q", adapter.RegionAmbiguousCode)
 	}
 }
 

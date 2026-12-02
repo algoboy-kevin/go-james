@@ -71,6 +71,7 @@ var stableRefusalCodes = []string{
 	LifecycleAmbiguousCode,
 	ProfileUnsupportedCode,
 	RegionRequiredCode,
+	RegionAmbiguousCode,
 	InvalidInstanceIDCode,
 	UnknownOperationCode,
 	AccountRequiredCode,

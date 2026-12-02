@@ -90,7 +90,7 @@ func (r *destroyRunner) Run(_ context.Context, inv runner.Invocation) (runner.Re
 func okDestroyRunner() *destroyRunner {
 	return &destroyRunner{res: runner.Result{
 		RC:     0,
-		Stdout: []byte(`{"TerminatingInstances":[{"InstanceId":"i-test-1"}]}`),
+		Stdout: []byte(`{"TerminatingInstances":[{"InstanceId":"i-0123456789abcdef0"}]}`),
 	}}
 }
 
@@ -130,7 +130,7 @@ func assertDestroyRefused(t *testing.T, err error, code string, sink *recordingS
 // destructive verb: no write without both gates, one write with the exact id
 // and a reason, and a terminal card with a kept change log.
 func TestDestroyPlanGateAndSingleWrite(t *testing.T) {
-	fx := newActionFixture(t, "active")
+	fx := destroyFixture(t)
 	before, err := fx.store.Read(fx.name)
 	if err != nil {
 		t.Fatal(err)
@@ -212,7 +212,7 @@ func TestDestroyPlanGateAndSingleWrite(t *testing.T) {
 // TestDestroyExactArgvAndProviderID proves the card's provider id, and only
 // that id, reaches the one terminate-instances argv through the seam.
 func TestDestroyExactArgvAndProviderID(t *testing.T) {
-	fx := newActionFixture(t, "active")
+	fx := destroyFixture(t)
 	r := okDestroyRunner()
 	a := &destroyCmdAdapter{AWS: adapter.NewAWSWithRunner("default", []string{"us-east-1"}, r), facts: testFacts()}
 	sink := &recordingSink{}
@@ -234,14 +234,14 @@ func TestDestroyExactArgvAndProviderID(t *testing.T) {
 	if inv.Program != "aws" {
 		t.Errorf("Program = %q; want aws", inv.Program)
 	}
-	wantArgs := []string{"ec2", "terminate-instances", "--instance-ids", "i-test-1", "--output", "json"}
+	wantArgs := []string{"--profile", "default", "--region", "test-region-1", "ec2", "terminate-instances", "--instance-ids", "i-0123456789abcdef0", "--output", "json"}
 	if !reflect.DeepEqual(inv.Args, wantArgs) {
 		t.Errorf("Args = %q; want %q", inv.Args, wantArgs)
 	}
 	if inv.Timeout != 60*time.Second || inv.Stdin != nil {
 		t.Errorf("Invocation = timeout %s, stdin %T; want 60s and nil", inv.Timeout, inv.Stdin)
 	}
-	if a.lastOpt.InstanceID != "i-test-1" {
+	if a.lastOpt.InstanceID != "i-0123456789abcdef0" {
 		t.Errorf("InstanceID = %q; want the card's provider id", a.lastOpt.InstanceID)
 	}
 	if a.lastOpt.Reason != "retired" || a.lastOpt.PlanID != id || !a.lastOpt.Yes {
@@ -264,7 +264,7 @@ func TestDestroyProviderRefusalsNoWrite(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			fx := newActionFixture(t, "active")
+			fx := destroyFixture(t)
 			before, err := fx.store.Read(fx.name)
 			if err != nil {
 				t.Fatal(err)
@@ -291,7 +291,7 @@ func TestDestroyProviderRefusalsNoWrite(t *testing.T) {
 // TestDestroyMissingProviderIDNoCall proves an unobserved card cannot bill a
 // termination: the refusal is stable, no argv is built and no process runs.
 func TestDestroyMissingProviderIDNoCall(t *testing.T) {
-	fx := newActionFixture(t, "active")
+	fx := destroyFixture(t)
 	var card model.Card
 	body, findings := yamlio.Decode(fx.name, readDestroyFixtureCard(t, fx), &card)
 	if len(findings) != 0 {
@@ -331,6 +331,98 @@ func readDestroyFixtureCard(t *testing.T, fx fixture) []byte {
 	return data
 }
 
+// destroyFixture is newActionFixture with a real-shaped provider id. The
+// destroy path shares awscli's instance-id guard with the read and the
+// start/stop lifecycle, and the shared plan fixture's placeholder id is not an
+// EC2 instance id. The rewrite stays in this file: plan_test.go is not a write
+// root of this card.
+func destroyFixture(t *testing.T) fixture {
+	t.Helper()
+	fx := newActionFixture(t, "active")
+	var card model.Card
+	body, findings := yamlio.Decode(fx.name, readDestroyFixtureCard(t, fx), &card)
+	if len(findings) != 0 {
+		t.Fatalf("fixture does not decode: %v", findings)
+	}
+	card.Observed.ProviderID = "i-0123456789abcdef0"
+	writeCardFile(t, filepath.Join(fx.root, filepath.FromSlash(fx.name)), card, string(body))
+	fx.card.Observed.ProviderID = "i-0123456789abcdef0"
+	return fx
+}
+
+// TestDestroyRegionGuardNoPlan proves a destroy never prints a plan for a
+// target it could not apply: terminate-instances names exactly one region, and
+// the plan id commits to that region set.
+func TestDestroyRegionGuardNoPlan(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		code string
+	}{
+		{"no region", []string{"CARD", "--account", "dev-profile", "--how", "fake list instances"}, adapter.RegionRequiredCode},
+		{"two regions", []string{"CARD", "--account", "dev-profile", "--region", "test-region-1", "--region", "test-region-2", "--how", "fake list instances"}, adapter.RegionAmbiguousCode},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := destroyFixture(t)
+			before, err := fx.store.Read(fx.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := okDestroyRunner()
+			a := &destroyCmdAdapter{AWS: adapter.NewAWSWithRunner("default", []string{"us-east-1"}, r), facts: testFacts()}
+			sink := &recordingSink{}
+			deps := destroyDepsFor(fx, sink, a)
+			args := append([]string{fx.name}, tc.args[1:]...)
+
+			out, err := runCommand(newDestroyVerbWith(deps), args...)
+			assertDestroyRefused(t, err, tc.code, sink, fx, before)
+			if planIDPattern.MatchString(out) {
+				t.Errorf("a refused destroy printed a plan id: %q", out)
+			}
+			if a.destroyCalls != 0 || len(r.calls) != 0 {
+				t.Errorf("refused destroy: destroyCalls=%d runnerCalls=%d; want 0,0", a.destroyCalls, len(r.calls))
+			}
+		})
+	}
+}
+
+// TestDestroyInvalidProviderIDNoBilling proves a card whose observed provider
+// id is not an EC2 instance id cannot bill a termination: the apply step
+// refuses with the stable invalid_provider_id code, builds no argv and writes
+// nothing.
+func TestDestroyInvalidProviderIDNoBilling(t *testing.T) {
+	fx := destroyFixture(t)
+	var card model.Card
+	body, findings := yamlio.Decode(fx.name, readDestroyFixtureCard(t, fx), &card)
+	if len(findings) != 0 {
+		t.Fatalf("fixture does not decode: %v", findings)
+	}
+	card.Observed.ProviderID = "web-1"
+	writeCardFile(t, filepath.Join(fx.root, filepath.FromSlash(fx.name)), card, string(body))
+	before, err := fx.store.Read(fx.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := okDestroyRunner()
+	a := &destroyCmdAdapter{AWS: adapter.NewAWSWithRunner("default", []string{"us-east-1"}, r), facts: testFacts()}
+	sink := &recordingSink{}
+	deps := destroyDepsFor(fx, sink, a)
+	args := baseArgs(fx.name)
+
+	out, err := runCommand(newDestroyVerbWith(deps), args...)
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	id := planIDFrom(t, out)
+	_, err = runCommand(newDestroyVerbWith(deps), append(args, "--yes", "--plan", id, "--reason", "retired")...)
+	assertDestroyRefused(t, err, adapter.InvalidInstanceIDCode, sink, fx, before)
+	if a.destroyCalls != 1 || len(r.calls) != 0 {
+		t.Errorf("destroyCalls=%d runnerCalls=%d; want 1,0 (no argv built)", a.destroyCalls, len(r.calls))
+	}
+}
+
 // TestDestroyNotRegisteredOnRoot reports the front-door gap deliberately:
 // this card tests the verb directly and does not touch root.go.
 func TestDestroyNotRegisteredOnRoot(t *testing.T) {
@@ -345,7 +437,7 @@ func TestDestroyNotRegisteredOnRoot(t *testing.T) {
 // TestDestroyJSONFlagTextOnly proves the accepted --json flag does not emit
 // an output.Field or a JSON envelope: the output contract stays green.
 func TestDestroyJSONFlagTextOnly(t *testing.T) {
-	fx := newActionFixture(t, "active")
+	fx := destroyFixture(t)
 	r := okDestroyRunner()
 	a := &destroyCmdAdapter{AWS: adapter.NewAWSWithRunner("default", []string{"us-east-1"}, r), facts: testFacts()}
 	sink := &recordingSink{}

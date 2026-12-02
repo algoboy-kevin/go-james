@@ -41,6 +41,19 @@ func newDestroyVerbWith(deps ActionDeps) *cobra.Command {
 	c.Flags().Bool(destroyJSONFlag, false, "accepted for flag parity; destroy prints text only")
 	c.RunE = func(c *cobra.Command, args []string) error {
 		f := readActionFlags(c, args, true)
+		// A terminate-instances call targets exactly one region and the plan
+		// id commits to that region set, so the gate is closed before a plan
+		// can be printed for a target that could not be applied.
+		if len(f.regions) == 0 {
+			return refuse(adapter.Refusal{Code: adapter.RegionRequiredCode, Field: adapter.RegionFlag,
+				Message: "a destroy needs the one region the plan named",
+				Fix:     "pass --region <region-id>, for example --region us-east-1"})
+		}
+		if len(f.regions) > 1 {
+			return refuse(adapter.Refusal{Code: adapter.RegionAmbiguousCode, Field: adapter.RegionFlag,
+				Message: "a destroy targets exactly one region",
+				Fix:     "print the plan with one --region and apply that exact id"})
+		}
 		p, err := prepareAction(deps, f)
 		if err != nil {
 			return err

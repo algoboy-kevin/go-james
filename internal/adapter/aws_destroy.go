@@ -28,6 +28,10 @@ import (
 const (
 	ProviderIDRequiredCode = "provider_id_required"
 	ReasonRequiredCode     = "reason_required"
+	// RegionAmbiguousCode refuses a destroy whose plan named more than one
+	// region: terminate-instances targets exactly one region, and a billed
+	// call must never pick one of several for the owner.
+	RegionAmbiguousCode = "aws_region_ambiguous"
 )
 
 // DestroyTimeout is the fixed deadline of the one terminate-instances call.
@@ -44,9 +48,16 @@ func destroyRefusal(code, field, message, fix string) Refusal {
 
 // Destroy is the real terminate path. With a nil Runner it is a dry run that
 // returns the plan alone. With a Runner it issues exactly one
-// `aws ec2 terminate-instances --instance-ids <id> --output json` through the
-// seam, classifies any failure into a stable refusal, and on success returns
-// the plan with one proposal: observed.state -> destroyed, How = reason.
+// `aws --profile default --region <r> ec2 terminate-instances --instance-ids
+// <id> --output json` through the seam, classifies any failure into a stable
+// refusal, and on success returns the plan with one proposal:
+// observed.state -> destroyed, How = reason.
+//
+// The argv comes from internal/awscli, the same builder the read and the
+// start/stop lifecycle use, so this path cannot drift from them. The region
+// is the one the plan id committed to (PlanInputs.Regions); the profile is the
+// fixed literal, never caller text. A destroy that names zero or several
+// regions is refused before any process exists.
 func (a *AWS) Destroy(opt Options) (Plan, error) {
 	plan, err := a.plan(DestroyOp, opt)
 	if err != nil {
@@ -60,15 +71,28 @@ func (a *AWS) Destroy(opt Options) (Plan, error) {
 			"observe the card to record observed.provider_id")
 	}
 
+	// One region, taken from the plan's own inputs. The shared builder
+	// validates the region and the id shape before any process exists, so a
+	// malformed target is refused without ever reaching the provider.
+	if len(opt.Regions) == 0 {
+		return Plan{}, lifecycleRefusal(RegionRequiredCode)
+	}
+	if len(opt.Regions) > 1 {
+		return Plan{}, destroyRefusal(RegionAmbiguousCode, RegionFlag,
+			"a destroy targets exactly one region",
+			"print the plan with one --region and apply that exact id")
+	}
+	argv, buildErr := awscli.TerminateArgv(opt.Regions[0], id)
+	if buildErr != nil {
+		return Plan{}, lifecycleRefusal(InvalidInstanceIDCode)
+	}
+
 	if a.Runner == nil {
 		return plan, nil // dry run: the plan, no process, no card write
 	}
 
-	// Fixed argv. The provider id is one argv element, never a shell string;
-	// no profile, region or other caller text is added to target a machine.
-	argv := []string{"aws", "ec2", "terminate-instances", "--instance-ids", id, "--output", "json"}
 	res, runErr := a.Runner.Run(context.Background(), runner.Invocation{
-		Program: "aws",
+		Program: argv[0], // the fixed literal "aws" from the awscli builder
 		Args:    argv[1:],
 		Timeout: DestroyTimeout,
 		// Stdin stays nil and no environment is supplied: the runner owns
