@@ -75,7 +75,7 @@ Rules:
 3. **Evidence.** An observed value names the command or API that produced it; "I think" and "probably" are refused.
 4. **IDs are not reused.** A machine that goes away moves to a terminal `destroyed` state with a reason, not a deleted file.
 5. **Links are relative pointers** to files or named credentials, never secret contents.
-6. **The store is local-only.** It is not versioned in the repository; an export verb may be added later.
+6. **The store is local-only.** It is not versioned in the repository; `james export` writes a portable, deterministic tar.gz backup of it, and `import` is not part of this release.
 
 ## 7. States and evidence {#states}
 
@@ -237,6 +237,8 @@ Ruled by the owner (2026-12-01): repository name `go-james`, public; store at `~
 **UNRELEASED — known limitations (JMS-30, 2026-12-01; R19 closed by JMS-34).** The status walk advanced 40 of 59 criteria to `passed` with cited test lines and green wave CI; with the approved spec set S1–S6 (`implemented`) now linked, 18 requirements reached `done` and R19 stayed `in_progress`. R19 closed on 2026-12-01: `internal/release/offline_test.go` now carries both criteria — a static import and `go.mod` guard, plus an offline store round trip over the built binary with no database file, socket or surviving child — taking `passed` to 42 of 59 criteria and `done` to 19 requirements. Five requirements stay `draft` (R17, R21–R24). Six delivered features (F1–F5, F7) are `shipped`; F1 is no longer held back by R19. Open criteria stay `not_run`: R17.1–R17.2 (export, 1.1.0), R21.1–R21.3, R22.1–R22.5, R23.1–R23.3 and R24.1–R24.4 (all 1.1.0 work, not built). Measured acceptance in §15 remains open: one wall-clock measurement is now recorded there, and the agent-trial and live-cloud measures are still not run. No release tag or owner acceptance exists.
 
 **Docs/CLI alignment (JMS-33, 2026-12-01).** The README status line, the §6 store path, the §10 `new`/`set`/`validate` lines and the ARCHITECTURE A7 exit-code map were corrected to the shipped binary's measured behaviour; measured acceptance stays open.
+
+**Export shipped (JMS-58, 2026-12-02).** R17 closed. `james export [--out <path>] [--dry-run] [--force]` writes one gzip-compressed tar of the fixed `~/.james` store under store-relative names, defaults to `./james-export-<UTC timestamp>.tar.gz`, refuses an existing file without `--force`, and is text-only: no `--json`, no archive on stdout. Determinism is structural — sorted entries, epoch tar mtimes, cleared ownership and a zeroed gzip header — and proved by two runs over one fixture store producing identical bytes (`internal/cmd/export_test.go:178`); a fixture export untarred into a clean directory validates with no findings. This moves the record above from the JMS-30 counts to 69 of 81 criteria `passed`, 27 requirements `done` and F11 `shipped`; three requirements stay `draft` (R21, R22, R24), and `import` is still unbuilt (F6/R24). No release tag or owner acceptance exists.
 
 ## 20. Provenance {#provenance}
 

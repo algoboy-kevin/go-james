@@ -29,6 +29,7 @@ var nonJSONVerbs = map[string]string{
 	"destroy":    "billed action: --plan, --yes, --reason; text-only, no envelope",
 	"ssh":        "process-seam verb: --user, --key, --port, --print, --timeout, --tty; text-only",
 	"tunnel":     "process-seam verb: --local and the ssh flags; text-only",
+	"export":     "backup verb: --out, --dry-run, --force; text-only, writes a file, never stdout",
 	"help":       "cobra-provided help",
 	"completion": "cobra-provided completion",
 }
