@@ -265,16 +265,29 @@ func newTunnelVerbWith(r runner.Runner) *cobra.Command {
 				"pass the path to the private key, or the provider key name")
 		}
 
-		opts.KeyIsFile = isKeyPointerPath(key)
+		// The pointer becomes an argv element here, through the same resolver
+		// the ssh verb uses: `~/…` is expanded to the owner's home at build
+		// time and never stored expanded, and only a file pointer becomes
+		// `-i`.
+		resolved, keyIsFile, keyPresent := keyPointerForArgv(key)
+		opts.KeyPointer, opts.KeyIsFile = resolved, keyIsFile
 		argv := tunnelArgv(opts)
 		display := sshDisplayArgv(argv)
 
 		// --print is the non-interactive front door: it shows the exact argv
 		// and never calls the runner, so it works with a nil runner and
-		// without a store.
+		// without a store. It prints the expanded path and stats nothing.
 		if printOnly {
 			fmt.Fprintln(c.OutOrStdout(), display)
 			return nil
+		}
+
+		// A run refuses a pointer file that is not there before any process
+		// starts: ssh with a bad -i would fail with a message that blames the
+		// login, not the path.
+		if opts.KeyIsFile && !keyPresent {
+			return refuse(sshCodeKeyPointerMissing,
+				sshKeyPointerMissingMessage, sshKeyPointerMissingFix)
 		}
 
 		if r == nil {

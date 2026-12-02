@@ -64,7 +64,7 @@ func pointerFindings(paths []string) []model.Finding {
 				Code: model.KeyPointerPathCode, Severity: model.SeverityError, Card: path,
 				Field:   "declared.key_pointer",
 				Message: fmt.Sprintf("%q cannot be a relative key pointer", pointer),
-				Fix:     "use a relative path or a named provider key, never an absolute path or key content",
+				Fix:     "use a relative or ~/-relative path or a named provider key, never an absolute path or key content",
 			})
 		}
 	}

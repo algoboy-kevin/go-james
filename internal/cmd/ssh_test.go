@@ -97,11 +97,11 @@ func TestNewSSHVerbPrintWithoutRunner(t *testing.T) {
 // T7 argv exactly once, with the fixed program literal, one command element,
 // no stdin and the 60s default timeout.
 func TestNewSSHVerbRunsExactArgv(t *testing.T) {
-	fake := &sshRecordingRunner{result: runner.Result{RC: 0, Stdout: []byte("ok\n")}}
+	keyPath, fake := fixtureKeyFile(t), &sshRecordingRunner{result: runner.Result{RC: 0, Stdout: []byte("ok\n")}}
 	out, errOut, err := runSSH(t, fake,
 		"--user", "ops",
 		"--port", "2200",
-		"--key", "/home/tester/.ssh/id_ed25519",
+		"--key", keyPath,
 		"203.0.113.10",
 		"uptime | tr -d '\\n'",
 	)
@@ -123,7 +123,7 @@ func TestNewSSHVerbRunsExactArgv(t *testing.T) {
 		"-o", "BatchMode=yes",
 		"-o", "StrictHostKeyChecking=accept-new",
 		"-p", "2200",
-		"-i", "/home/tester/.ssh/id_ed25519",
+		"-i", keyPath,
 		"ops@203.0.113.10",
 		"uptime | tr -d '\\n'",
 	}
@@ -133,7 +133,7 @@ func TestNewSSHVerbRunsExactArgv(t *testing.T) {
 	// The displayed argv is the program plus exactly these args.
 	if got, want := append([]string{inv.Program}, inv.Args...), sshArgv(sshOptions{
 		Host: "203.0.113.10", User: "ops", Port: 2200,
-		KeyPointer: "/home/tester/.ssh/id_ed25519", KeyIsFile: true,
+		KeyPointer: keyPath, KeyIsFile: true,
 		Command: "uptime | tr -d '\\n'", HasCommand: true,
 	}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("program+args = %#v, want %#v", got, want)
@@ -219,7 +219,7 @@ func TestNewSSHVerbNoSecretInArgv(t *testing.T) {
 	})
 
 	t.Run("key path appears once and never in a denial", func(t *testing.T) {
-		const keyPath = "/home/tester/.ssh/id_ed25519"
+		keyPath := fixtureKeyFile(t)
 		fake := &sshRecordingRunner{result: runner.Result{
 			RC: 255, Stderr: []byte("Permission denied (publickey).\n"),
 		}}
@@ -314,6 +314,89 @@ func TestNewSSHVerbDenialIsRefusal(t *testing.T) {
 		refusal := sshRefusal(t, err, sshCodeHostKeyChanged)
 		if !strings.Contains(refusal.Fix, "ssh-keygen -R 203.0.113.10") {
 			t.Fatalf("fix = %q, want the ssh-keygen -R command", refusal.Fix)
+		}
+	})
+}
+
+// TestSSHKeyPointerTildeExpandsAtArgv proves the JMS-64 ruling: a card's
+// `~/…` pointer is stored verbatim and expanded only when it becomes an argv
+// element, so ssh receives the absolute path and never a literal `~` (exec runs
+// no shell). HOME is a temp directory containing only the fixture key, so the
+// test never reads or writes the owner's real keys.
+func TestSSHKeyPointerTildeExpandsAtArgv(t *testing.T) {
+	home, pointer := fixtureHomeWithKey(t)
+	t.Setenv("HOME", home)
+	expanded := home + strings.TrimPrefix(pointer, "~")
+
+	fake := &sshRecordingRunner{result: runner.Result{RC: 0}}
+	_, errOut, err := runSSH(t, fake, "--user", "ops", "--key", pointer, "203.0.113.10", "uptime")
+	if err != nil {
+		t.Fatalf("ssh run with a tilde pointer: %v (stderr %q)", err, errOut)
+	}
+	if len(fake.calls) != 1 {
+		t.Fatalf("runner calls = %d, want 1", len(fake.calls))
+	}
+	argv := append([]string{fake.calls[0].Program}, fake.calls[0].Args...)
+	t.Logf("observed ssh argv: %s", strings.Join(argv, " "))
+	if got := countArg(argv, expanded); got != 1 {
+		t.Fatalf("expanded path %q appears %d times in argv, want 1: %#v", expanded, got, argv)
+	}
+	for _, arg := range argv {
+		if strings.Contains(arg, "~") {
+			t.Fatalf("argv carries an unexpanded tilde: %q in %#v", arg, argv)
+		}
+	}
+
+	// --print shows the same expanded element: it is the argv that would run.
+	out, errOut, err := runSSH(t, nil, "--print", "--key", pointer, "203.0.113.10")
+	if err != nil {
+		t.Fatalf("ssh --print with a tilde pointer: %v (stderr %q)", err, errOut)
+	}
+	if strings.Contains(out, "~") || !strings.Contains(out, expanded) {
+		t.Fatalf("--print argv = %q, want the expanded path %q and no tilde", out, expanded)
+	}
+}
+
+// TestSSHKeyPointerMissingRefusesBeforeRunner proves a file pointer that does
+// not exist is a stable refusal before any process runs: handing ssh a bad -i
+// would surface as a login failure and blame the wrong thing. A named provider
+// key is deliberately not stat'ed, so a name that ssh can resolve still runs.
+func TestSSHKeyPointerMissingRefusesBeforeRunner(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	cases := map[string]string{
+		"absolute":   home + "/absent.pem",
+		"home tilde": "~/.ssh/absent.pem",
+		"dot slash":  "./absent-key.pem",
+	}
+	for name, pointer := range cases {
+		t.Run(name, func(t *testing.T) {
+			fake := &sshRecordingRunner{result: runner.Result{RC: 0}}
+			_, errOut, err := runSSH(t, fake, "--key", pointer, "203.0.113.10", "uptime")
+			refusal := sshRefusal(t, err, sshCodeKeyPointerMissing)
+			if len(fake.calls) != 0 {
+				t.Fatalf("runner calls = %d, want 0: a missing pointer never starts ssh", len(fake.calls))
+			}
+			if refusal.Fix == "" {
+				t.Fatal("refusal has no fix line")
+			}
+			if strings.Contains(errOut, pointer) {
+				t.Fatalf("refusal echoes the pointer: %q", errOut)
+			}
+			if code := ExitCode(err); code != ExitFindings {
+				t.Fatalf("exit code = %d, want %d", code, ExitFindings)
+			}
+		})
+	}
+
+	t.Run("provider key name is not stat'ed", func(t *testing.T) {
+		fake := &sshRecordingRunner{result: runner.Result{RC: 0}}
+		if _, _, err := runSSH(t, fake, "--key", "aws/prod-key", "203.0.113.10", "uptime"); err != nil {
+			t.Fatalf("ssh run with a provider key name: %v", err)
+		}
+		if len(fake.calls) != 1 {
+			t.Fatalf("runner calls = %d, want 1: a key NAME is resolved by ssh, not by us", len(fake.calls))
 		}
 	})
 }

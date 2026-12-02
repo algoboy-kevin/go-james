@@ -268,9 +268,36 @@ func TestCardForDropsCredentialShapedValues(t *testing.T) {
 	}
 }
 
+// TestCardForKeepsHomeRelativePointer proves the owner's real row shape
+// survives the import: the live store's `~/.ssh/…` pointer is a storable R23
+// pointer (JMS-64), so it is copied verbatim — not expanded, not dropped — and
+// nothing is counted as dropped.
+func TestCardForKeepsHomeRelativePointer(t *testing.T) {
+	const pointer = "~/.ssh/kevin-tailscale-tokyo.pem"
+	machines, err := ParseMachines([]byte("[" + machineRow(map[string]string{
+		"key_pointer": `"` + pointer + `"`,
+	}) + "]"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := CardFor(machines[0], "james import-ops /src/ops.db (select ...)")
+	if err != nil {
+		t.Fatalf("CardFor: %v", err)
+	}
+	if plan.Card.Declared.KeyPointer != pointer {
+		t.Errorf("key_pointer = %q; want the source's home-relative pointer kept verbatim", plan.Card.Declared.KeyPointer)
+	}
+	if plan.DroppedCredentials != 0 || plan.DroppedPointers != 0 {
+		t.Errorf("dropped = %d credentials / %d pointers; want 0/0", plan.DroppedCredentials, plan.DroppedPointers)
+	}
+}
+
+// TestCardForDropsNonConformingPointerWithoutCountingItAsCredential proves the
+// shape rule still bites: an absolute pointer would pin one machine's layout
+// into a card, so it is dropped and counted as a pointer, not a credential.
 func TestCardForDropsNonConformingPointerWithoutCountingItAsCredential(t *testing.T) {
 	machines, err := ParseMachines([]byte("[" + machineRow(map[string]string{
-		"key_pointer": `"~/.ssh/kevin-tokyo.pem"`,
+		"key_pointer": `"/home/ubuntu/.ssh/kevin-tokyo.pem"`,
 	}) + "]"))
 	if err != nil {
 		t.Fatal(err)

@@ -3,12 +3,14 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/runner"
 )
 
@@ -46,6 +48,19 @@ const (
 	sshCodeFailed            = "ssh_failed"
 	sshCodePermissionDenied  = "ssh_permission_denied"
 	sshCodeHostKeyChanged    = "ssh_host_key_changed"
+	// sshCodeKeyPointerMissing is the use-time pointer rule: a file pointer
+	// that is not on this machine never reaches ssh. It is model's stable
+	// code, spelled once there so `set`, validate and both verbs agree.
+	sshCodeKeyPointerMissing = model.KeyPointerMissingCode
+)
+
+// The one refusal both ssh and tunnel use when a file pointer is not on this
+// machine (model.KeyPointerMissingCode). It runs before the runner, so ssh is
+// never handed an -i that cannot work, and it echoes no value: a refusal never
+// repeats a flag value (R29.3).
+const (
+	sshKeyPointerMissingMessage = "the key pointer names a file that is not on this machine"
+	sshKeyPointerMissingFix     = "check the pointer path (a leading ~ expands to your home directory), or pass a named provider key"
 )
 
 // Character sets a target may use. Anything else is refused before an argv is
@@ -166,21 +181,28 @@ func validUser(user string) bool {
 	return validIn(user, sshUserCharset) && !strings.HasPrefix(user, "-") && len(user) <= 64
 }
 
-// isKeyPointerPath reports whether a key pointer names a file. Only an
-// absolute, home-relative or ./-relative value becomes `-i`, which is exactly
-// the authoritative plugin's rule (sshrun.py:19-21, 103-104): any other value
-// is a provider key NAME that ssh resolves itself and stays out of argv. A
-// token or a key body can therefore never reach argv.
-func isKeyPointerPath(pointer string) bool {
-	switch {
-	case pointer == "":
-		return false
-	case strings.HasPrefix(pointer, "/"),
-		strings.HasPrefix(pointer, "~"),
-		strings.HasPrefix(pointer, "./"):
-		return true
+// keyPointerForArgv turns one --key value into the exact argv element it must
+// become. A home-relative pointer is expanded to the owner's home here, at
+// argv-build time, because exec runs no shell: ssh would otherwise receive a
+// literal `~` and fail to find the file. Nothing is stored expanded, so the
+// card keeps its portable `~/…` spelling.
+//
+// isFile reports whether the value names a file (and so becomes `-i`); present
+// reports whether that file is on this machine. A named provider key is
+// returned unchanged and never stat'ed: ssh resolves the name itself, and a
+// pointer may legitimately name a key that lives on the remote host or arrives
+// later. That is why existence is checked here, at use, and never in `set`.
+func keyPointerForArgv(pointer string) (resolved string, isFile, present bool) {
+	if !model.KeyPointerFileRef(pointer) {
+		return pointer, false, true
 	}
-	return false
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = ""
+	}
+	resolved = model.ExpandKeyPointer(pointer, home)
+	info, err := os.Stat(resolved)
+	return resolved, true, err == nil && info.Mode().IsRegular()
 }
 
 // sanitizeSSHStderr reduces a child's stderr to one printable, bounded line.
@@ -328,16 +350,29 @@ func newSSHVerbWith(r runner.Runner) *cobra.Command {
 				"pass the path to the private key, or the provider key name")
 		}
 
-		opts.KeyIsFile = isKeyPointerPath(key)
+		// The pointer becomes an argv element here: a `~/…` value is expanded
+		// to the owner's home now (never stored expanded), and only a value
+		// that names a file becomes `-i`.
+		resolved, keyIsFile, keyPresent := keyPointerForArgv(key)
+		opts.KeyPointer, opts.KeyIsFile = resolved, keyIsFile
 		argv := sshArgv(opts)
 		display := sshDisplayArgv(argv)
 
 		// --print is the non-interactive front door: it shows the exact argv
 		// and never calls the runner, so it works with a nil runner and
-		// without a store.
+		// without a store. It prints the expanded path, because that is what
+		// would run, and it stats nothing: a printed plan is not a run.
 		if printOnly {
 			fmt.Fprintln(c.OutOrStdout(), display)
 			return nil
+		}
+
+		// A run refuses a pointer file that is not there before any process
+		// starts: ssh with a bad -i would fail with a message that blames the
+		// login, not the path.
+		if opts.KeyIsFile && !keyPresent {
+			return refuse(sshCodeKeyPointerMissing,
+				sshKeyPointerMissingMessage, sshKeyPointerMissingFix)
 		}
 
 		if r == nil {

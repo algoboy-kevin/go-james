@@ -77,6 +77,9 @@ func TestValidateCatchesMalformedPortAndNonPathKeyPointer(t *testing.T) {
 		{name: "port_above_max", old: "port: 22", replacement: "port: 70000", code: model.PortRangeCode, field: "declared.port"},
 		{name: "port_negative", old: "port: 22", replacement: "port: -1", code: model.PortRangeCode, field: "declared.port"},
 		{name: "absolute_key_pointer", old: "key_pointer: ssh/jms-1", replacement: "key_pointer: /etc/ssh/id_rsa", code: model.KeyPointerPathCode, field: "declared.key_pointer"},
+		{name: "home_relative_key_pointer_is_valid", old: "key_pointer: ssh/jms-1", replacement: "key_pointer: ~/.ssh/kevin-tailscale-tokyo.pem", clean: true},
+		{name: "user_home_key_pointer", old: "key_pointer: ssh/jms-1", replacement: "key_pointer: ~root/id_rsa", code: model.KeyPointerPathCode, field: "declared.key_pointer"},
+		{name: "traversing_home_key_pointer", old: "key_pointer: ssh/jms-1", replacement: "key_pointer: ~/../id_rsa", code: model.KeyPointerPathCode, field: "declared.key_pointer"},
 		{name: "user_at_host_key_pointer", old: "key_pointer: ssh/jms-1", replacement: "key_pointer: ops@203.0.113.10", code: model.KeyPointerPathCode, field: "declared.key_pointer"},
 		{name: "inline_key_key_pointer", old: "key_pointer: ssh/jms-1", replacement: `key_pointer: "-----BEGIN OPENSSH PRIVATE KEY-----"`, code: model.KeyPointerPathCode, field: "declared.key_pointer"},
 	}
