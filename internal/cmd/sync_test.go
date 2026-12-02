@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,12 +13,14 @@ import (
 
 	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/output"
+	"github.com/algoboy-kevin/go-james/internal/runner"
 )
 
 const (
-	testAccount = "dev-profile"
-	testRegion  = "us-east-1"
-	testHow     = "james sync --adapter aws"
+	testAccount    = "dev-profile"
+	testRegion     = "us-east-1"
+	testHow        = "james sync --adapter aws"
+	testProviderID = "i-0123456789abcdef0"
 )
 
 // memoryStore is an in-memory store: it holds card bytes and lists them
@@ -72,7 +75,8 @@ func card(provider string, observed map[string]string, at string) string {
 }
 
 // canned is the observed block that matches the adapter's canned instance, so
-// a card built from it produces no proposals.
+// a card built from it produces no proposals. It names a provider id because
+// sync only reads a card that addresses an instance.
 func canned() map[string]string {
 	return map[string]string{
 		"state":         "running",
@@ -80,6 +84,7 @@ func canned() map[string]string {
 		"size":          "t3.micro",
 		"specs":         "2 vCPU / 1 GiB",
 		"running_build": "james-1.0.0",
+		"provider_id":   testProviderID,
 	}
 }
 
@@ -92,6 +97,7 @@ func drifted() map[string]string {
 		"size":          "t3.small",
 		"specs":         "2 vCPU / 1 GiB",
 		"running_build": "james-1.0.0",
+		"provider_id":   testProviderID,
 	}
 }
 
@@ -345,6 +351,7 @@ func TestSyncAllSkipsUnregisteredProvider(t *testing.T) {
 	store := newStore(map[string]string{
 		"machines/aws-prod-web-1.yaml": card("aws", map[string]string{
 			"state": "active", "address": "203.0.113.99", "size": "t3.small",
+			"provider_id": testProviderID,
 		}, "2026-12-01T00:00:00Z"),
 		"machines/do-one.yaml": card("digitalocean", canned(), "2026-12-01T00:00:00Z"),
 	})
@@ -389,6 +396,202 @@ func sameTree(before, after map[string]string) bool {
 	for name, want := range before {
 		got, ok := after[name]
 		if !ok || got != want {
+			return false
+		}
+	}
+	return true
+}
+
+// scriptedRunner is the process-seam double for the sync front door: it
+// records each invocation and answers from a script, so a test proves the
+// exact AWS CLI call the verb issued without starting a process.
+type scriptedRunner struct {
+	calls   []runner.Invocation
+	results []runner.Result
+	errs    []error
+}
+
+func (s *scriptedRunner) Run(_ context.Context, inv runner.Invocation) (runner.Result, error) {
+	s.calls = append(s.calls, inv)
+	i := len(s.calls) - 1
+	var res runner.Result
+	if i < len(s.results) {
+		res = s.results[i]
+	}
+	if i < len(s.errs) {
+		return res, s.errs[i]
+	}
+	return res, nil
+}
+
+// cliDescribePayload is the AWS CLI describe-instances JSON for the card's
+// instance: running, t3.micro and the canned address.
+const cliDescribePayload = `{
+  "Reservations": [
+    {"Instances": [
+      {
+        "InstanceId": "i-0123456789abcdef0",
+        "InstanceType": "t3.micro",
+        "PublicIpAddress": "203.0.113.10",
+        "State": {"Name": "running"},
+        "Tags": [{"Key": "Name", "Value": "prod web"}]
+      }
+    ]}
+  ]
+}`
+
+// cliHow is the argv the read issues for the test card; sync records it as
+// the observation's --how.
+const cliHow = "aws --profile default --region us-east-1 ec2 describe-instances " +
+	"--instance-ids i-0123456789abcdef0 --output json"
+
+// TestSyncReadsAWSThroughTheCLIWiring is the T3 front-door acceptance: with no
+// NewAdapter injected, sync builds the real adapter and reads the card's
+// instance through the injected runner, then proposes the parsed facts with
+// the exact argv as --how.
+func TestSyncReadsAWSThroughTheCLIWiring(t *testing.T) {
+	store := newStore(map[string]string{
+		"machines/aws-prod-web-1.yaml": card("aws", drifted(), "2026-12-01T00:00:00Z"),
+	})
+	before := treeBytes(t, store)
+	fake := &scriptedRunner{results: []runner.Result{{Stdout: []byte(cliDescribePayload)}}}
+
+	stdout, _, err := executeSync(SyncDeps{Store: store, Now: time.Unix(0, 0).UTC(), Runner: fake},
+		"--adapter", "aws", "--account", "default", "--region", testRegion)
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if !strings.Contains(stdout, "address 203.0.113.99 -> 203.0.113.10 (how: "+cliHow+")") {
+		t.Errorf("stdout lacks the address proposal from the CLI read:\n%s", stdout)
+	}
+	if !strings.Contains(stdout, "size t3.small -> t3.micro") {
+		t.Errorf("stdout lacks the size proposal from the CLI read:\n%s", stdout)
+	}
+	if !strings.Contains(stdout, "2 proposal(s)") || !strings.Contains(stdout, "0 files written") {
+		t.Errorf("stdout does not report the proposal count and zero writes:\n%s", stdout)
+	}
+	if len(fake.calls) != 1 {
+		t.Fatalf("runner calls = %d; want exactly one read", len(fake.calls))
+	}
+	if fake.calls[0].Program != "aws" {
+		t.Errorf("program = %q; want aws", fake.calls[0].Program)
+	}
+	wantArgs := []string{"--profile", "default", "--region", testRegion,
+		"ec2", "describe-instances", "--instance-ids", testProviderID, "--output", "json"}
+	if !sameStrings(fake.calls[0].Args, wantArgs) {
+		t.Errorf("args = %v; want %v", fake.calls[0].Args, wantArgs)
+	}
+	if !sameTree(before, treeBytes(t, store)) {
+		t.Fatal("sync changed the store")
+	}
+}
+
+// TestSyncNeverObservesADraftCard is the T3 draft mapping: a card without a
+// provider id addresses no instance, so sync skips it before the provider,
+// makes zero CLI calls and writes nothing. A read must never promote a draft.
+func TestSyncNeverObservesADraftCard(t *testing.T) {
+	store := newStore(map[string]string{
+		"machines/aws-draft.yaml": card("aws", map[string]string{}, "2026-12-01T00:00:00Z"),
+	})
+	before := treeBytes(t, store)
+	fake := &scriptedRunner{}
+
+	stdout, _, err := executeSync(SyncDeps{Store: store, Now: time.Unix(0, 0).UTC(), Runner: fake},
+		"--adapter", "aws", "--account", "default", "--region", testRegion)
+	if err != nil {
+		t.Fatalf("sync on a draft card: %v", err)
+	}
+	if len(fake.calls) != 0 {
+		t.Fatalf("runner calls = %d; a draft card must not reach a provider", len(fake.calls))
+	}
+	if !strings.Contains(stdout, "no provider_id") {
+		t.Errorf("stdout does not explain the skip:\n%s", stdout)
+	}
+	if strings.Contains(stdout, "->") {
+		t.Errorf("a draft card produced a proposal:\n%s", stdout)
+	}
+	if !sameTree(before, treeBytes(t, store)) {
+		t.Fatal("a draft card was changed")
+	}
+}
+
+// TestSyncPermissionDeniedLeavesCardByteIdentical is the permission-denied
+// acceptance: the CLI refusal becomes an UNKNOWN warning naming the call, sync
+// exits successfully and the card's bytes are untouched.
+func TestSyncPermissionDeniedLeavesCardByteIdentical(t *testing.T) {
+	store := newStore(map[string]string{
+		"machines/aws-prod-web-1.yaml": card("aws", canned(), "2026-12-01T00:00:00Z"),
+	})
+	before := treeBytes(t, store)
+	denied := runner.Result{
+		RC:     255,
+		Stderr: []byte("An error occurred (UnauthorizedOperation) when calling the DescribeInstances operation"),
+	}
+	fake := &scriptedRunner{results: []runner.Result{denied, denied}}
+
+	stdout, _, err := executeSync(SyncDeps{Store: store, Now: time.Unix(0, 0).UTC(), Runner: fake},
+		"--adapter", "aws", "--account", "default", "--region", testRegion)
+	if err != nil {
+		t.Fatalf("sync on a denied read: %v (a warning must not be an error)", err)
+	}
+	if !strings.Contains(stdout, "[denied_read]") || !strings.Contains(stdout, "UNKNOWN") {
+		t.Errorf("stdout does not report the denial as UNKNOWN:\n%s", stdout)
+	}
+	if !strings.Contains(stdout, "DescribeInstances") {
+		t.Errorf("stdout does not name the denied call:\n%s", stdout)
+	}
+	for _, word := range []string{"-> stopped", "stopped ->", "state stopped", "state: destroyed"} {
+		if strings.Contains(stdout, word) {
+			t.Errorf("a denial was rendered as %q, which is forbidden", word)
+		}
+	}
+	if !sameTree(before, treeBytes(t, store)) {
+		t.Fatal("a denied read changed a card")
+	}
+
+	stdoutJSON, _, err := executeSync(SyncDeps{Store: store, Now: time.Unix(0, 0).UTC(), Runner: fake},
+		"--json", "--adapter", "aws", "--account", "default", "--region", testRegion)
+	if err != nil {
+		t.Fatalf("sync --json on a denied read: %v", err)
+	}
+	if !strings.Contains(stdoutJSON, `"ok":true`) || !strings.Contains(stdoutJSON, `"code":"denied_read"`) {
+		t.Errorf("--json denial is not a warning with the stable code: %s", stdoutJSON)
+	}
+	if !sameTree(before, treeBytes(t, store)) {
+		t.Fatal("a denied --json read changed a card")
+	}
+}
+
+// TestSyncUnlistedInstanceFailsWithoutWriting proves a card whose instance the
+// account does not list is a clear failure, not an empty observation and not a
+// destroyed state written onto the card.
+func TestSyncUnlistedInstanceFailsWithoutWriting(t *testing.T) {
+	store := newStore(map[string]string{
+		"machines/aws-prod-web-1.yaml": card("aws", canned(), "2026-12-01T00:00:00Z"),
+	})
+	before := treeBytes(t, store)
+	fake := &scriptedRunner{results: []runner.Result{{Stdout: []byte(`{"Reservations":[]}`)}}}
+
+	_, _, err := executeSync(SyncDeps{Store: store, Now: time.Unix(0, 0).UTC(), Runner: fake},
+		"--adapter", "aws", "--account", "default", "--region", testRegion)
+	if err == nil {
+		t.Fatal("an unlisted instance was accepted as an observation")
+	}
+	if !strings.Contains(err.Error(), "instance not found") {
+		t.Errorf("error %q does not name the instance miss", err)
+	}
+	if !sameTree(before, treeBytes(t, store)) {
+		t.Fatal("an unlisted-instance read changed a card")
+	}
+}
+
+// sameStrings compares two argv lists.
+func sameStrings(got, want []string) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for i := range got {
+		if got[i] != want[i] {
 			return false
 		}
 	}
