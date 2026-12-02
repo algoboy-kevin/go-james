@@ -1,6 +1,9 @@
 package model
 
-import "strings"
+import (
+	"path/filepath"
+	"strings"
+)
 
 // Card is the decoded shape of one machine card (ARCHITECTURE A4, PRD §6).
 // One file holds identity, adapter, declared facts, observed facts and an
@@ -139,14 +142,17 @@ func PointerFields() []string {
 func ValidPort(n int) bool { return n >= 1 && n <= 65535 }
 
 // IsKeyPointerPath reports whether value can be stored in key_pointer: a
-// relative path (including a home-relative `~/…`) or a named provider key,
-// never key contents (PRD §6 rule 5, R23).
+// relative path or a home-relative `~/…` path, never key contents (PRD §6
+// rule 5, R23). It is the ONE pointer rule: whatever it accepts becomes an
+// `-i` argument with the resolved path (KeyPointerArgv), so the validator and
+// the consumer cannot disagree about what a valid value means (JMS-65).
 //
 // An absolute path is refused because a card must not encode one machine's
 // layout: the card is portable, the machine is not. A `~/…` pointer stays in
-// the card verbatim and is expanded only when it becomes an argument
-// (ExpandKeyPointer), so no expansion is ever stored. `~user` is refused: it
-// names another account's home, which is not portable either.
+// the card verbatim and is expanded only when it becomes an argument; a
+// relative pointer likewise stays verbatim and resolves under the store root
+// at use. `~user` is refused: it names another account's home, which is not
+// portable either.
 //
 // Traversal, whitespace, an inline login and inline key markers are not paths.
 // Credential-content detection proper is adapter.SecretShaped's job; this
@@ -179,48 +185,77 @@ func IsKeyPointerPath(value string) bool {
 	return true
 }
 
-// KeyPointerFileRef reports whether a pointer names a file on this machine, and
-// so becomes an `-i` argument. It is a different question from
-// IsKeyPointerPath: that one asks what a CARD may store (an absolute path is
-// refused), this one asks what the CLI's own filesystem may resolve (an
-// absolute path is fine, and is exactly the authoritative plugin's rule:
-// sshrun.py:19-21, 103-104). A bare relative value is a provider key NAME that
-// ssh resolves itself, so it stays out of argv and no token or key body can
-// reach it, whatever the caller passed.
-//
-// Both questions live here so the command layer holds no second copy of
-// either rule.
-func KeyPointerFileRef(pointer string) bool {
-	switch {
-	case pointer == "":
-		return false
-	case strings.HasPrefix(pointer, "/"),
-		strings.HasPrefix(pointer, "~/"),
-		strings.HasPrefix(pointer, "./"):
-		return true
-	}
-	return false
+// KeyPointerShape is one shape IsKeyPointerPath accepts: a sample value a card
+// may store verbatim, plus the argv element that value must become. Tests
+// iterate this table on both sides of the rule, so a shape the validator
+// accepts cannot silently lose its `-i` (JMS-65).
+type KeyPointerShape struct {
+	// Name labels the shape in test output.
+	Name string
+	// Pointer is the value exactly as a card stores it.
+	Pointer string
+	// Argv is the `-i` element the pointer must become under home.
+	Argv func(home string) string
 }
 
-// ExpandKeyPointer expands a leading `~` or `~/` to home, the way a shell
-// would have: a pointer is stored verbatim (portable) and expanded only when
-// it becomes an argv element, because `exec` runs no shell and ssh would
-// otherwise receive a literal `~`. Exactly `~` and `~/…` expand; `~user` and
-// an embedded `~` are left alone, matching Tier-1 shell behaviour for the two
-// forms the R23 shape accepts. An empty home (the platform could not name one)
-// leaves the pointer unchanged: the caller's existence check then refuses it
-// rather than running ssh with an unexpanded path.
-func ExpandKeyPointer(pointer, home string) string {
-	if home == "" {
-		return pointer
+// KeyPointerShapes returns one sample of every pointer shape the R23 rule
+// accepts. It is the table `ssh` and `tunnel` are proven against; it is a
+// sample set, not the grammar (IsKeyPointerPath is the grammar), and the two
+// must be kept in step: a new accepted shape belongs here and in the argv
+// proof.
+func KeyPointerShapes() []KeyPointerShape {
+	return []KeyPointerShape{
+		{
+			Name:    "store-relative",
+			Pointer: "keys/web-1.pem",
+			Argv: func(home string) string {
+				return filepath.Join(home, StoreDirName, "keys", "web-1.pem")
+			},
+		},
+		{
+			Name:    "dot-relative",
+			Pointer: "./keys/web-1.pem",
+			Argv: func(home string) string {
+				return filepath.Join(home, StoreDirName, "keys", "web-1.pem")
+			},
+		},
+		{
+			Name:    "home-relative",
+			Pointer: "~/.ssh/web-1.pem",
+			Argv: func(home string) string {
+				return filepath.Join(home, ".ssh", "web-1.pem")
+			},
+		},
 	}
-	if pointer == "~" {
-		return home
+}
+
+// StoreDirName is the store directory under the owner's home (PRD §6, "the
+// fixed ~/.james store"). A relative key pointer resolves here, never against
+// the process working directory.
+const StoreDirName = ".james"
+
+// KeyPointerArgv returns the exact `-i` element a stored pointer becomes, or
+// "" when the value is not a pointer a card may store. It is the one rule both
+// predicates used to split: whatever IsKeyPointerPath accepts becomes a file
+// reference, and whatever it refuses never reaches argv.
+//
+// Resolution happens here, at argv-build time. A `~/…` pointer expands to home
+// the way a shell would (exec runs no shell, so ssh would otherwise receive a
+// literal `~`); a relative pointer resolves under the store root
+// (home/.james), not the process working directory, so one card names the same
+// file wherever `james` is run. A `./`-prefixed pointer is relative too and
+// follows the same rule. Nothing is stored expanded: the card keeps its
+// portable spelling. An unknown home (the platform could not name one) returns
+// "": the caller's existence check then refuses the pointer instead of
+// resolving it against whatever directory the process happens to be in.
+func KeyPointerArgv(pointer, home string) string {
+	if home == "" || !IsKeyPointerPath(pointer) {
+		return ""
 	}
 	if strings.HasPrefix(pointer, "~/") {
-		return home + pointer[1:]
+		return filepath.Join(home, pointer[2:])
 	}
-	return pointer
+	return filepath.Join(home, StoreDirName, pointer)
 }
 
 // ObservedFields is what an adapter actually saw: only `observe` may write

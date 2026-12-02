@@ -172,8 +172,8 @@ func credentialRefusal(name, value string) *setProblem {
 	v := strings.TrimSpace(value)
 	shaped := adapter.SecretShaped(v) || inlineKeyShaped(v)
 	// "user@host" carries an inline login or credential; a pointer names a
-	// path or a provider key, so that shape is refused in every field but a
-	// port (which must be a number).
+	// path, so that shape is refused in every field but a port (which must
+	// be a number).
 	if name != "port" && strings.Contains(v, "@") {
 		shaped = true
 	}
@@ -196,15 +196,16 @@ func assignDeclared(card *model.Card, name, value string) *setProblem {
 	if problem := credentialRefusal(name, value); problem != nil {
 		return problem
 	}
-	// key_pointer names a relative or `~/`-relative path or a provider key,
-	// never contents. Existence is not checked here: a card may name a key
-	// that lives on the remote host or arrives later, so that check belongs
-	// where the file is used.
+	// key_pointer names a relative or `~/`-relative path, never contents.
+	// A relative pointer resolves under the ~/.james store root when it
+	// becomes an argv (JMS-65), so nothing is expanded or rewritten here.
+	// Existence is not checked here either: a card may name a key that
+	// arrives later, so that check belongs where the file is used.
 	if name == "key_pointer" && !model.IsKeyPointerPath(value) {
 		return &setProblem{
 			Code:    model.KeyPointerPathCode,
 			Message: fmt.Sprintf("%q cannot be a relative key pointer", value),
-			Fix:     "use a relative or ~/-relative path (such as ~/.ssh/id_ed25519) or a named provider key, never an absolute path or key content",
+			Fix:     "use a store-relative path (keys/id_ed25519, resolved under ~/.james) or a home-relative one (~/.ssh/id_ed25519), never an absolute path or key content",
 		}
 	}
 	target := reflect.ValueOf(&card.Declared).Elem()

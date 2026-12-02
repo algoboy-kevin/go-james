@@ -117,49 +117,69 @@ func TestR23KeyPointerShape(t *testing.T) {
 	}
 }
 
-// TestKeyPointerFileRefIsTheArgvQuestion pins the second, narrower question:
-// which pointers become an `-i` argument. Unlike the storable shape, an
-// absolute path is a file here (the CLI's own filesystem, not a card), and a
-// bare relative value is a provider key NAME that ssh resolves itself.
-func TestKeyPointerFileRefIsTheArgvQuestion(t *testing.T) {
-	cases := map[string]bool{
-		"":                            false,
-		"/home/owner/.ssh/id_ed25519": true,
-		"~/.ssh/kevin-tokyo.pem":      true,
-		"./keys/tokyo.pem":            true,
-		"keys/tokyo.pem":              false,
-		"aws/prod-key":                false,
-		"~root/x.pem":                 false,
+// TestKeyPointerArgvIsTheOneRule pins the single rule that replaced the two
+// disagreeing predicates (JMS-65): every pointer a card may store resolves to
+// one `-i` element, and every value the shape rule refuses resolves to "".
+// A relative pointer resolves under the store root (~/.james), never the
+// process working directory; a `~/…` pointer expands to home; nothing is left
+// relative for exec (which runs no shell) to misinterpret.
+func TestKeyPointerArgvIsTheOneRule(t *testing.T) {
+	const home = "/home/owner"
+	cases := map[string]string{
+		"keys/tokyo.pem":         "/home/owner/.james/keys/tokyo.pem",
+		"./keys/tokyo.pem":       "/home/owner/.james/keys/tokyo.pem",
+		"ssh/jms-1":              "/home/owner/.james/ssh/jms-1",
+		"~/.ssh/kevin-tokyo.pem": "/home/owner/.ssh/kevin-tokyo.pem",
+		"~/keys/tokyo.pem":       "/home/owner/keys/tokyo.pem",
+		// Refused shapes never become an argument, so no -i is built from
+		// a value the validator would reject.
+		"":                            "",
+		"/home/owner/.ssh/id_ed25519": "",
+		"~root/x.pem":                 "",
+		"~":                           "",
+		"../outside/key":              "",
+		"ops@203.0.113.10":            "",
 	}
 	for value, want := range cases {
-		if got := model.KeyPointerFileRef(value); got != want {
-			t.Errorf("KeyPointerFileRef(%q) = %v; want %v", value, got, want)
+		if got := model.KeyPointerArgv(value, home); got != want {
+			t.Errorf("KeyPointerArgv(%q) = %q; want %q", value, got, want)
+		}
+	}
+	// No home: no resolution and no working-directory fallback. "keys/x.pem"
+	// must not come back as a relative path another process could resolve
+	// somewhere else.
+	for _, value := range []string{"keys/tokyo.pem", "~/.ssh/x.pem"} {
+		if got := model.KeyPointerArgv(value, ""); got != "" {
+			t.Errorf("KeyPointerArgv(%q, no home) = %q; want \"\"", value, got)
 		}
 	}
 }
 
-// TestExpandKeyPointer proves expansion happens on the way to an argument and
-// only for `~` and `~/…`: `~user` is not a home-relative form, and an embedded
-// `~` is just a character. No home means no expansion, so the caller's
-// existence check refuses rather than running ssh with a literal `~`.
-func TestExpandKeyPointer(t *testing.T) {
+// TestKeyPointerShapesAreAcceptedAndResolve guards the table every argv proof
+// iterates: each sample must be accepted by the validator the config uses and
+// must resolve to its table entry. A shape added to IsKeyPointerPath but not to
+// the table is caught here, and a table entry the validator refuses is caught
+// too, so the two cannot drift apart silently.
+func TestKeyPointerShapesAreAcceptedAndResolve(t *testing.T) {
 	const home = "/home/owner"
-	cases := map[string]string{
-		"~/.ssh/kevin-tokyo.pem":      "/home/owner/.ssh/kevin-tokyo.pem",
-		"~/keys/tokyo.pem":            "/home/owner/keys/tokyo.pem",
-		"~":                           "/home/owner",
-		"~root/x.pem":                 "~root/x.pem",
-		"keys/~tokyo.pem":             "keys/~tokyo.pem",
-		"/home/owner/.ssh/id_ed25519": "/home/owner/.ssh/id_ed25519",
-		"./keys/tokyo.pem":            "./keys/tokyo.pem",
-		"keys/tokyo.pem":              "keys/tokyo.pem",
+	shapes := model.KeyPointerShapes()
+	if len(shapes) == 0 {
+		t.Fatal("KeyPointerShapes is empty: the argv proofs would test nothing")
 	}
-	for value, want := range cases {
-		if got := model.ExpandKeyPointer(value, home); got != want {
-			t.Errorf("ExpandKeyPointer(%q) = %q; want %q", value, got, want)
+	seen := map[string]bool{}
+	for _, shape := range shapes {
+		if shape.Name == "" || shape.Pointer == "" || shape.Argv == nil {
+			t.Fatalf("shape %#v is incomplete", shape)
 		}
-	}
-	if got := model.ExpandKeyPointer("~/.ssh/x.pem", ""); got != "~/.ssh/x.pem" {
-		t.Errorf("ExpandKeyPointer with no home = %q; want the pointer unchanged", got)
+		if seen[shape.Name] {
+			t.Fatalf("shape name %q appears twice", shape.Name)
+		}
+		seen[shape.Name] = true
+		if !model.IsKeyPointerPath(shape.Pointer) {
+			t.Errorf("shape %q sample %q is not accepted by IsKeyPointerPath", shape.Name, shape.Pointer)
+		}
+		if got, want := model.KeyPointerArgv(shape.Pointer, home), shape.Argv(home); got != want {
+			t.Errorf("shape %q: KeyPointerArgv = %q, table says %q", shape.Name, got, want)
+		}
 	}
 }

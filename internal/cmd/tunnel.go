@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/runner"
 )
 
@@ -50,13 +51,13 @@ var tunnelRemotePattern = regexp.MustCompile(
 )
 
 // tunnelOptions is the validated input to one tunnel argv. It never holds key
-// contents: KeyPointer is a path or a provider key name only.
+// contents: KeyPointer is the resolved path of the one key file the verb was
+// given, and an empty KeyPointer means no `-i`.
 type tunnelOptions struct {
 	Host       string
 	User       string
 	Port       int
 	KeyPointer string
-	KeyIsFile  bool
 	Forward    string
 }
 
@@ -80,7 +81,7 @@ func tunnelArgv(o tunnelOptions) []string {
 		"-L", o.Forward,
 		"-p", strconv.Itoa(o.Port),
 	}
-	if o.KeyIsFile {
+	if o.KeyPointer != "" {
 		argv = append(argv, "-i", o.KeyPointer)
 	}
 	target := o.Host
@@ -173,7 +174,7 @@ func newTunnelVerbWith(r runner.Runner) *cobra.Command {
 	cmd.Flags().String("local", "", "the forward, as ssh -L spells it: [BIND:]PORT:HOST:PORT")
 	cmd.Flags().String("remote", "", "forward target HOST:PORT when --local is only [BIND:]PORT")
 	cmd.Flags().String("user", "", "remote user (default: ssh's own default)")
-	cmd.Flags().String("key", "", "key path or key name; never key contents")
+	cmd.Flags().String("key", "", "key path (~/… or relative to ~/.james); never key contents")
 	cmd.Flags().Int("port", sshDefaultPort, "ssh port on the remote host")
 	cmd.Flags().Bool("print", false, "print the exact argv and run nothing")
 	cmd.Flags().Duration("timeout", sshDefaultTimeout, "whole-call timeout")
@@ -257,20 +258,26 @@ func newTunnelVerbWith(r runner.Runner) *cobra.Command {
 				"tunnel --timeout must be a positive duration",
 				"run 'james tunnel <host> --local <spec> --timeout 60s'")
 		}
-		// A key pointer is a path or a key NAME, never key contents: a
-		// newline means somebody passed key material (R29.3).
-		if strings.ContainsAny(key, "\x00\n\r") {
+		// A key pointer is a path, never key contents: a newline or NUL means
+		// somebody passed key material, and a credential-shaped value is
+		// refused by the same guard `set` uses (R23.3, R29.3). Neither is
+		// echoed.
+		if strings.ContainsAny(key, "\x00\n\r") || adapter.SecretShaped(key) {
 			return refuse(tunnelCodeInvalidTarget,
-				"tunnel --key takes a key path or key name, never key contents",
-				"pass the path to the private key, or the provider key name")
+				"tunnel --key takes a key path, never key contents",
+				"pass the path to the private key, such as ~/.ssh/id_ed25519")
 		}
 
-		// The pointer becomes an argv element here, through the same resolver
-		// the ssh verb uses: `~/…` is expanded to the owner's home at build
-		// time and never stored expanded, and only a file pointer becomes
-		// `-i`.
-		resolved, keyIsFile, keyPresent := keyPointerForArgv(key)
-		opts.KeyPointer, opts.KeyIsFile = resolved, keyIsFile
+		// The pointer becomes an argv element here, through the same rule
+		// the ssh verb uses: every shape R23 accepts becomes `-i` with the
+		// resolved path, and a refused value is refused rather than dropped.
+		resolved, keyAccepted, keyPresent := keyPointerForArgv(key)
+		if !keyAccepted {
+			return refuse(sshCodeKeyPointerNotAPath,
+				"tunnel --key must be a relative or ~/-relative key path",
+				"pass keys/<name>.pem (resolved under ~/.james) or ~/.ssh/<name>; an absolute path and key contents are refused")
+		}
+		opts.KeyPointer = resolved
 		argv := tunnelArgv(opts)
 		display := sshDisplayArgv(argv)
 
@@ -285,7 +292,7 @@ func newTunnelVerbWith(r runner.Runner) *cobra.Command {
 		// A run refuses a pointer file that is not there before any process
 		// starts: ssh with a bad -i would fail with a message that blames the
 		// login, not the path.
-		if opts.KeyIsFile && !keyPresent {
+		if opts.KeyPointer != "" && !keyPresent {
 			return refuse(sshCodeKeyPointerMissing,
 				sshKeyPointerMissingMessage, sshKeyPointerMissingFix)
 		}

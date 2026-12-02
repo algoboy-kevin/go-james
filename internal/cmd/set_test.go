@@ -508,11 +508,11 @@ func TestR23PortRange(t *testing.T) {
 	}
 }
 
-// TestR23KeyPointerIsRelative proves a pointer is a path or a provider key
-// name, never an absolute path or a traversal. A home-relative `~/…` pointer
-// is the owner's real spelling (JMS-57) and is stored verbatim: nothing is
-// expanded here, because expansion happens only when the pointer becomes an
-// argv (JMS-64).
+// TestR23KeyPointerIsRelative proves a pointer is a relative path, never an
+// absolute path or a traversal, and never a key name. A home-relative `~/…`
+// pointer is the owner's real spelling (JMS-57) and is stored verbatim:
+// nothing is resolved here, because resolution happens only when the pointer
+// becomes an argv (JMS-64, JMS-65).
 func TestR23KeyPointerIsRelative(t *testing.T) {
 	for _, value := range []string{"/etc/ssh/id_rsa", "../outside/key", "ssh/../../key", "~/../outside"} {
 		t.Run("refuse_"+value, func(t *testing.T) {
