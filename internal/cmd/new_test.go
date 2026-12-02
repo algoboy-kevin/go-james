@@ -429,7 +429,9 @@ func assertNoProviderPath(t *testing.T) {
 }
 
 // TestNewVerbWithSpecEnrichesDraft proves a known spec fills the draft's
-// identity, size and price fields entirely from the offline catalog.
+// size and price fields entirely from the offline catalog. It deliberately
+// leaves observed.provider_id empty: a spec id is not an instance id, and a
+// draft with one would be read by the sync front door.
 func TestNewVerbWithSpecEnrichesDraft(t *testing.T) {
 	cat, err := catalog.LoadEmbedded("")
 	if err != nil {
@@ -458,8 +460,8 @@ func TestNewVerbWithSpecEnrichesDraft(t *testing.T) {
 	if !ok {
 		t.Fatalf("observed = %v", doc["observed"])
 	}
-	if observed["provider_id"] != entry.ID {
-		t.Fatalf("provider_id = %v, want %q", observed["provider_id"], entry.ID)
+	if observed["provider_id"] != "" {
+		t.Fatalf("provider_id = %v, want empty: a catalog spec id is not an instance id", observed["provider_id"])
 	}
 	if observed["size"] != entry.InstanceType {
 		t.Fatalf("size = %v, want %q", observed["size"], entry.InstanceType)

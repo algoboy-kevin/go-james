@@ -302,7 +302,10 @@ func renderCard(plan ids.Result, title string, enriched map[string]string) ([]by
 		ChangeLog: []model.Change{},
 	}
 	if len(enriched) != 0 {
-		card.Observed.ProviderID = enriched["provider_id"]
+		// provider_id is deliberately not filled: a catalog spec id is not an
+		// instance incarnation id. The sync front door skips draft cards with
+		// no provider_id, so a spec id here would make the draft look like a
+		// real instance and be read by 'james sync'.
 		card.Observed.Size = enriched["size"]
 		card.Observed.Specs = enriched["specs"]
 		if rate := enriched["hourly_rate"]; rate != "" {
