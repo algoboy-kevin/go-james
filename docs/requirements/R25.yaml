@@ -1,34 +1,42 @@
-id: R25
-title: the AWS CLI adapter reads EC2 instances through aws --profile default
-statement: When `james sync --adapter aws` runs, the system shall call `aws --profile
-  default --region <region> ec2 describe-instances --output json`, parse the returned
-  instances into observed card fields, and report denied reads as UNKNOWN instead
-  of absence.
-rationale: Owner ruling 2026-12-01 amended D6 from direct API reads to the AWS CLI
-  using the default profile; the old hermes-ops plugin already used this process boundary
-  (JMS-38).
+id: "R25"
+title: "the AWS CLI adapter reads EC2 instances through aws --profile default"
+statement: "When `james sync --adapter aws` runs, the system shall call `aws --profile default --region <region> ec2 describe-instances --output json`, parse the returned instances into observed card fields, and report denied reads as UNKNOWN instead of absence."
+rationale: "Owner ruling 2026-12-01 amended D6 from direct API reads to the AWS CLI using the default profile; the old hermes-ops plugin already used this process boundary (JMS-38)."
 priority: must
-phase: 1.1.0
-state: draft
-features:
-- F12
+phase: "1.1.0"
+state: done
+features: ["F12"]
 needs: []
 blocked: false
-body: '## Acceptance
-
-
-  Real CLI argv is built with `--profile default`; JSON parsing and denial classification
-  are pure and runner-injected. No live cloud call is part of acceptance.'
 criteria:
-- id: R25.1
-  text: list and describe return parsed AWS EC2 instances
-  state: not_run
-  evidence_level: none
-- id: R25.2
-  text: a denied or not-found read produces an explicit finding and no card mutation
-  state: not_run
-  evidence_level: none
-- id: R25.3
-  text: unit tests inject a fake runner and never call a real AWS CLI
-  state: not_run
-  evidence_level: none
+  - id: "R25.1"
+    text: "a read of one EC2 instance issues exactly `aws --profile default --region <region> ec2 describe-instances --instance-ids <id> --output json` as an argv list, never a shell string"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !reflect.DeepEqual(fake.calls[0].Args, wantArgs) {\" -- internal/adapter/aws_test.go:108"
+  - id: "R25.2"
+    text: "the CLI JSON becomes the card's observed facts (provider_id, state, address, size) and the recorded --how is the argv the read actually ran"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !reflect.DeepEqual(obs.Facts, wantFacts) {\" -- internal/adapter/aws_test.go:88"
+  - id: "R25.3"
+    text: "a denied read is reported at the front door as a `[denied_read]` UNKNOWN warning and never as an absent or stopped machine"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !strings.Contains(stdout, \"[denied_read]\") || !strings.Contains(stdout, \"UNKNOWN\") {\" -- internal/cmd/sync_test.go:537"
+  - id: "R25.4"
+    text: "an instance the account does not list is a distinct not-found failure, never an empty observation that could clear a card"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !errors.Is(err, adapter.ErrInstanceNotFound) {\" -- internal/adapter/aws_test.go:188"
+body: |
+  ## Acceptance
+
+  The AWS CLI path is proven with an injected fake runner: no test starts a process or reaches AWS, and no live permission result is claimed.
+
+  - R25.1: `TestAWSRunnerReadsThroughCLI` pins the exact argv and `TestDescribeInstancesArgsGolden` (`internal/awscli/awscli_test.go:96`) pins the pure argv builder, both with `--profile default`.
+  - R25.2: the same test compares the parsed facts and the `--how` the read ran; `TestParseDescribeGolden` (`internal/awscli/awscli_test.go:206`) pins the JSON parse.
+  - R25.3: `TestSyncReadsAWSThroughTheCLIWiring` and `TestSyncPermissionDeniedLeavesCardByteIdentical` drive the real adapter through the front door; the denial is `[denied_read]`/`UNKNOWN` and the card bytes are unchanged (`internal/cmd/sync_test.go:548`). The stable code is asserted at `internal/adapter/aws_test.go:133`.
+  - R25.4: an unlisted instance is `ErrInstanceNotFound`, never an observation with an empty state; the front door turns it into an "instance not found" failure without writing (`internal/cmd/sync_test.go:580`).
+
+  Scope note: the read verb that consumes this adapter is `sync` (R7), which is read-only by design. `check` and `list` are store-only at HEAD; that gap belongs to R26, not here.

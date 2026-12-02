@@ -1,33 +1,38 @@
-id: R27
-title: start and stop are plan-gated AWS CLI calls with explicit permission errors
-statement: When `james start` or `james stop` is confirmed with an exact plan id and
-  --yes, the system shall call the corresponding AWS CLI command; a policy or rights
-  refusal shall be a clear stable-code error and shall not mutate the card.
-rationale: Owner expects start/stop on the default profile and requires explicit errors
-  when policy denies the call (JMS-38 ruling).
+id: "R27"
+title: "start and stop are plan-gated AWS CLI calls with explicit permission errors"
+statement: "When `james start` or `james stop` is confirmed with an exact plan id and --yes, the system shall call the corresponding AWS CLI command; a policy or rights refusal shall be a clear stable-code error and shall not mutate the card."
+rationale: "Owner expects start/stop on the default profile and requires explicit errors when policy denies the call (JMS-38 ruling)."
 priority: must
-phase: 1.1.0
+phase: "1.1.0"
 state: draft
-features:
-- F12
+features: ["F12"]
 needs: []
 blocked: false
-body: '## Acceptance
-
-
-  Plan-gate mutation probes, fake denied CLI responses and byte-identical store checks.
-  Live smoke is owner-authorized and separate.'
 criteria:
-- id: R27.1
-  text: start and stop call aws ec2 start-instances/stop-instances only after plan
-    confirmation
-  state: not_run
-  evidence_level: none
-- id: R27.2
-  text: a denied provider call returns a stable permission-refusal code
-  state: not_run
-  evidence_level: none
-- id: R27.3
-  text: a denied call leaves the card byte-identical
-  state: not_run
-  evidence_level: none
+  - id: "R27.1"
+    text: "with the plan gate confirmed, start and stop issue exactly `aws --profile default --region <region> ec2 start-instances|stop-instances --instance-ids <id> --output json` through the CLI seam"
+    state: passed
+    evidence_level: unit
+    evidence: "\"wantInvocation(t, fake.calls[1], wantStart)\" -- internal/adapter/aws_lifecycle_test.go:73"
+  - id: "R27.2"
+    text: "a missing plan id or a missing --yes is refused with the shared stable code before any provider argv exists and with zero provider calls"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if len(fake.calls) != 0 {\" -- internal/adapter/aws_lifecycle_test.go:135"
+  - id: "R27.3"
+    text: "a policy refusal is the stable `provider_permission_denied` code, carries no provider text, makes no retry and returns no applicable plan"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if refusal.Code != awscli.CodePermission {\" -- internal/adapter/aws_lifecycle_test.go:165"
+  - id: "R27.4"
+    text: "a denied start or stop leaves the card byte-identical"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  `TestLifecycleStartBillsThroughRunner` and `TestLifecycleStopBillsThroughRunner` pin the describe-then-act argv with an injected fake runner; `TestLifecyclePlanGateIntact` proves no argv is built before both gates (`internal/adapter/aws_lifecycle_test.go:135`); `TestLifecyclePermissionDeniedIsStableAndWritesNothing` proves the denial is `provider_permission_denied`, echoes no provider text, does not retry and returns an empty plan (`internal/adapter/aws_lifecycle_test.go:171`). `TestLifecycleDenialsCarryStableCodes` covers the generic, not-found, timeout, spawn and bad-JSON outcomes.
+
+  ## Open criterion (recorded here, not papered over)
+
+  R27.4 is **not_run**. No test at HEAD reads the card bytes after a *denied billed* start/stop. What exists: the adapter test above proves a denial yields no usable plan (`internal/adapter/aws_lifecycle_test.go:171`), and the command writes only after `a.Start`/`a.Stop` succeeds (`internal/cmd/start.go:306`), so the write is unreachable on refusal; the command-level refusal tests assert zero sink writes (`internal/cmd/plan_test.go:561`) and an unchanged state for a denied *read* during the plan step (`internal/cmd/plan_test.go:572`), not for a denied `start-instances`/`stop-instances` call. That is an inference across two units, not a test of the guarantee, so the criterion stays open until a small command-level test feeds a denied billed response and compares the card bytes.
