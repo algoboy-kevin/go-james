@@ -14,25 +14,43 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
+	"github.com/algoboy-kevin/go-james/internal/catalog"
 	"github.com/algoboy-kevin/go-james/internal/cmd"
 	"github.com/algoboy-kevin/go-james/internal/output"
 )
 
+// walkJSONVerbs enumerates the command tree recursively, because the catalog
+// verbs are subcommands of a group rather than top-level verbs. A nested verb
+// is named by its full path ("catalog list"), which is also its envelope
+// command and its Registry key.
+func walkJSONVerbs(commands []*cobra.Command, prefix string, out *[]string) {
+	for _, command := range commands {
+		switch command.Name() {
+		case "help", "completion":
+			continue
+		}
+		name := command.Name()
+		if prefix != "" {
+			name = prefix + " " + name
+		}
+		if command.Flags().Lookup("json") != nil {
+			*out = append(*out, name)
+		}
+		walkJSONVerbs(command.Commands(), name, out)
+	}
+}
+
 // jsonVerbNames enumerates the real root command and returns every verb that
 // declares --json, sorted. The set is the root's, not a hand-written
 // allow-list: a verb is JSON-capable exactly when cmd.Flags().Lookup("json")
-// finds the flag. Cobra's help and completion commands are excluded by that
-// test rather than by name.
+// finds the flag.
 func jsonVerbNames(t *testing.T) []string {
 	t.Helper()
 	root := cmd.NewRootCmd(io.Discard, io.Discard)
 	names := make([]string, 0, 16)
-	for _, verb := range root.Commands() {
-		if verb.Flags().Lookup("json") == nil {
-			continue
-		}
-		names = append(names, verb.Name())
-	}
+	walkJSONVerbs(root.Commands(), "", &names)
 	if len(names) == 0 {
 		t.Fatal("no command on the root declares --json; the contract would cover an empty surface")
 	}
@@ -63,6 +81,29 @@ type sampleListRow struct {
 	Adapter    string `json:"adapter"`
 	State      string `json:"state"`
 	CostPerDay string `json:"cost_per_day"`
+}
+
+// sampleCatalogRow mirrors internal/cmd.catalogSpecRow: the spec identity,
+// shape, region price and seed-vs-overlay provenance in one fixed golden row.
+type sampleCatalogRow struct {
+	ID           string  `json:"id"`
+	InstanceType string  `json:"instance_type"`
+	Provider     string  `json:"provider"`
+	Arch         string  `json:"arch"`
+	VCPU         int     `json:"vcpu"`
+	RAMMB        int     `json:"ram_mb"`
+	PriceHour    float64 `json:"price_hour"`
+	Source       string  `json:"source"`
+}
+
+func sampleCatalogEntry() catalog.Entry {
+	return catalog.Entry{
+		ID: "fixture-spec", InstanceType: "t4g.small", Provider: "aws", Arch: "arm64",
+		VCPU: 2, RAMMB: 2048, Date: "2026-12-01",
+		Prices: map[string]catalog.Price{
+			"us-east-1": {Hour: 0.01, Day: 0.24, Source: "fixture", Date: "2026-12-01"},
+		},
+	}
 }
 
 // sampleSyncProposal mirrors internal/cmd.syncProposal's JSON shape.
@@ -194,6 +235,29 @@ func contractSamples() []sampleCase {
 			payload: []output.Field{
 				{Name: "providers", Value: []string{"aws"}},
 				{Name: "flags", Value: map[string][]string{"aws": {"--json"}}},
+			},
+		},
+		{
+			verb: "catalog list", ok: true,
+			payload: []output.Field{
+				{Name: "specs", Value: []sampleCatalogRow{{ID: "fixture-spec", InstanceType: "t4g.small", Provider: "aws", Arch: "arm64", VCPU: 2, RAMMB: 2048, PriceHour: 0.01, Source: "seed"}}},
+				{Name: "findings", Value: []output.Finding{}},
+			},
+		},
+		{
+			verb: "catalog refresh", ok: true,
+			payload: []output.Field{
+				{Name: "specs", Value: []sampleCatalogRow{{ID: "fixture-spec", InstanceType: "t4g.small", Provider: "aws", Arch: "arm64", VCPU: 2, RAMMB: 2048, PriceHour: 0.01, Source: "seed"}}},
+				{Name: "source", Value: "fixture-path.json"},
+				{Name: "findings", Value: []output.Finding{}},
+			},
+		},
+		{
+			verb: "catalog show", ok: true,
+			payload: []output.Field{
+				{Name: "spec", Value: sampleCatalogEntry()},
+				{Name: "source", Value: "seed"},
+				{Name: "findings", Value: []output.Finding{}},
 			},
 		},
 		{
@@ -337,21 +401,20 @@ func TestContractCoversAllJSONVerbs(t *testing.T) {
 	root := cmd.NewRootCmd(io.Discard, io.Discard)
 	registry := output.Registry()
 
-	// root -> registry: every root verb with --json must be registered.
-	for _, verb := range root.Commands() {
-		if verb.Flags().Lookup("json") == nil {
-			continue
-		}
-		if !registry.HasVerb(verb.Name()) {
-			t.Fatalf("verb %q is on the root with --json but has no contract entry", verb.Name())
+	// root -> registry: every root verb with --json, including a verb nested
+	// under a command group, must be registered under its full path.
+	for _, name := range jsonVerbNames(t) {
+		if !registry.HasVerb(name) {
+			t.Fatalf("verb %q is on the root with --json but has no contract entry", name)
 		}
 	}
 
 	// registry -> root: every contract verb must exist on the root and carry
-	// --json, so a stale entry cannot satisfy a new verb.
+	// --json, so a stale entry cannot satisfy a new verb. strings.Fields turns
+	// a path name such as "catalog show" into cobra's argv segments.
 	for _, verb := range registry.Verbs {
-		found, _, err := root.Find([]string{verb.Name})
-		if err != nil || found == nil || found.Name() != verb.Name {
+		found, _, err := root.Find(strings.Fields(verb.Name))
+		if err != nil || found == nil || found.Name() != verb.Name[strings.LastIndex(verb.Name, " ")+1:] {
 			t.Fatalf("registry verb %q is not on the root: %v", verb.Name, err)
 		}
 		if found.Flags().Lookup("json") == nil {
@@ -597,4 +660,63 @@ func TestUnregisteredVerbsHaveNoContractEntry(t *testing.T) {
 			t.Fatalf("verb %q carries --json on the root but has no contract entry", name)
 		}
 	}
+}
+
+// unregisteredJSONVerbs is the guard both the wave-14 exemption test and the
+// synthetic negative proof use: any command with --json whose full path is not
+// in Registry is an unpaired wire surface.
+func unregisteredJSONVerbs(root *cobra.Command, registry output.Contract) []string {
+	var names []string
+	walkJSONVerbs(root.Commands(), "", &names)
+	unpaired := make([]string, 0, len(names))
+	for _, name := range names {
+		if !registry.HasVerb(name) {
+			unpaired = append(unpaired, name)
+		}
+	}
+	return unpaired
+}
+
+// TestJSONVerbWithoutEntryIsRefused proves the guard still refuses a verb born
+// with --json and no Registry entry. The synthetic root is not the real front
+// door: it exists only to make the guard fail on a known-orphan verb.
+func TestJSONVerbWithoutEntryIsRefused(t *testing.T) {
+	root := &cobra.Command{Use: "james"}
+	orphan := &cobra.Command{Use: "orphan"}
+	orphan.Flags().Bool("json", false, "print one versioned JSON envelope")
+	root.AddCommand(orphan)
+	got := unregisteredJSONVerbs(root, output.Registry())
+	if len(got) != 1 || got[0] != "orphan" {
+		t.Fatalf("guard returned %v, want [orphan]", got)
+	}
+	if unpaired := unregisteredJSONVerbs(cmd.NewRootCmd(io.Discard, io.Discard), output.Registry()); len(unpaired) != 0 {
+		t.Fatalf("real root has unpaired JSON verbs: %v", unpaired)
+	}
+}
+
+// allRootVerbNames is the exhaustive command-tree enumeration the envelope
+// harness uses. It names nested verbs by their full path so a catalog verb is
+// classified exactly like a top-level verb.
+func allRootVerbNames(t *testing.T) []string {
+	t.Helper()
+	root := cmd.NewRootCmd(io.Discard, io.Discard)
+	names := make([]string, 0, 24)
+	var walk func([]*cobra.Command, string)
+	walk = func(commands []*cobra.Command, prefix string) {
+		for _, command := range commands {
+			switch command.Name() {
+			case "help", "completion":
+				continue
+			}
+			name := command.Name()
+			if prefix != "" {
+				name = prefix + " " + name
+			}
+			names = append(names, name)
+			walk(command.Commands(), name)
+		}
+	}
+	walk(root.Commands(), "")
+	sort.Strings(names)
+	return names
 }

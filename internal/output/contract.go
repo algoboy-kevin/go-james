@@ -41,6 +41,9 @@ type Contract struct {
 func Registry() Contract {
 	verbs := []Verb{
 		{Name: "adapters", Fields: []string{"providers", "flags"}},
+		{Name: "catalog list", Fields: []string{"specs", "findings"}},
+		{Name: "catalog refresh", Fields: []string{"specs", "source", "findings"}},
+		{Name: "catalog show", Fields: []string{"spec", "source", "findings"}},
 		{Name: "check", Fields: []string{"findings"}},
 		{Name: "doctor", Fields: []string{
 			"store_ok", "card_count", "unmanaged_count", "schema_version",

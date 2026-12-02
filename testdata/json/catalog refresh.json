@@ -1,0 +1,1 @@
+{"schema":1,"command":"catalog refresh","ok":true,"specs":[{"id":"fixture-spec","instance_type":"t4g.small","provider":"aws","arch":"arm64","vcpu":2,"ram_mb":2048,"price_hour":0.01,"source":"seed"}],"source":"fixture-path.json","findings":[]}

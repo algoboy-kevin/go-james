@@ -1,0 +1,1 @@
+{"schema":1,"command":"catalog show","ok":true,"spec":{"id":"fixture-spec","instance_type":"t4g.small","provider":"aws","arch":"arm64","vcpu":2,"ram_mb":2048,"date":"2026-12-01","prices":{"us-east-1":{"hour":0.01,"day":0.24,"source":"fixture","date":"2026-12-01"}}},"source":"seed","findings":[]}
