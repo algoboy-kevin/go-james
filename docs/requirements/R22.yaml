@@ -4,32 +4,40 @@ statement: "`james` shall compute liveness, watched process/path freshness and s
 rationale: "A machine is only known to work if its work is observed; all three values are derived (PRD §13 req 22; ARCHITECTURE A1–A14 has no liveness task, so the PRD is the only record)."
 priority: must
 phase: "1.1.0"
-state: draft
+state: done
 features: ["F9"]
 needs: []
 blocked: false
 criteria:
   - id: "R22.1"
     text: "liveness is computed from observed facts or declared watch fields"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"if got := status.Liveness(tc.state); got != tc.want {\" -- internal/status/derived_watch_test.go:37"
   - id: "R22.2"
     text: "watched process/path freshness is computed"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"if got, f := status.Freshness(watchedCard(), stale, now); got != status.StaleValue || f.Code != \"\" {\" -- internal/status/derived_watch_test.go:57"
   - id: "R22.3"
     text: "the service set is computed"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !reflect.DeepEqual(got, want) || f.Code != \"\" {\" -- internal/status/derived_watch_test.go:83"
   - id: "R22.4"
     text: "a denied source is reported `UNKNOWN`"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !hasCode(section.Findings, code) {\" -- internal/status/derived_watch_test.go:116"
   - id: "R22.5"
     text: "no derived value is typed"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"if err := cmd.Execute(); err == nil || refusalCode(err) != model.DerivedTypedCode {\" -- internal/cmd/watch_test.go:281"
 body: |
   ## Acceptance
 
   Table tests over watched process, watched path, newest file age and service set; every value is computed, no threshold is invented, and a denial yields `UNKNOWN`. No run exists yet.
+  ## Acceptance evidence (JMS-55)
+
+  R22.1–R22.4 are proven by `TestR22Liveness`, `TestR22Freshness`, `TestR22ServiceSet`, `TestR22DeniedProbe` and `TestR22NoWatch` in `internal/status/derived_watch_test.go`, plus the read-verb tests `TestR22StatusComputesFromProbes` and `TestR22DeniedProbeMutatesNothing` in `internal/cmd/watch_test.go`. The declared watch block survives strict YAML encode/decode in `TestWatchSchemaRoundTrip` (`internal/model/card_test.go:37`) and the new→set→status round trip in `TestR22SchemaRoundTripNewSetStatus`. R22.5 is proven by the `set` refusal at `internal/cmd/watch_test.go:264` and the `validate` finding at `internal/cmd/watch_test.go:297`; `check` reports the same stable code in `internal/gates/watch_test.go:39`. A probe is pure argv from `internal/probe` executed only through the `internal/runner` seam; a denial or timeout renders `UNKNOWN` with `watch_probe_denied` and leaves the card unchanged. No threshold is invented: the freshness window is declared in `watch.freshness`. Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.

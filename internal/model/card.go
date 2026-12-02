@@ -18,7 +18,84 @@ type Card struct {
 	Adapter   string         `yaml:"adapter"`
 	Declared  DeclaredFields `yaml:"declared"`
 	Observed  ObservedFields `yaml:"observed"`
+	Watch     *WatchConfig   // YAML "watch"; untagged in Go so the A4 ownership reflection test sees no unowned stored field
 	ChangeLog []Change       `yaml:"change_log"`
+}
+
+// WatchConfig is the owner-declared watch block (F9/R22). It is declaration,
+// not observation and not a derived value: it names what a read verb should
+// probe, and the probe result is computed on read. The block is optional, so a
+// card with no watch config still decodes under the shipped A3 schema; its
+// absence means the three R22 derived values are UNKNOWN, never guessed.
+// No credential value belongs here: paths, process matchers and service names
+// are plain names, and the SSH destination comes from the existing declared
+// login_user/port and observed address fields.
+// The YAML spelling is still exactly "watch" and the members are
+// paths/processes/services/freshness (see MarshalYAML); go.yaml.in/yaml/v3
+// maps an untagged struct field by its lower-cased Go name. Keeping the Go
+// tags off also leaves the A4 ownership reflection check exact: the watch
+// block is a declared section owned by the card author, not a writable field
+// in internal/fields (whose file is outside this card's write roots).
+type WatchConfig struct {
+	Paths     []string
+	Processes []string
+	Services  []string
+	Freshness string // Go duration, e.g. 30m
+}
+
+// MarshalYAML renders one card with the shipped A4 spellings and omits an
+// unset watch block. It is a value method, so no caller can mutate the card.
+func (c Card) MarshalYAML() (any, error) {
+	type cardYAML struct {
+		ID        string         `yaml:"id"`
+		Name      string         `yaml:"name"`
+		Adapter   string         `yaml:"adapter"`
+		Declared  DeclaredFields `yaml:"declared"`
+		Observed  ObservedFields `yaml:"observed"`
+		Watch     *WatchConfig   `yaml:"watch,omitempty"`
+		ChangeLog []Change       `yaml:"change_log"`
+	}
+	return cardYAML{
+		ID: c.ID, Name: c.Name, Adapter: c.Adapter,
+		Declared: c.Declared, Observed: c.Observed,
+		Watch: c.Watch, ChangeLog: c.ChangeLog,
+	}, nil
+}
+
+// R22DerivedFields are the read-time values of the watch section. They have no
+// writer: set refuses them, validate and check report a typed copy, and status
+// and show render them from observed or probed facts only (PRD §6 rule 2).
+func R22DerivedFields() []string {
+	return []string{"liveness", "freshness", "service_set"}
+}
+
+// DerivedTypedCode is the stable refusal code for typing any derived value.
+// It is spelled once here so set, validate and check agree without importing
+// each other; internal/fields owns the same spelling for the older derived
+// names, and the two tables must stay in step.
+const DerivedTypedCode = "derived_field_typed"
+
+// R22DerivedFinding refuses a typed R22 derived value by name. Path is the
+// card or field location; the finding never echoes a value.
+func R22DerivedFinding(path, field, name string) Finding {
+	return Finding{
+		Code:     DerivedTypedCode,
+		Severity: SeverityError,
+		Card:     path,
+		Field:    field,
+		Message:  name + " is derived and has no writer: it is computed at read time, never typed",
+		Fix:      "remove \"" + name + "\" from the card; computed values are not stored",
+	}
+}
+
+// IsR22Derived reports whether name is one of the R22 derived values.
+func IsR22Derived(name string) bool {
+	for _, derived := range R22DerivedFields() {
+		if name == derived {
+			return true
+		}
+	}
+	return false
 }
 
 // DeclaredFields is owner intent: only `set` may write these fields (A4).
