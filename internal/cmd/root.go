@@ -49,10 +49,13 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		newValidateVerb(),
 		newVersionCmd(),
 		// adopt is registered with the production reader and the no-clobber
-		// writer: a nil read here would refuse every instance (JMS-54). It is
-		// last so the registrations above keep the line numbers their
-		// requirement evidence cites.
+		// writer: a nil read here would refuse every instance (JMS-54).
 		NewAdoptVerb(),
+		// import-ops reads the frozen ops store through the process seam and
+		// writes through the same no-clobber writer (JMS-57). It is appended
+		// after adopt on purpose: every registration above keeps the line
+		// numbers its requirement evidence cites.
+		NewImportOpsVerb(),
 	)
 	root.InitDefaultHelpFlag()
 	root.InitDefaultHelpCmd()

@@ -43,6 +43,7 @@ func TestCheckProgramAllowlist(t *testing.T) {
 	}{
 		{"aws literal", "aws", true},
 		{"ssh literal", "ssh", true},
+		{"sqlite3 literal", "sqlite3", true},
 		{"empty", "", false},
 		{"shell", "sh", false},
 		{"bash", "bash", false},
@@ -69,6 +70,25 @@ func TestCheckProgramAllowlist(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestRejectionMessageNamesEveryProgram keeps the refusal text in step with
+// the allowlist: a user who is refused must see every program that would have
+// been accepted, and a program that was never added must not be advertised.
+func TestRejectionMessageNamesEveryProgram(t *testing.T) {
+	err := checkProgram("sh")
+	var denied ProgramNotAllowedError
+	if !errors.As(err, &denied) {
+		t.Fatalf("checkProgram(sh) = %v; want ProgramNotAllowedError", err)
+	}
+	for _, want := range []string{"aws", "ssh", "sqlite3"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("rejection message %q does not name %q", err.Error(), want)
+		}
+	}
+	if strings.Contains(err.Error(), "python") {
+		t.Errorf("rejection message %q advertises a program that is not allowlisted", err.Error())
 	}
 }
 

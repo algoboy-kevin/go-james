@@ -31,6 +31,7 @@ var nonJSONVerbs = map[string]string{
 	"ssh":        "process-seam verb: --user, --key, --port, --print, --timeout, --tty; text-only",
 	"tunnel":     "process-seam verb: --local and the ssh flags; text-only",
 	"export":     "backup verb: --out, --dry-run, --force; text-only, writes a file, never stdout",
+	"import-ops": "import verb: --dry-run; text-only, writes one card per machine",
 	"help":       "cobra-provided help",
 	"completion": "cobra-provided completion",
 }

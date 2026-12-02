@@ -684,3 +684,44 @@ func TestAdoptRegisteredOnRootTextOnly(t *testing.T) {
 		t.Errorf("adopt help = %q; want the usage line and its flags", help)
 	}
 }
+
+// TestImportOpsRegisteredOnRootTextOnly keeps JMS-57's verb inside the same
+// root-surface guard this file applies to destroy, export and adopt: exactly
+// one registration, the --dry-run flag, no --json, and help reachable through
+// NewRootCmd (the front door a user actually runs). It lives at the end of the
+// file on purpose — inserted above, it would shift the line numbers the
+// R8/R16 evidence citations point at.
+func TestImportOpsRegisteredOnRootTextOnly(t *testing.T) {
+	var out bytes.Buffer
+	root := NewRootCmd(&out, &out)
+
+	seen := 0
+	for _, command := range root.Commands() {
+		if command.Name() == "import-ops" {
+			seen++
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("import-ops appears %d time(s) on the root; want exactly 1", seen)
+	}
+	importCmd, _, err := root.Find([]string{"import-ops"})
+	if err != nil || importCmd == nil || importCmd.Name() != "import-ops" {
+		t.Fatalf("import-ops is not reachable on the root: %v", err)
+	}
+	if importCmd.Flags().Lookup("json") != nil {
+		t.Fatal("import-ops carries --json; the verb is text-only and has no contract entry")
+	}
+	if importCmd.Flags().Lookup("dry-run") == nil {
+		t.Error("import-ops on the root has no --dry-run flag")
+	}
+
+	out.Reset()
+	root.SetArgs([]string{"import-ops", "--help"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("james import-ops --help through NewRootCmd: %v", err)
+	}
+	help := out.String()
+	if !strings.Contains(help, "import-ops <path>") || !strings.Contains(help, "--dry-run") {
+		t.Errorf("import-ops help = %q; want the usage line and its flag", help)
+	}
+}

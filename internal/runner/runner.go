@@ -31,12 +31,12 @@ const (
 type ProgramNotAllowedError struct{}
 
 func (ProgramNotAllowedError) Error() string {
-	return "runner: program is not allowlisted (only aws and ssh are permitted)"
+	return "runner: program is not allowlisted (only aws, ssh and sqlite3 are permitted)"
 }
 
 // Invocation describes one process to run. Program must be a fixed literal
-// ("aws" or "ssh"); Args is an argv list, never a shell string. A Timeout <= 0
-// means 60s, and a nil Stdin means /dev/null.
+// ("aws", "ssh" or "sqlite3"); Args is an argv list, never a shell string. A
+// Timeout <= 0 means 60s, and a nil Stdin means /dev/null.
 type Invocation struct {
 	Program string
 	Args    []string
@@ -64,7 +64,7 @@ type Runner interface {
 // prove that caller text cannot select a binary without starting a process.
 func checkProgram(program string) error {
 	switch program {
-	case "aws", "ssh":
+	case "aws", "ssh", "sqlite3":
 		return nil
 	default:
 		return ProgramNotAllowedError{}

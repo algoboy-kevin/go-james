@@ -4,28 +4,53 @@ statement: "When `james import-ops` runs with a path to a frozen ops SQLite stor
 rationale: "Cutover must not lose the live machine's record, and the frozen source must stay frozen (PRD §13 req 24; ARCHITECTURE A1–A14 has no import task, so the PRD is the only record)."
 priority: should
 phase: "1.1.0"
-state: draft
+state: done
 features: ["F6"]
 needs: []
 blocked: false
 criteria:
   - id: "R24.1"
     text: "one card per machine is created under `~/.james/`"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: integration
+    evidence: '"if len(files) != 2 || files[0] != "gms-storage-1.yaml" || files[1] != "web-2.yaml" {" -- internal/cmd/importops_test.go:123'
   - id: "R24.2"
     text: "the source store is not modified"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: integration
+    evidence: '"t.Fatalf("source sha256 changed: %s -> %s", before, after)" -- internal/cmd/importops_test.go:409'
   - id: "R24.3"
     text: "an existing card is not overwritten"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: integration
+    evidence: '"if code := importOpsCode(t, err); code != importOpsCardExistsCode {" -- internal/cmd/importops_test.go:219'
   - id: "R24.4"
     text: "no credential value is copied"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: integration
+    evidence: '"if bytes.Contains(data, []byte(secret)) {" -- internal/cmd/importops_test.go:277'
 body: |
   ## Acceptance
 
-  A fixture SQLite store is read read-only; one card per machine is created, an existing card is refused, no credential is copied and counts are reported. No run exists yet.
+  A fixture SQLite store is read read-only; one card per machine is created, an existing card is refused, no credential is copied and counts are reported.
+
+  ## Transport (RULED 2026-12-02, JMS-57)
+
+  `sqlite3` executed through `internal/runner` — the third program in the allowlist (`aws`, `ssh`, `sqlite3`), recorded in R19's body and ARCHITECTURE A12.1. The argv is built by `internal/opsimport` and is always `sqlite3 -readonly file:<path>?immutable=1 ".mode json" "<select …>"`: `-readonly` plus `immutable=1` takes no write path, takes no lock and creates no `-wal`/`-shm`/`-journal` sidecar even for a WAL store; `.mode json` is the parsed output; every column is named (`select c.name, c.type, … from card c` plus the latest-incarnation join), so a source schema change cannot silently add a column. No Go database driver and no `database/sql` import exists, so R19's single-importer rule is untouched. A vendored pure-Go sqlite reader was rejected: it reopens the no-database-dependency promise for a one-time migration.
+
+  The query is `pragma user_version` (refused unless 3, the frozen schema) and one machine read. An open failure, a non-zero exit, non-JSON output, a missing column or an unknown card type is refused with a stable code (`source_unreadable`, `schema_unsupported`, `machine_without_name`, `machine_name_refused`, `unsupported_card_type`, `duplicate_card_name`, `card_exists`) before any write.
+
+  ## Mapping (JMS-57)
+
+  Card identity comes from the machine's own `card.name`, slugified with the existing `model.Slug`; a machine with no name, a credential-shaped name or one that slugifies to nothing is refused — no provider-id name is invented. `card.type` maps `ec2`→`aws`, `droplet`→`digitalocean`. Declared fields carry `purpose`, `notes`, `keep`, `key_pointer` (only when `model.IsKeyPointerPath` accepts it), `login_user`, `ssh_port` (0 when out of range) and `route`; `rate_source` is copied when it is `api`/`catalog`, else `manual`. Observed fields carry `state` (`running`→`active`, `stopped`, `terminated`→`destroyed`, `draft`; any other state is left empty rather than guessed), `address`, `size` (`size_slug`), `specs` (`<n> vCPU / <n> MiB`, unrounded) and `provider_id` (the highest-numbered incarnation). Every recorded fact gets a change-log entry whose `how` names the source path and the exact read: `james import-ops <path> (sqlite3 -readonly .mode json select …)`.
+
+  Not imported in this card: rates (the source stores REAL values), so `rate_source` stays `manual` and cost shows as unknown until `set` declares one; `last_observed_at` is not copied into the change log's `at`, so staleness is UNKNOWN rather than claimed fresh; a `mount` build tag is not mapped to `running_build`. The live store's `key_pointer` is `~/.ssh/...`, which the R23 field shape refuses, so it is dropped and counted as a non-conforming pointer (0 credentials).
+
+  ## Acceptance evidence (JMS-57, 2026-12-02)
+
+  - R24.1: `TestImportOpsCreatesOneCardPerMachine` drives the real verb against a canned source and decodes both written cards back through the strict store decoder, checking identity, declared and observed facts and the `how` on every change entry (`internal/cmd/importops_test.go:123-160`). `TestImportOpsDryRunWritesNothing` lists exactly the two paths a real run writes and leaves the store byte-identical (`:164-201`).
+  - R24.2: `TestImportOpsRealSQLiteSourceUnchanged` builds a real SQLite fixture with the system `sqlite3`, runs the production reader through `internal/runner`, and requires the source's sha256 to be identical before and after, `filepath.Glob(source+"-*")` to find no sidecar, and the second run to write nothing (`internal/cmd/importops_test.go:382-454`). It skips only when `sqlite3` is not installed; it ran on macOS in this branch.
+  - R24.3: `TestImportOpsRefusesExistingCard` pre-writes a card at the slug the import would use and requires the `card_exists` refusal, the pre-existing card unchanged, and none of the other machines written (`internal/cmd/importops_test.go:203-235`); `TestImportOpsSecondRunWritesNothing` snapshots the store, runs again and requires a byte-identical store (`:295-322`). `createNoClobber` remains the store-level backstop.
+  - R24.4: `TestImportOpsWholeFileCredentialScan` puts an AWS key id, a PEM header, a GitHub token and a `password=` value in four different source columns, then scans each written card's whole file bytes for every one of them and requires the dropped count as a number (`internal/cmd/importops_test.go:255-293`); the real-store case scans the card built from the fixture's secret columns too (`:418-424`). `TestCardForDropsCredentialShapedValues` and `TestCredentialShaped` pin the scrub in `internal/opsimport` (`internal/opsimport/opsimport_test.go:234-379`).
+
+  Front door: `TestImportOpsRegisteredOnRootTextOnly` requires exactly one registration on `NewRootCmd`, `--dry-run`, no `--json` and working help (`internal/cmd/plan_test.go:694`), and the envelope classification lists `import-ops` as text-only (`internal/output/envelope_test.go:34`). No live provider call was made; measured acceptance in PRD §15 stays UNKNOWN.
