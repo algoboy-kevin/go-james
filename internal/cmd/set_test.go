@@ -12,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/fields"
 	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/output"
@@ -343,5 +344,201 @@ func TestSetVerbValueWithEquals(t *testing.T) {
 	card, _ := decodeCard(t, path)
 	if got := declaredString(card, "notes"); got != "a=b" {
 		t.Errorf("notes=%q, want a=b", got)
+	}
+}
+
+// TestR23PointerFieldsAreDeclaredAndSetOnly proves R23.1 and R23.2: the four
+// names are declared fields, their only writer is set, and neither observe
+// nor new can put a value into them.
+func TestR23PointerFieldsAreDeclaredAndSetOnly(t *testing.T) {
+	want := []string{"key_pointer", "login_user", "port", "route"}
+	if got := model.PointerFields(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("model.PointerFields() = %v, want %v", got, want)
+	}
+	declared := reflect.TypeOf(model.DeclaredFields{})
+	for _, name := range want {
+		found := false
+		for i := 0; i < declared.NumField(); i++ {
+			if strings.Split(declared.Field(i).Tag.Get("yaml"), ",")[0] == name {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s is not a field of model.DeclaredFields", name)
+		}
+		if writer := fields.Writer(name); writer != fields.Set {
+			t.Errorf("fields.Writer(%q) = %q, want set", name, writer)
+		}
+	}
+
+	for _, name := range want {
+		t.Run("observe_"+name, func(t *testing.T) {
+			path, original := newFixture(t)
+			var out, errOut bytes.Buffer
+			reachedSink := false
+			root := &cobra.Command{Use: "james", SilenceErrors: true, SilenceUsage: true}
+			root.SetOut(&out)
+			root.SetErr(&errOut)
+			root.AddCommand(NewObserveVerb(func(o Observation) error {
+				reachedSink = true
+				return nil
+			}))
+			root.SetArgs([]string{"observe", path, name + "=hacked", "--how", "hermes ops show WEB-1"})
+			if err := root.Execute(); err == nil {
+				t.Fatal("observe accepted a declared pointer field")
+			}
+			if reachedSink {
+				t.Fatal("a refused observe reached the write sink")
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(got, original) {
+				t.Errorf("observe changed the card: err=%v equal=%v", err, bytes.Equal(got, original))
+			}
+		})
+
+		t.Run("new_"+name, func(t *testing.T) {
+			store := newTestStore(t)
+			_, _, err, plans := runNew(t, store, "--adapter", "aws", "pointer probe")
+			if err != nil || len(plans) != 1 {
+				t.Fatalf("new: err=%v plans=%d", err, len(plans))
+			}
+			var card model.Card
+			if _, findings := yamlio.Decode(plans[0].Path, plans[0].Data, &card); len(findings) != 0 {
+				t.Fatalf("new card does not strictly decode: %+v", findings)
+			}
+			for _, field := range want {
+				value := declaredString(card, field)
+				if field == "port" && value != "0" {
+					t.Errorf("new wrote port=%q, want the unset default 0", value)
+				}
+				if field != "port" && value != "" {
+					t.Errorf("new wrote %s=%q, want empty", field, value)
+				}
+			}
+			// An assignment-shaped argument is refused before any plan exists.
+			_, _, err, extra := runNew(t, newTestStore(t), "--adapter", "aws", "pointer probe", name+"=hacked")
+			if err == nil || len(extra) != 0 {
+				t.Errorf("new accepted an assignment for %s: err=%v plans=%d", name, err, len(extra))
+			}
+		})
+	}
+}
+
+// TestR23RefusesCredentialValues proves R23.3: a PEM header, an inline key,
+// a token and a user@host value are refused in every connection field with
+// the existing stable secret code, without echoing the value or writing.
+func TestR23RefusesCredentialValues(t *testing.T) {
+	const pem = "-----BEGIN OPENSSH PRIVATE KEY-----\nbXllaw-example\n-----END OPENSSH PRIVATE KEY-----"
+	const inline = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7EXAMPLEEXAMPLEEXAMPLE"
+	const token = "AKIAABCDEFGHIJKLMNOP"
+	if !adapter.SecretShaped(pem) || !inlineKeyShaped(inline) || !adapter.SecretShaped(token) {
+		t.Fatal("a test value is not credential-shaped; the refusals below would prove nothing")
+	}
+	cases := []struct {
+		name, field, value string
+	}{
+		{"pem_key_pointer", "key_pointer", pem},
+		{"inline_key_key_pointer", "key_pointer", inline},
+		{"user_at_host_key_pointer", "key_pointer", "ops@203.0.113.10"},
+		{"token_login_user", "login_user", token},
+		{"pem_login_user", "login_user", pem},
+		{"token_route", "route", "ghp_abcdefghijklmnopqrstuvwxyz0123456789"},
+		{"user_at_host_route", "route", "ops@203.0.113.10"},
+		{"token_port", "port", token},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path, original := newFixture(t)
+			stdout, stderr, code := runSet(t, path, tc.field+"="+tc.value, "--json")
+			if code != ExitFindings {
+				t.Fatalf("exit=%d, want %d; stdout=%q stderr=%q", code, ExitFindings, stdout, stderr)
+			}
+			_, payload := envelope(t, stdout)
+			f := findingOf(t, payload["error"])
+			if f.Code != adapter.SecretValueCode {
+				t.Errorf("code=%q, want %q", f.Code, adapter.SecretValueCode)
+			}
+			if strings.Contains(stdout+stderr, tc.value) {
+				t.Error("the refusal echoed the credential value")
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(got, original) {
+				t.Errorf("refused write changed the card: err=%v equal=%v", err, bytes.Equal(got, original))
+			}
+		})
+	}
+}
+
+// TestR23PortRange pins the stable range code and the 1..65535 boundaries.
+func TestR23PortRange(t *testing.T) {
+	for _, tc := range []struct{ name, value, code string }{
+		{"zero", "0", model.PortRangeCode},
+		{"above_max", "70000", model.PortRangeCode},
+		{"max_plus_one", "65536", model.PortRangeCode},
+		{"not_a_number", "abc", "invalid_value"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path, original := newFixture(t)
+			stdout, _, code := runSet(t, path, "port="+tc.value, "--json")
+			if code != ExitFindings {
+				t.Fatalf("exit=%d, want %d; stdout=%q", code, ExitFindings, stdout)
+			}
+			_, payload := envelope(t, stdout)
+			if f := findingOf(t, payload["error"]); f.Code != tc.code {
+				t.Errorf("code=%q, want %q", f.Code, tc.code)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(got, original) {
+				t.Errorf("refused write changed the card: err=%v equal=%v", err, bytes.Equal(got, original))
+			}
+		})
+	}
+	for _, value := range []string{"1", "65535"} {
+		t.Run("accept_"+value, func(t *testing.T) {
+			path, _ := newFixture(t)
+			stdout, stderr, code := runSet(t, path, "port="+value, "--json")
+			if code != ExitOK || stderr != "" {
+				t.Fatalf("exit=%d stderr=%q stdout=%q", code, stderr, stdout)
+			}
+			card, _ := decodeCard(t, path)
+			if got := declaredString(card, "port"); got != value {
+				t.Errorf("port=%q, want %q", got, value)
+			}
+		})
+	}
+}
+
+// TestR23KeyPointerIsRelative proves a pointer is a path or a provider key
+// name, never an absolute path or a traversal.
+func TestR23KeyPointerIsRelative(t *testing.T) {
+	for _, value := range []string{"/etc/ssh/id_rsa", "../outside/key", "ssh/../../key"} {
+		t.Run("refuse_"+value, func(t *testing.T) {
+			path, original := newFixture(t)
+			stdout, _, code := runSet(t, path, "key_pointer="+value, "--json")
+			if code != ExitFindings {
+				t.Fatalf("exit=%d, want %d; stdout=%q", code, ExitFindings, stdout)
+			}
+			_, payload := envelope(t, stdout)
+			if f := findingOf(t, payload["error"]); f.Code != model.KeyPointerPathCode {
+				t.Errorf("code=%q, want %q", f.Code, model.KeyPointerPathCode)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(got, original) {
+				t.Errorf("refused write changed the card: err=%v equal=%v", err, bytes.Equal(got, original))
+			}
+		})
+	}
+	for _, value := range []string{"ssh/jms-1", "aws/prod-key"} {
+		t.Run("accept_"+value, func(t *testing.T) {
+			path, _ := newFixture(t)
+			stdout, stderr, code := runSet(t, path, "key_pointer="+value, "--json")
+			if code != ExitOK || stderr != "" {
+				t.Fatalf("exit=%d stderr=%q stdout=%q", code, stderr, stdout)
+			}
+			card, _ := decodeCard(t, path)
+			if got := declaredString(card, "key_pointer"); got != value {
+				t.Errorf("key_pointer=%q, want %q", got, value)
+			}
+		})
 	}
 }

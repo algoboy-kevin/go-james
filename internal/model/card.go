@@ -1,5 +1,7 @@
 package model
 
+import "strings"
+
 // Card is the decoded shape of one machine card (ARCHITECTURE A4, PRD §6).
 // One file holds identity, adapter, declared facts, observed facts and an
 // append-only change log. It holds no derived value: cost/day, stale, mismatch
@@ -34,6 +36,53 @@ type DeclaredFields struct {
 	MonthlyRate  string `yaml:"monthly_rate"`
 	RateSource   string `yaml:"rate_source"` // api | catalog | manual
 	DesiredBuild string `yaml:"desired_build"`
+}
+
+// Stable value codes for the R23 pointer fields. The secret code lives in
+// internal/adapter because that is the existing secret guard; these two are
+// the value-shape rules that let `set` and `validate` agree on one answer.
+const (
+	PortRangeCode      = "port_out_of_range"
+	KeyPointerPathCode = "key_pointer_not_a_path"
+)
+
+// PointerFields returns the four declared connection fields pinned by R23.
+// The slice is fresh, so a caller cannot edit the contract through it.
+func PointerFields() []string {
+	return []string{"key_pointer", "login_user", "port", "route"}
+}
+
+// ValidPort reports whether n is a usable SSH port. The embedded schema
+// carries the same 1..65535 range; this pure helper keeps `set` and
+// `validate` on that range without either restating the number.
+func ValidPort(n int) bool { return n >= 1 && n <= 65535 }
+
+// IsKeyPointerPath reports whether value can be stored in key_pointer: a
+// relative path or a named provider key, never key contents (PRD §6 rule 5).
+// Absolute paths, traversal, an inline login and inline key markers are not
+// paths. Credential-content detection proper is adapter.SecretShaped's job;
+// this check is purely about the shape a pointer may take.
+func IsKeyPointerPath(value string) bool {
+	if value == "" || strings.ContainsAny(value, " 	\r\n") {
+		return false
+	}
+	if strings.HasPrefix(value, "/") || strings.HasPrefix(value, "~") || strings.Contains(value, `\`) {
+		return false
+	}
+	for _, part := range strings.Split(value, "/") {
+		if part == ".." {
+			return false
+		}
+	}
+	if strings.Contains(value, "@") {
+		return false
+	}
+	for _, marker := range []string{"-----BEGIN", "PRIVATE KEY", "ssh-rsa ", "ssh-ed25519 ", "ecdsa-sha2-"} {
+		if strings.Contains(value, marker) {
+			return false
+		}
+	}
+	return true
 }
 
 // ObservedFields is what an adapter actually saw: only `observe` may write

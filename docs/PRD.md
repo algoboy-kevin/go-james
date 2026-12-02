@@ -70,7 +70,7 @@ A **store** is a directory at `~/.james/`: config, schemas and one card per mach
 
 Rules:
 
-1. **Declared vs observed.** `set` writes declared fields; `observe` writes observed fields with `--how`. Neither may write the other's fields.
+1. **Declared vs observed.** `set` writes declared fields; `observe` writes observed fields with `--how`. Neither may write the other's fields. The four connection fields — `key_pointer`, `login_user`, `port` and `route` — are declared fields written **only** by `set`; a credential value is refused in any of them (req 23, F10).
 2. **Derived values** (cost/day, stale/mismatch, progress) are computed at read time from a named source; they are never stored as typed truth.
 3. **Evidence.** An observed value names the command or API that produced it; "I think" and "probably" are refused.
 4. **IDs are not reused.** A machine that goes away moves to a terminal `destroyed` state with a reason, not a deleted file.

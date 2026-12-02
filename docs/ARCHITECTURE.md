@@ -85,6 +85,8 @@ Package ownership (one line each; gate commands name these exact import paths) `
 
 Field names above are the carried `hermes-ops` semantics `[READ: ops:using-ops §§"Two verbs", "Money", "Never store secrets"]`; their exact james spellings are D1 (open) and are not fixed as new truth here. `internal/fields` encodes this table once. `set` writing an observed field, or `observe` writing a declared field, is **refused** with the exact retry command and no write `[READ: PRD §6 rule 1; ops:using-ops "Using the wrong verb is refused"]`. No field has two owners; derived values have no human writer at all `[READ: PRD §6 rule 2]`.
 
+The four connection fields are `key_pointer`, `login_user`, `port` and `route`. They are declared fields with `set` as their only writer; `new` and `observe` cannot write them. `key_pointer` is a relative path or a named provider key, never key contents; `port` is a number from 1 to 65535. A credential-shaped value is refused in any of the four with the existing stable `secret_value_refused` code `[READ: PRD §6 rule 1, §13 req 23; F10/R23]`. These fields were already present in `model.DeclaredFields`; R23 pins their writer and value rules without a schema version bump.
+
 **Rejected.** A union struct with nullable fields for all three classes: it hides the single-writer rule and makes the ownership drift test harder to keep exact. Storing derived state as typed truth: explicitly ruled out `[READ: PRD §§6 rule 2, 13 req 6]`.
 
 **Evidence.** Declared/observed split, `--how` requirement and refusal message `[READ: ops:using-ops]`; one-owner and no-derived-value rules `[READ: PRD §6]`.
