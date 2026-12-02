@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/algoboy-kevin/go-james/internal/catalog"
 	"github.com/algoboy-kevin/go-james/internal/ids"
 	"github.com/algoboy-kevin/go-james/internal/model"
 )
@@ -31,7 +32,7 @@ const usageNew = `james new --adapter <name> <title>`
 // machine directory at run time, so a caller that keeps every write inside a
 // temp directory can build the command with newNewVerbWith instead.
 func NewNewVerb(sink NewSink) *cobra.Command {
-	return newNewVerbWith("", listCardNames, sink)
+	return newNewVerbWithCatalog("", listCardNames, sink, "", "")
 }
 
 // newNewVerb is the package-local spelling for root registration. The parent
@@ -64,6 +65,14 @@ func NewFileSink() NewSink {
 // write sink out so a test can keep every path under t.TempDir(). An empty
 // store resolves to the fixed ~/.james path at run time.
 func newNewVerbWith(store string, list func(string) ([]string, error), sink NewSink) *cobra.Command {
+	return newNewVerbWithCatalog(store, list, sink, "", "")
+}
+
+// newNewVerbWithCatalog adds the two catalog path seams. An empty seedPath
+// means the embedded seed; an empty userPath means <store>/catalog.json. A
+// caller with temp files can inject both explicitly. The runner is not a
+// parameter: this verb has no provider path at all.
+func newNewVerbWithCatalog(store string, list func(string) ([]string, error), sink NewSink, seedPath, userPath string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           newName,
 		Short:         "scaffold one machine card with the next free id",
@@ -71,6 +80,8 @@ func newNewVerbWith(store string, list func(string) ([]string, error), sink NewS
 		SilenceUsage:  true,
 	}
 	cmd.Flags().String("adapter", "", "adapter name")
+	cmd.Flags().String("spec", "", "offline catalog spec id used to enrich the draft")
+	cmd.Flags().String("region", catalog.DefaultRegion, "region whose catalog price is declared on the draft")
 	cmd.Flags().Bool("dry-run", false, "preview writes without writing")
 	cmd.RunE = func(c *cobra.Command, args []string) error {
 		adapter, err := c.Flags().GetString("adapter")
@@ -81,7 +92,14 @@ func newNewVerbWith(store string, list func(string) ([]string, error), sink NewS
 		if err != nil {
 			return &verbError{name: newName, err: err}
 		}
-
+		specID, err := c.Flags().GetString("spec")
+		if err != nil {
+			return &verbError{name: newName, err: err}
+		}
+		region, err := c.Flags().GetString("region")
+		if err != nil {
+			return &verbError{name: newName, err: err}
+		}
 		if len(args) != 1 {
 			return newRefuse(newName, "usage",
 				"new needs exactly one title", usageNew)
@@ -106,6 +124,43 @@ func newNewVerbWith(store string, list func(string) ([]string, error), sink NewS
 		if err := checkMachinesDir(machinesDir); err != nil {
 			return newRefuse(newName, "store_unusable", err.Error(),
 				"run 'james init' to create the store")
+		}
+
+		// A spec is an offline enrichment, never a provider read. It is
+		// resolved before the id plan and the write sink, so a refusal writes
+		// nothing. An injected seed/user pair keeps tests in temp dirs.
+		var enriched map[string]string
+		if specID != "" {
+			effectiveUser := userPath
+			if effectiveUser == "" {
+				effectiveUser = filepath.Join(root, "catalog.json")
+			}
+			var cat *catalog.Catalog
+			var loadErr error
+			if seedPath != "" {
+				cat, loadErr = catalog.Load(seedPath, effectiveUser)
+			} else {
+				cat, loadErr = catalog.LoadEmbedded(effectiveUser)
+			}
+			if loadErr != nil {
+				return newRefuse(newName, "catalog_file", loadErr.Error(),
+					"run 'james catalog list' to check the offline catalog")
+			}
+			entry, ok := cat.Get(specID)
+			if !ok {
+				return newRefuse(newName, "unknown_spec",
+					fmt.Sprintf("unknown spec %q: known specs are %s", specID, strings.Join(cat.KnownIDs(), ", ")),
+					"run 'james catalog list' to choose a known spec")
+			}
+			enriched, err = catalog.Enrich(map[string]string{}, entry, region)
+			if err != nil {
+				var catalogErr *catalog.Error
+				if errors.As(err, &catalogErr) {
+					return newRefuse(newName, catalogErr.Code, catalogErr.Message, catalogErr.Fix)
+				}
+				return newRefuse(newName, "catalog_enrich_failed", err.Error(),
+					"run 'james catalog list' to check the offline catalog")
+			}
 		}
 		existing, err := list(machinesDir)
 		if err != nil {
@@ -132,7 +187,7 @@ func newNewVerbWith(store string, list func(string) ([]string, error), sink NewS
 				"check the card path and permissions, then run 'james new' again")
 		}
 
-		data, err := renderCard(plan, title)
+		data, err := renderCard(plan, title, enriched)
 		if err != nil {
 			return newRefuse(newName, "render_failed", err.Error(),
 				"try a different title and run 'james new' again")
@@ -233,9 +288,11 @@ func listCardNames(dir string) ([]string, error) {
 const rateSourceManual = "manual"
 
 // renderCard renders one card through model.Card so field spellings have one
-// owner. No value is derived: declared and observed stay empty and the change
-// log starts empty.
-func renderCard(plan ids.Result, title string) ([]byte, error) {
+// owner. With no enriched map (the default), declared and observed stay empty
+// and the change log starts empty — the original behaviour. A catalog spec
+// fills only the fields the catalog owns; every fact still comes from local
+// data, so this function performs no I/O.
+func renderCard(plan ids.Result, title string, enriched map[string]string) ([]byte, error) {
 	card := model.Card{
 		ID:        plan.ID,
 		Name:      title,
@@ -243,6 +300,22 @@ func renderCard(plan ids.Result, title string) ([]byte, error) {
 		Declared:  model.DeclaredFields{RateSource: rateSourceManual},
 		Observed:  model.ObservedFields{},
 		ChangeLog: []model.Change{},
+	}
+	if len(enriched) != 0 {
+		card.Observed.ProviderID = enriched["provider_id"]
+		card.Observed.Size = enriched["size"]
+		card.Observed.Specs = enriched["specs"]
+		if rate := enriched["hourly_rate"]; rate != "" {
+			card.Declared.HourlyRate = rate
+		}
+		if source := enriched["rate_source"]; source != "" {
+			card.Declared.RateSource = source
+		}
+		if how := enriched["how"]; how != "" {
+			card.ChangeLog = append(card.ChangeLog, model.Change{
+				Field: "size", Verb: "observe", How: how,
+			})
+		}
 	}
 	front, err := yaml.Marshal(&card)
 	if err != nil {

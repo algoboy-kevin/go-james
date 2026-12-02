@@ -3,14 +3,19 @@ package cmd
 import (
 	"bytes"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/algoboy-kevin/go-james/internal/catalog"
 	"github.com/algoboy-kevin/go-james/internal/ids"
 	"github.com/algoboy-kevin/go-james/internal/validate"
 )
@@ -19,11 +24,17 @@ import (
 // real no-clobber writer. Every path is under t.TempDir(), so no test writes
 // to the real ~/.james/.
 func runNew(t *testing.T, store string, args ...string) (stdout, stderr string, err error, plans []NewPlan) {
+	return runNewWithCatalog(t, store, "", "", args...)
+}
+
+// runNewWithCatalog injects both catalog paths so a spec test can pin the
+// offline source while keeping every write under t.TempDir().
+func runNewWithCatalog(t *testing.T, store, seedPath, userPath string, args ...string) (stdout, stderr string, err error, plans []NewPlan) {
 	t.Helper()
-	cmd := newNewVerbWith(store, listCardNames, func(p NewPlan) error {
+	cmd := newNewVerbWithCatalog(store, listCardNames, func(p NewPlan) error {
 		plans = append(plans, p)
 		return createNoClobber(p.Path, p.Data)
-	})
+	}, seedPath, userPath)
 	var out, errOut bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&errOut)
@@ -383,4 +394,183 @@ func assertNoTempFiles(t *testing.T, store string) {
 	if len(leftovers) != 0 {
 		t.Fatalf("temp files left behind: %v", leftovers)
 	}
+}
+
+// assertNoProviderPath proves structurally that the new verb cannot call a
+// provider: it neither imports the process seam nor names Refresh anywhere.
+// The behavioural zero-call assertion lives in internal/catalog's fake-runner
+// test; this one pins the command layer so the two cannot drift apart.
+func assertNoProviderPath(t *testing.T) {
+	t.Helper()
+	src, err := os.ReadFile("new.go")
+	if err != nil {
+		t.Fatalf("read new.go: %v", err)
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), "new.go", src, 0)
+	if err != nil {
+		t.Fatalf("parse new.go: %v", err)
+	}
+	for _, imp := range file.Imports {
+		if strings.Contains(imp.Path.Value, "internal/runner") {
+			t.Fatalf("new.go imports the process seam: %s", imp.Path.Value)
+		}
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if ok && sel.Sel.Name == "Refresh" {
+			t.Fatalf("new.go calls Refresh: the draft path must stay offline")
+		}
+		return true
+	})
+}
+
+// TestNewVerbWithSpecEnrichesDraft proves a known spec fills the draft's
+// identity, size and price fields entirely from the offline catalog.
+func TestNewVerbWithSpecEnrichesDraft(t *testing.T) {
+	cat, err := catalog.LoadEmbedded("")
+	if err != nil {
+		t.Fatalf("load embedded catalog: %v", err)
+	}
+	entry, ok := cat.Get("t4g.small")
+	if !ok {
+		t.Fatal("embedded catalog has no t4g.small spec")
+	}
+	price, ok := entry.Price(catalog.DefaultRegion)
+	if !ok {
+		t.Fatal("t4g.small has no default-region price")
+	}
+
+	store := newTestStore(t)
+	_, _, err, plans := runNewWithCatalog(t, store, "", "",
+		"--adapter", "aws", "--spec", "t4g.small", "prod web")
+	if err != nil {
+		t.Fatalf("new --spec: %v", err)
+	}
+	if len(plans) != 1 {
+		t.Fatalf("write plans = %d, want 1", len(plans))
+	}
+	doc := frontMatter(t, plans[0].Path)
+	observed, ok := doc["observed"].(map[string]any)
+	if !ok {
+		t.Fatalf("observed = %v", doc["observed"])
+	}
+	if observed["provider_id"] != entry.ID {
+		t.Fatalf("provider_id = %v, want %q", observed["provider_id"], entry.ID)
+	}
+	if observed["size"] != entry.InstanceType {
+		t.Fatalf("size = %v, want %q", observed["size"], entry.InstanceType)
+	}
+	specs, ok := observed["specs"].(string)
+	if !ok {
+		t.Fatalf("specs = %v", observed["specs"])
+	}
+	for _, want := range []string{"2 vCPU", "2048 MB", "arm64"} {
+		if !strings.Contains(specs, want) {
+			t.Fatalf("specs %q does not contain %q", specs, want)
+		}
+	}
+	declared, ok := doc["declared"].(map[string]any)
+	if !ok {
+		t.Fatalf("declared = %v", doc["declared"])
+	}
+	if declared["rate_source"] != "catalog" {
+		t.Fatalf("rate_source = %v, want catalog", declared["rate_source"])
+	}
+	wantRate := strconv.FormatFloat(price.Hour, 'f', -1, 64)
+	if declared["hourly_rate"] != wantRate {
+		t.Fatalf("hourly_rate = %v, want %q", declared["hourly_rate"], wantRate)
+	}
+	changes, ok := doc["change_log"].([]any)
+	if !ok || len(changes) != 1 {
+		t.Fatalf("change_log = %v, want one provenance entry", doc["change_log"])
+	}
+	change, _ := changes[0].(map[string]any)
+	if how, _ := change["how"].(string); !strings.Contains(how, "catalog:t4g.small@") {
+		t.Fatalf("change how = %v, want catalog provenance", change["how"])
+	}
+	if got := findings(t, plans[0].Path); len(got) != 0 {
+		t.Fatalf("enriched card fails validate: %v", got)
+	}
+	assertNoTempFiles(t, store)
+	assertNoProviderPath(t)
+}
+
+// TestNewVerbWithSpecUnknownRefuses pins the stable refusal and the no-write
+// guarantee for an unknown catalog id.
+func TestNewVerbWithSpecUnknownRefuses(t *testing.T) {
+	store := newTestStore(t)
+	_, stderr, err, plans := runNewWithCatalog(t, store, "", "",
+		"--adapter", "aws", "--spec", "definitely.not.a.spec", "prod web")
+	if err == nil {
+		t.Fatal("unknown spec was accepted")
+	}
+	if got := refusalCode(err); got != "unknown_spec" {
+		t.Fatalf("refusal code = %q, want unknown_spec (err %v)", got, err)
+	}
+	if !strings.Contains(stderr, "james catalog list") {
+		t.Fatalf("refusal has no fix line: %q", stderr)
+	}
+	if !strings.Contains(stderr, "t4g.small") {
+		t.Fatalf("refusal does not list known ids: %q", stderr)
+	}
+	if len(plans) != 0 {
+		t.Fatalf("a refused spec reached the sink: %+v", plans)
+	}
+	names, _ := filepath.Glob(filepath.Join(store, ids.MachinesDir, "*"))
+	if len(names) != 0 {
+		t.Fatalf("refusal wrote cards: %v", names)
+	}
+	assertNoTempFiles(t, store)
+	assertNoProviderPath(t)
+}
+
+// TestNewVerbWithSpecMissingPriceRefuses proves a missing regional price is a
+// clear refusal, not a silently blank rate on the draft.
+func TestNewVerbWithSpecMissingPriceRefuses(t *testing.T) {
+	store := newTestStore(t)
+	_, _, err, plans := runNewWithCatalog(t, store, "", "",
+		"--adapter", "aws", "--spec", "t4g.small", "--region", "no-such-region", "prod web")
+	if err == nil {
+		t.Fatal("missing regional price was accepted")
+	}
+	if got := refusalCode(err); got != "catalog_price_missing" {
+		t.Fatalf("refusal code = %q, want catalog_price_missing (err %v)", got, err)
+	}
+	if len(plans) != 0 {
+		t.Fatalf("a refused enrichment reached the sink: %+v", plans)
+	}
+	assertNoProviderPath(t)
+}
+
+// TestNewVerbWithoutSpecUnchanged proves the original path never touches the
+// catalog: the injected seed and user paths point nowhere, yet new succeeds.
+func TestNewVerbWithoutSpecUnchanged(t *testing.T) {
+	store := newTestStore(t)
+	_, _, err, plans := runNewWithCatalog(t, store,
+		filepath.Join(store, "absent-seed.json"), filepath.Join(store, "absent-user.json"),
+		"--adapter", "aws", "plain")
+	if err != nil {
+		t.Fatalf("new without --spec: %v", err)
+	}
+	if len(plans) != 1 {
+		t.Fatalf("write plans = %d, want 1", len(plans))
+	}
+	doc := frontMatter(t, plans[0].Path)
+	observed, _ := doc["observed"].(map[string]any)
+	if observed["provider_id"] != "" || observed["size"] != "" || observed["specs"] != "" {
+		t.Fatalf("draft without --spec was enriched: %v", observed)
+	}
+	declared, _ := doc["declared"].(map[string]any)
+	if declared["rate_source"] != "manual" {
+		t.Fatalf("rate_source = %v, want manual", declared["rate_source"])
+	}
+	if got := findings(t, plans[0].Path); len(got) != 0 {
+		t.Fatalf("plain card fails validate: %v", got)
+	}
+	assertNoTempFiles(t, store)
+	assertNoProviderPath(t)
 }
