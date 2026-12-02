@@ -196,12 +196,15 @@ func assignDeclared(card *model.Card, name, value string) *setProblem {
 	if problem := credentialRefusal(name, value); problem != nil {
 		return problem
 	}
-	// key_pointer names a relative path or a provider key, never contents.
+	// key_pointer names a relative or `~/`-relative path or a provider key,
+	// never contents. Existence is not checked here: a card may name a key
+	// that lives on the remote host or arrives later, so that check belongs
+	// where the file is used.
 	if name == "key_pointer" && !model.IsKeyPointerPath(value) {
 		return &setProblem{
 			Code:    model.KeyPointerPathCode,
 			Message: fmt.Sprintf("%q cannot be a relative key pointer", value),
-			Fix:     "use a relative path or a named provider key, never an absolute path or key content",
+			Fix:     "use a relative or ~/-relative path (such as ~/.ssh/id_ed25519) or a named provider key, never an absolute path or key content",
 		}
 	}
 	target := reflect.ValueOf(&card.Declared).Elem()

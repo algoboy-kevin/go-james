@@ -105,12 +105,12 @@ func TestNewTunnelVerbPrintWithoutRunner(t *testing.T) {
 // design T8 argv exactly once: fixed program literal, -N, exactly one -L whose
 // spec is one element, then -p/-i/target, with no remote command and no shell.
 func TestNewTunnelVerbRunsExactArgv(t *testing.T) {
-	fake := &tunnelRecordingRunner{result: runner.Result{RC: 0, Stdout: []byte("forwarding\n")}}
+	keyPath, fake := fixtureKeyFile(t), &tunnelRecordingRunner{result: runner.Result{RC: 0, Stdout: []byte("forwarding\n")}}
 	out, errOut, err := runTunnel(t, fake,
 		"--local", "15432:127.0.0.1:5432",
 		"--user", "ops",
 		"--port", "2200",
-		"--key", "/home/tester/.ssh/id_ed25519",
+		"--key", keyPath,
 		"203.0.113.10",
 	)
 	if err != nil {
@@ -133,7 +133,7 @@ func TestNewTunnelVerbRunsExactArgv(t *testing.T) {
 		"-N",
 		"-L", "15432:127.0.0.1:5432",
 		"-p", "2200",
-		"-i", "/home/tester/.ssh/id_ed25519",
+		"-i", keyPath,
 		"ops@203.0.113.10",
 	}
 	if !reflect.DeepEqual(inv.Args, wantArgs) {
@@ -254,7 +254,7 @@ func TestNewTunnelVerbNoSecretInArgv(t *testing.T) {
 	})
 
 	t.Run("key path appears once and never in a denial", func(t *testing.T) {
-		const keyPath = "/home/tester/.ssh/id_ed25519"
+		keyPath := fixtureKeyFile(t)
 		fake := &tunnelRecordingRunner{result: runner.Result{
 			RC: 255, Stderr: []byte("Permission denied (publickey).\n"),
 		}}
@@ -376,6 +376,82 @@ func TestNewTunnelVerbRefusals(t *testing.T) {
 			t.Fatalf("runner calls = %d, want 0", len(fake.calls))
 		}
 	})
+}
+
+// TestTunnelKeyPointerTildeExpandsAtArgv proves the tunnel verb expands a
+// `~/…` pointer at argv-build time exactly as the ssh verb does (one resolver,
+// one rule): ssh receives the absolute path, and the card keeps its portable
+// spelling. HOME is a temp directory, never the owner's.
+func TestTunnelKeyPointerTildeExpandsAtArgv(t *testing.T) {
+	home, pointer := fixtureHomeWithKey(t)
+	t.Setenv("HOME", home)
+	expanded := home + strings.TrimPrefix(pointer, "~")
+
+	fake := &tunnelRecordingRunner{result: runner.Result{RC: 0}}
+	if _, errOut, err := runTunnel(t, fake,
+		"--local", "15432:127.0.0.1:5432",
+		"--key", pointer,
+		"203.0.113.10",
+	); err != nil {
+		t.Fatalf("tunnel run with a tilde pointer: %v (stderr %q)", err, errOut)
+	}
+	if len(fake.calls) != 1 {
+		t.Fatalf("runner calls = %d, want 1", len(fake.calls))
+	}
+	argv := append([]string{fake.calls[0].Program}, fake.calls[0].Args...)
+	t.Logf("observed tunnel argv: %s", strings.Join(argv, " "))
+	if got := countTunnelArg(argv, expanded); got != 1 {
+		t.Fatalf("expanded path %q appears %d times in argv, want 1: %#v", expanded, got, argv)
+	}
+	for _, arg := range argv {
+		if strings.Contains(arg, "~") {
+			t.Fatalf("argv carries an unexpanded tilde: %q in %#v", arg, argv)
+		}
+	}
+}
+
+// TestTunnelKeyPointerMissingRefusesBeforeRunner proves the tunnel verb refuses
+// a pointer file that is not there with the same stable code as ssh, before
+// the runner is called, and never echoes the path.
+func TestTunnelKeyPointerMissingRefusesBeforeRunner(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	pointer := "~/.ssh/absent.pem"
+
+	fake := &tunnelRecordingRunner{result: runner.Result{RC: 0}}
+	_, errOut, err := runTunnel(t, fake, "--local", "15432:127.0.0.1:5432", "--key", pointer, "203.0.113.10")
+	tunnelRefusal(t, err, sshCodeKeyPointerMissing)
+	if len(fake.calls) != 0 {
+		t.Fatalf("runner calls = %d, want 0: a missing pointer never starts ssh", len(fake.calls))
+	}
+	if strings.Contains(errOut, pointer) {
+		t.Fatalf("refusal echoes the pointer: %q", errOut)
+	}
+}
+
+// fixtureKeyFile writes a throwaway file that stands in for a private key and
+// returns its absolute path. The ssh and tunnel verbs check that a file pointer
+// exists before running, so both tests need a real file; nothing reads it as
+// key material and the fake runner never starts a process.
+func fixtureKeyFile(t *testing.T) string {
+	t.Helper()
+	path := t.TempDir() + string(os.PathSeparator) + "jms-64-key.pem"
+	if err := os.WriteFile(path, []byte("not key material: a fixture\n"), 0o600); err != nil {
+		t.Fatalf("write fixture key: %v", err)
+	}
+	return path
+}
+
+// fixtureHomeWithKey is fixtureKeyFile's home-relative sibling: it returns a
+// temp home containing one key file and the `~/…` pointer a card would store
+// for it, so the tests exercise exactly the form the owner's inventory uses.
+func fixtureHomeWithKey(t *testing.T) (home, pointer string) {
+	t.Helper()
+	home = t.TempDir()
+	if err := os.WriteFile(home+string(os.PathSeparator)+"key.pem", []byte("not key material: a fixture\n"), 0o600); err != nil {
+		t.Fatalf("write fixture key: %v", err)
+	}
+	return home, "~/key.pem"
 }
 
 // TestNewTunnelVerbTextOnly proves the verb is text-only: it declares no

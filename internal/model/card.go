@@ -118,9 +118,13 @@ type DeclaredFields struct {
 // Stable value codes for the R23 pointer fields. The secret code lives in
 // internal/adapter because that is the existing secret guard; these two are
 // the value-shape rules that let `set` and `validate` agree on one answer.
+// KeyPointerMissingCode is the use-time rule: a pointer may name a file that
+// is not there yet, so the check belongs where the file is needed, never in
+// `set`.
 const (
-	PortRangeCode      = "port_out_of_range"
-	KeyPointerPathCode = "key_pointer_not_a_path"
+	PortRangeCode         = "port_out_of_range"
+	KeyPointerPathCode    = "key_pointer_not_a_path"
+	KeyPointerMissingCode = "key_pointer_missing"
 )
 
 // PointerFields returns the four declared connection fields pinned by R23.
@@ -135,15 +139,28 @@ func PointerFields() []string {
 func ValidPort(n int) bool { return n >= 1 && n <= 65535 }
 
 // IsKeyPointerPath reports whether value can be stored in key_pointer: a
-// relative path or a named provider key, never key contents (PRD §6 rule 5).
-// Absolute paths, traversal, an inline login and inline key markers are not
-// paths. Credential-content detection proper is adapter.SecretShaped's job;
-// this check is purely about the shape a pointer may take.
+// relative path (including a home-relative `~/…`) or a named provider key,
+// never key contents (PRD §6 rule 5, R23).
+//
+// An absolute path is refused because a card must not encode one machine's
+// layout: the card is portable, the machine is not. A `~/…` pointer stays in
+// the card verbatim and is expanded only when it becomes an argument
+// (ExpandKeyPointer), so no expansion is ever stored. `~user` is refused: it
+// names another account's home, which is not portable either.
+//
+// Traversal, whitespace, an inline login and inline key markers are not paths.
+// Credential-content detection proper is adapter.SecretShaped's job; this
+// check is purely about the shape a pointer may take.
 func IsKeyPointerPath(value string) bool {
 	if value == "" || strings.ContainsAny(value, " 	\r\n") {
 		return false
 	}
-	if strings.HasPrefix(value, "/") || strings.HasPrefix(value, "~") || strings.Contains(value, `\`) {
+	if strings.HasPrefix(value, "/") || strings.Contains(value, `\`) {
+		return false
+	}
+	// A leading `~` is legal only as `~/…`: `~` alone names a directory and
+	// `~user` names another account's home.
+	if strings.HasPrefix(value, "~") && !strings.HasPrefix(value, "~/") {
 		return false
 	}
 	for _, part := range strings.Split(value, "/") {
@@ -160,6 +177,50 @@ func IsKeyPointerPath(value string) bool {
 		}
 	}
 	return true
+}
+
+// KeyPointerFileRef reports whether a pointer names a file on this machine, and
+// so becomes an `-i` argument. It is a different question from
+// IsKeyPointerPath: that one asks what a CARD may store (an absolute path is
+// refused), this one asks what the CLI's own filesystem may resolve (an
+// absolute path is fine, and is exactly the authoritative plugin's rule:
+// sshrun.py:19-21, 103-104). A bare relative value is a provider key NAME that
+// ssh resolves itself, so it stays out of argv and no token or key body can
+// reach it, whatever the caller passed.
+//
+// Both questions live here so the command layer holds no second copy of
+// either rule.
+func KeyPointerFileRef(pointer string) bool {
+	switch {
+	case pointer == "":
+		return false
+	case strings.HasPrefix(pointer, "/"),
+		strings.HasPrefix(pointer, "~/"),
+		strings.HasPrefix(pointer, "./"):
+		return true
+	}
+	return false
+}
+
+// ExpandKeyPointer expands a leading `~` or `~/` to home, the way a shell
+// would have: a pointer is stored verbatim (portable) and expanded only when
+// it becomes an argv element, because `exec` runs no shell and ssh would
+// otherwise receive a literal `~`. Exactly `~` and `~/…` expand; `~user` and
+// an embedded `~` are left alone, matching Tier-1 shell behaviour for the two
+// forms the R23 shape accepts. An empty home (the platform could not name one)
+// leaves the pointer unchanged: the caller's existence check then refuses it
+// rather than running ssh with an unexpanded path.
+func ExpandKeyPointer(pointer, home string) string {
+	if home == "" {
+		return pointer
+	}
+	if pointer == "~" {
+		return home
+	}
+	if strings.HasPrefix(pointer, "~/") {
+		return home + pointer[1:]
+	}
+	return pointer
 }
 
 // ObservedFields is what an adapter actually saw: only `observe` may write

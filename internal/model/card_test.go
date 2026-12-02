@@ -77,3 +77,89 @@ func TestR22DerivedNamesAreNotStored(t *testing.T) {
 		}
 	}
 }
+
+// TestR23KeyPointerShape pins the storable pointer shape (R23, PRD §6 rule 5):
+// a relative path, including a home-relative `~/…`, passes; an absolute path,
+// `~user`, a traversal, an inline login and key contents do not. The tilde
+// form is the owner's real inventory value (JMS-57) and is stored verbatim.
+func TestR23KeyPointerShape(t *testing.T) {
+	accept := []string{
+		"keys/tokyo.pem",
+		"ssh/jms-1",
+		"./keys/tokyo.pem",
+		"~/.ssh/kevin-tailscale-tokyo.pem",
+		"~/keys/tokyo.pem",
+	}
+	for _, value := range accept {
+		if !model.IsKeyPointerPath(value) {
+			t.Errorf("IsKeyPointerPath(%q) = false; want true", value)
+		}
+	}
+	refuse := []string{
+		"",
+		"/etc/ssh/id_rsa",
+		"/abs/x.pem",
+		"~/../x.pem",
+		"~root/x.pem",
+		"~",
+		"ssh/../../key",
+		"../outside/key",
+		"ops@203.0.113.10",
+		"keys/my key.pem",
+		`keys\windows.pem`,
+		"-----BEGIN OPENSSH PRIVATE KEY-----",
+		"ssh-rsa AAAAB3NzaC1yc2EAAAA",
+	}
+	for _, value := range refuse {
+		if model.IsKeyPointerPath(value) {
+			t.Errorf("IsKeyPointerPath(%q) = true; want a refusal", value)
+		}
+	}
+}
+
+// TestKeyPointerFileRefIsTheArgvQuestion pins the second, narrower question:
+// which pointers become an `-i` argument. Unlike the storable shape, an
+// absolute path is a file here (the CLI's own filesystem, not a card), and a
+// bare relative value is a provider key NAME that ssh resolves itself.
+func TestKeyPointerFileRefIsTheArgvQuestion(t *testing.T) {
+	cases := map[string]bool{
+		"":                            false,
+		"/home/owner/.ssh/id_ed25519": true,
+		"~/.ssh/kevin-tokyo.pem":      true,
+		"./keys/tokyo.pem":            true,
+		"keys/tokyo.pem":              false,
+		"aws/prod-key":                false,
+		"~root/x.pem":                 false,
+	}
+	for value, want := range cases {
+		if got := model.KeyPointerFileRef(value); got != want {
+			t.Errorf("KeyPointerFileRef(%q) = %v; want %v", value, got, want)
+		}
+	}
+}
+
+// TestExpandKeyPointer proves expansion happens on the way to an argument and
+// only for `~` and `~/…`: `~user` is not a home-relative form, and an embedded
+// `~` is just a character. No home means no expansion, so the caller's
+// existence check refuses rather than running ssh with a literal `~`.
+func TestExpandKeyPointer(t *testing.T) {
+	const home = "/home/owner"
+	cases := map[string]string{
+		"~/.ssh/kevin-tokyo.pem":      "/home/owner/.ssh/kevin-tokyo.pem",
+		"~/keys/tokyo.pem":            "/home/owner/keys/tokyo.pem",
+		"~":                           "/home/owner",
+		"~root/x.pem":                 "~root/x.pem",
+		"keys/~tokyo.pem":             "keys/~tokyo.pem",
+		"/home/owner/.ssh/id_ed25519": "/home/owner/.ssh/id_ed25519",
+		"./keys/tokyo.pem":            "./keys/tokyo.pem",
+		"keys/tokyo.pem":              "keys/tokyo.pem",
+	}
+	for value, want := range cases {
+		if got := model.ExpandKeyPointer(value, home); got != want {
+			t.Errorf("ExpandKeyPointer(%q) = %q; want %q", value, got, want)
+		}
+	}
+	if got := model.ExpandKeyPointer("~/.ssh/x.pem", ""); got != "~/.ssh/x.pem" {
+		t.Errorf("ExpandKeyPointer with no home = %q; want the pointer unchanged", got)
+	}
+}

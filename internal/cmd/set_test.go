@@ -509,9 +509,12 @@ func TestR23PortRange(t *testing.T) {
 }
 
 // TestR23KeyPointerIsRelative proves a pointer is a path or a provider key
-// name, never an absolute path or a traversal.
+// name, never an absolute path or a traversal. A home-relative `~/…` pointer
+// is the owner's real spelling (JMS-57) and is stored verbatim: nothing is
+// expanded here, because expansion happens only when the pointer becomes an
+// argv (JMS-64).
 func TestR23KeyPointerIsRelative(t *testing.T) {
-	for _, value := range []string{"/etc/ssh/id_rsa", "../outside/key", "ssh/../../key"} {
+	for _, value := range []string{"/etc/ssh/id_rsa", "../outside/key", "ssh/../../key", "~/../outside"} {
 		t.Run("refuse_"+value, func(t *testing.T) {
 			path, original := newFixture(t)
 			stdout, _, code := runSet(t, path, "key_pointer="+value, "--json")
@@ -528,7 +531,7 @@ func TestR23KeyPointerIsRelative(t *testing.T) {
 			}
 		})
 	}
-	for _, value := range []string{"ssh/jms-1", "aws/prod-key"} {
+	for _, value := range []string{"ssh/jms-1", "aws/prod-key", "~/.ssh/kevin-tailscale-tokyo.pem"} {
 		t.Run("accept_"+value, func(t *testing.T) {
 			path, _ := newFixture(t)
 			stdout, stderr, code := runSet(t, path, "key_pointer="+value, "--json")
@@ -537,8 +540,25 @@ func TestR23KeyPointerIsRelative(t *testing.T) {
 			}
 			card, _ := decodeCard(t, path)
 			if got := declaredString(card, "key_pointer"); got != value {
-				t.Errorf("key_pointer=%q, want %q", got, value)
+				t.Errorf("key_pointer=%q, want %q stored verbatim", got, value)
 			}
 		})
+	}
+}
+
+// TestR23KeyPointerDoesNotRequireAnExistingFile proves `set` checks the
+// pointer's SHAPE only: a card may name a key that lives on the remote host or
+// arrives later, so a missing file is not a write-time error. Existence is a
+// use-time rule (key_pointer_missing), where it is actionable.
+func TestR23KeyPointerDoesNotRequireAnExistingFile(t *testing.T) {
+	const value = "~/.ssh/not-created-yet.pem"
+	path, _ := newFixture(t)
+	stdout, stderr, code := runSet(t, path, "key_pointer="+value, "--json")
+	if code != ExitOK || stderr != "" {
+		t.Fatalf("exit=%d stderr=%q stdout=%q; want the pointer stored without a file check", code, stderr, stdout)
+	}
+	card, _ := decodeCard(t, path)
+	if got := declaredString(card, "key_pointer"); got != value {
+		t.Errorf("key_pointer=%q, want %q", got, value)
 	}
 }
