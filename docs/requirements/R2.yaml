@@ -1,0 +1,29 @@
+id: "R2"
+title: "one machine per file and declared fields written only by set"
+statement: "`james` shall keep one machine per file and shall write declared fields only through `set`."
+rationale: "One file per machine and a single writer for declared fields is the ownership invariant (PRD §6 rules 1–2; ARCHITECTURE A4)."
+priority: must
+phase: "1.0.0"
+state: done
+features: ["F1"]
+needs: []
+blocked: false
+criteria:
+  - id: "R2.1"
+    text: "one machine is stored per file"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if len(plans) != 1 {\" -- internal/cmd/new_test.go:142"
+  - id: "R2.2"
+    text: "declared fields are written only through `set`"
+    state: passed
+    evidence_level: unit
+    evidence: "\"code: \"field_owner_violation\",\" -- internal/cmd/root_observe_test.go:125"
+body: |
+  ## Acceptance
+
+  A seeded store holds N cards; `set` changes one declared field and no other field; an observed field written by `set` is refused. No run exists yet.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on wave 1 commit 5e332b9. Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.
+  ## Re-evidence (JMS-51, 2026-12-02)
+  The assertion moved with the `new` suite during wave 14: `if len(plans) != 1 {` now lives at `internal/cmd/new_test.go:142`, inside the table loop of `TestNewNextFreeId`, which seeds a store and proves one write plan per invocation. Criterion text is unchanged.

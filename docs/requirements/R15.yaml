@@ -1,0 +1,27 @@
+id: "R15"
+title: "doctor reports store health and writes nothing"
+statement: "`james doctor` shall report store health and write nothing."
+rationale: "Health must be readable without a mutation; the check is read-only (PRD §13 req 15; ARCHITECTURE A7)."
+priority: should
+phase: "1.0.0"
+state: done
+features: ["F3"]
+needs: []
+blocked: false
+criteria:
+  - id: "R15.1"
+    text: "`doctor` reports store health"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !report.StoreOK || report.CardCount != 2 || report.UnmanagedCount != 1 {\" -- internal/status/dashboard_test.go:239"
+  - id: "R15.2"
+    text: "`doctor` writes nothing"
+    state: passed
+    evidence_level: unit
+    evidence: "\"assertIdentical(t, dir, before)\" -- internal/status/dashboard_test.go:272"
+body: |
+  ## Acceptance
+
+  A full `doctor` run on a seeded store leaves the store byte-identical and reports the findings it would act on. No run exists yet.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-13 #28 (1c987cf). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.

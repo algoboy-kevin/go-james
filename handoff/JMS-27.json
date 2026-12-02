@@ -1,0 +1,28 @@
+{
+  "card": "JMS-27",
+  "task_id": "t_986ac267",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/10",
+  "branch": "jms/JMS-27-david-init",
+  "base": "development",
+  "commit": "f68a76f94c1a16d0cab6937893d249b47fec0582",
+  "summary": "Ran `david init --no-agents-md --yes`, moved the 24 requirements and 11 features out of PRD prose into item files, gave ARCHITECTURE.md david front matter, and kept the PRD narrative. `david validate` is 0 problems; `david check` is 0 errors (1 warning forced by --no-agents-md); `david doctor` lists no unmanaged Markdown.",
+  "gates": "david validate: '38 files, 0 problems' (exit 0). david check: 'warning  agents_block_missing  AGENTS.md  no managed david block found' and 'check: 0 errors, 1 warnings' (exit 0) — the warning is forced by --no-agents-md plus the hand-written AGENTS.md and cannot be removed without adding the managed block (forbidden) or editing AGENTS.md (outside write roots). david doctor: 'workspace: found .', 'schema_version: 1', 'docs_root: docs', 'agents_block: absent', 'git_remote: yes', no unmanaged line (exit 0). david status: R draft=24 total=24, F planned=11 total=11, DOC current=1, C not_run=59 total=59, next 'define R1'. git status --short: empty after commit. Implementation commit: 49 files changed, 1515 insertions(+), 35 deletions(-).",
+  "not_proven": [
+    "david check does not reach 0 warnings: agents_block_missing is emitted because AGENTS.md exists without a managed block; --no-agents-md forbids adding one. Minimal decision set for the owner: accept the single warning as forced, or allow a follow-up doc-only card to add the managed block, or change david to make the check conditional.",
+    "No criterion has evidence: all 59 are not_run because no james build exists. No criterion was run, faked or weakened.",
+    "AGENTS.md:20 still says 'david init has not run here' and line 49 still gates on it; AGENTS.md was not edited (card rule). A follow-up doc-only card should correct both lines.",
+    "Feature phase has no schema key: feature.schema.json has additionalProperties: false and no phase, so david new F writes none and david validate rejects one. The phase is recorded in each F body and david list --phase does not count features.",
+    "Requirement filenames are R1.yaml, not R1-R1.yaml; david validate and check accept the stem R1 (0 problems, 0 unresolved).",
+    "No Go, test, build or CI gate ran: no Go file changed and there is no .github/workflows directory on the branch; gh pr checks 10 reports 'no checks reported on the jms/JMS-27-david-init branch'.",
+    "No owner acceptance, release tag or version cut has happened; the PRD's version plan is a plan.",
+    "D3b in docs/ARCHITECTURE.md is stale about the framework (cobra/pflag/yaml are in use); left unchanged per the card."
+  ],
+  "deviations": [
+    "Feature phase is recorded in the F body as '**Release phase:** 1.0.0/1.1.0' because the feature schema has no phase key; david validate would reject a phase field.",
+    "Requirement item files use the stem R1..R24 (david's own convention is R1-<slug>.yaml); david validate (0 problems) and check (0 unresolved) accept it.",
+    "docs/requirements/ also got docs/features/, docs/specs/, docs/reviews/ and docs/supporting/ from david init; specs and reviews are empty (no item of those kinds is in scope).",
+    "docs/ARCHITECTURE.md keeps links: [PRD.md]; david check does not validate links on DOC items, and the path is human-relative to docs/.",
+    "PRD.md section 5 still says 'No migration of the existing ops SQLite store until the model is accepted (F6 is proposed, unscoped)'; F6 is now a 1.1.0 feature item, so the sentence is stale and I left the scope alone.",
+    "handoff/JMS-27.json is a second commit after PR creation (the PR URL is unknown before creation); implementation commit is f68a76f94c1a16d0cab6937893d249b47fec0582."
+  ]
+}

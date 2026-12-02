@@ -1,0 +1,23 @@
+{
+  "card": "t_ccae9e22",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/25",
+  "branch": "jms/JMS-18-plan-actions",
+  "summary": "Plan-gated start, stop and sync --apply command objects with injected store/sink/adapter/clock; exact --plan id plus --yes is the only route to one write, stale ids are refused, and a retired machine becomes destroyed with a reason and a kept log. No delete verb, no credentials, no live cloud.",
+  "gates": "GOFLAGS=-mod=readonly GOMAXPROCS=2 go test -p 1 -count=1 ./cmd/james/ -> 'ok  github.com/algoboy-kevin/go-james/cmd/james 0.349s' exit=0; gofmt -l . -> empty exit=0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go vet -p 1 ./... -> empty exit=0; GOFLAGS=-mod=readonly GOMAXPROCS=2 go build -p 1 ./... -> empty exit=0. -race not run locally (CI owns it).",
+  "not_proven": [
+    "Root registration of the three command objects and adding --apply to sync are parent-owned at review; verbs were driven directly as cobra objects.",
+    "The real file-backed store writer (atomic rename/fsync/no-clobber) is parent-owned; only an injected recording sink and a fileSink under t.TempDir() were exercised.",
+    "No live AWS/DigitalOcean call, credential or real ~/.james store was used; the provider is a recording fake.",
+    "CI -race and the full-module go test ./... were not run locally per the card gate list and resource ticket.",
+    "Root-level A7 reporting is not proved: exitCode reuses gates.ExitCode, but internal/cmd.ExitCode recognises only unexported types in its own package; the parent must bridge the mapping.",
+    "Billing and state effects on a real provider and real store are unproved by construction (no credentials, no cloud, by card rule)."
+  ],
+  "deviations": [
+    "cmd/james is package main and imports internal/cmd, so internal/cmd/root.go cannot import these constructors back without an import cycle; the parent must transplant/adapt them into internal/cmd when wiring the root.",
+    "Refusals use the exported adapter.Refusal shape and exitCode maps through gates.ExitCode; the parent should map that type to internal/cmd exit 1 (refusalError).",
+    "sync --apply is a standalone command object taking one card argument; its billed operation is derived from the observed state proposal (active/draft -> start, stopped/destroyed -> stop). Parent owns adding --apply to sync.",
+    "--reason added to stop and sync --apply: non-empty reason means destroyed with Reason: in the preserved Markdown body and an appended change log; empty means ordinary stopped.",
+    "No --json surface was added to the new verbs; the card's acceptance did not require it.",
+    "The handoff JSON is committed separately after PR creation so it can carry the real PR URL."
+  ]
+}

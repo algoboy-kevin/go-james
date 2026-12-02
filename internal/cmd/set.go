@@ -1,0 +1,306 @@
+package cmd
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+
+	"github.com/spf13/cobra"
+	"go.yaml.in/yaml/v3"
+
+	"github.com/algoboy-kevin/go-james/internal/adapter"
+	"github.com/algoboy-kevin/go-james/internal/fields"
+	"github.com/algoboy-kevin/go-james/internal/model"
+	"github.com/algoboy-kevin/go-james/internal/output"
+	"github.com/algoboy-kevin/go-james/internal/yamlio"
+)
+
+// setName is the verb name used in envelopes and diagnostics.
+const setName = "set"
+
+// NewSetVerb builds the set command. The ownership gate is internal/fields:
+// this file never restates which verb owns a field, and a refusal happens
+// before the card is read, so a refused write cannot touch the filesystem.
+// It is exported so the root command can register it without a second root
+// being built here (the JMS-3/JMS-5 pattern).
+func NewSetVerb() *cobra.Command {
+	cmd := &cobra.Command{Use: setName, Short: "change one declared field"}
+	cmd.Flags().Bool("json", false, "print one versioned JSON envelope")
+	cmd.RunE = func(c *cobra.Command, args []string) error {
+		jsonFlag, err := c.Flags().GetBool("json")
+		if err != nil {
+			return &verbError{name: setName, err: err}
+		}
+
+		// One refusal path for both surfaces: text uses the shared
+		// refusalError, --json uses the shared schema-1 envelope. Both
+		// map to exit code 1 through ExitCode/reportError.
+		refuse := func(code, message, fix string) error {
+			refusal := &refusalError{Code: code, Message: message, Fix: fix}
+			if !jsonFlag {
+				return &verbError{name: setName, err: refusal}
+			}
+			line, err := output.BuildEnvelope(setName, false, output.Finding{
+				Code: code, Message: message, Fix: fix,
+			})
+			if err != nil {
+				return &verbError{name: setName, err: err}
+			}
+			fmt.Fprintln(c.OutOrStdout(), string(line))
+			return &verbError{name: setName, err: &exitStatus{code: ExitFindings}}
+		}
+
+		if len(args) != 2 {
+			return refuse("usage",
+				"set needs exactly one card and one <field>=<value> assignment",
+				"run 'james set <card> <field>=<value>'")
+		}
+		name, value, ok := splitAssignment(args[1])
+		if !ok {
+			return refuse("usage",
+				fmt.Sprintf("set needs a <field>=<value> assignment, got %q", args[1]),
+				"run 'james set <card> <field>=<value>'")
+		}
+
+		// A derived watch value has no writer. The refusal happens before
+		// the card is read or any byte is written, and uses the same stable
+		// code as the older A5 derived fields (internal/fields).
+		path := args[0]
+		if model.IsR22Derived(name) {
+			refusal := model.R22DerivedFinding(path, name, name)
+			return refuse(refusal.Code, refusal.Message, refusal.Fix)
+		}
+
+		// The gate comes first: fields.CheckWrite is the single source of
+		// truth for ownership, and it supplies the exact retry command.
+		if finding, refused := fields.CheckWrite(fields.Set, name); refused {
+			return refuse(finding.Code, finding.Message, finding.Fix)
+		}
+
+		data, err := readCard(path)
+		if err != nil {
+			return refuse("unreadable_card", err.Error(),
+				"check the card path and permissions, then run 'james set <card> <field>=<value>' again")
+		}
+
+		var card model.Card
+		body, strict := yamlio.Decode(path, data, &card)
+		if len(strict) != 0 {
+			f := strict[0]
+			field := f.Field
+			if field == "" {
+				field = "front_matter"
+			}
+			return refuse("invalid_card",
+				fmt.Sprintf("%s: %s: %s", field, f.Message, path), f.Fix)
+		}
+
+		if err := assignDeclared(&card, name, value); err != nil {
+			return refuse(err.Code, err.Message, err.Fix)
+		}
+		card.ChangeLog = append(card.ChangeLog, model.Change{Field: name, Verb: string(fields.Set)})
+
+		front, err := yaml.Marshal(&card)
+		if err != nil {
+			return refuse("write_failed",
+				fmt.Sprintf("cannot render card %q: %v", path, err),
+				"fix the card content and run 'james set <card> <field>=<value>' again")
+		}
+		updated := append([]byte("---\n"), front...)
+		updated = append(updated, []byte("---\n")...)
+		updated = append(updated, body...)
+		if err := writeCard(path, updated); err != nil {
+			return refuse("write_failed", err.Error(),
+				"check the card directory is writable and run 'james set <card> <field>=<value>' again")
+		}
+
+		if jsonFlag {
+			line, err := output.BuildEnvelope(setName, true, nil,
+				output.Field{Name: "card", Value: path},
+				output.Field{Name: "field", Value: name},
+				output.Field{Name: "value", Value: value})
+			if err != nil {
+				return &verbError{name: setName, err: err}
+			}
+			fmt.Fprintln(c.OutOrStdout(), string(line))
+			return nil
+		}
+		fmt.Fprintf(c.OutOrStdout(), "set: %s %s=%s\n", path, name, value)
+		return nil
+	}
+	return cmd
+}
+
+// splitAssignment takes the first '=' so a value may itself contain one.
+func splitAssignment(arg string) (name, value string, ok bool) {
+	i := strings.IndexByte(arg, '=')
+	if i <= 0 || i == len(arg)-1 {
+		return "", "", false
+	}
+	return arg[:i], arg[i+1:], true
+}
+
+// setProblem is a refusal produced while applying a value or writing a card.
+type setProblem struct {
+	Code    string
+	Message string
+	Fix     string
+}
+
+func (e *setProblem) Error() string { return e.Message }
+
+// inlineKeyShaped catches key material the shared adapter guard can miss,
+// e.g. an inline ssh key whose blob contains slashes and dots. These are
+// patterns, never credential values.
+func inlineKeyShaped(value string) bool {
+	for _, marker := range []string{"-----BEGIN", "PRIVATE KEY", "ssh-rsa ", "ssh-ed25519 ", "ecdsa-sha2-"} {
+		if strings.Contains(value, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// credentialRefusal is the R23.3 gate for the four declared connection
+// fields. It reuses the existing stable secret code so a credential value is
+// refused identically everywhere, and never echoes the value in the finding.
+func credentialRefusal(name, value string) *setProblem {
+	v := strings.TrimSpace(value)
+	shaped := adapter.SecretShaped(v) || inlineKeyShaped(v)
+	// "user@host" carries an inline login or credential; a pointer names a
+	// path, so that shape is refused in every field but a port (which must
+	// be a number).
+	if name != "port" && strings.Contains(v, "@") {
+		shaped = true
+	}
+	if !shaped {
+		return nil
+	}
+	return &setProblem{
+		Code:    adapter.SecretValueCode,
+		Message: "a credential value is refused in " + name + "; store a relative pointer or a named credential profile instead",
+		Fix:     "use a path or a named credential, never a key, token or password",
+	}
+}
+
+// assignDeclared writes one declared field using the model struct's yaml tags
+// as the spelling source. It does not keep a second list of field names: the
+// ownership table has already decided that this field belongs to set.
+func assignDeclared(card *model.Card, name, value string) *setProblem {
+	// R23.3 runs before any parse or write: a credential value is refused in
+	// every connection field, including a string where a number is expected.
+	if problem := credentialRefusal(name, value); problem != nil {
+		return problem
+	}
+	// key_pointer names a relative or `~/`-relative path, never contents.
+	// A relative pointer resolves under the ~/.james store root when it
+	// becomes an argv (JMS-65), so nothing is expanded or rewritten here.
+	// Existence is not checked here either: a card may name a key that
+	// arrives later, so that check belongs where the file is used.
+	if name == "key_pointer" && !model.IsKeyPointerPath(value) {
+		return &setProblem{
+			Code:    model.KeyPointerPathCode,
+			Message: fmt.Sprintf("%q cannot be a relative key pointer", value),
+			Fix:     "use a store-relative path (keys/id_ed25519, resolved under ~/.james) or a home-relative one (~/.ssh/id_ed25519), never an absolute path or key content",
+		}
+	}
+	target := reflect.ValueOf(&card.Declared).Elem()
+	t := target.Type()
+	for i := 0; i < t.NumField(); i++ {
+		tag := strings.Split(t.Field(i).Tag.Get("yaml"), ",")[0]
+		if tag != name {
+			continue
+		}
+		field := target.Field(i)
+		switch field.Kind() {
+		case reflect.String:
+			field.SetString(value)
+		case reflect.Bool:
+			b, err := strconv.ParseBool(value)
+			if err != nil {
+				return &setProblem{Code: "invalid_value", Message: fmt.Sprintf("%q is not a boolean value for %q", value, name),
+					Fix: "use true or false for " + name}
+			}
+			field.SetBool(b)
+		case reflect.Int:
+			n, err := strconv.Atoi(value)
+			if err != nil {
+				return &setProblem{Code: "invalid_value", Message: fmt.Sprintf("%q is not an integer value for %q", value, name),
+					Fix: "use a whole number for " + name}
+			}
+			if name == "port" && !model.ValidPort(n) {
+				return &setProblem{
+					Code:    model.PortRangeCode,
+					Message: fmt.Sprintf("%q is outside the port range 1-65535 for %q", value, name),
+					Fix:     "use a port from 1 to 65535",
+				}
+			}
+			field.SetInt(int64(n))
+		default:
+			return &setProblem{Code: "unsupported_field_type", Message: fmt.Sprintf("field %q has unsupported type %s", name, field.Kind()),
+				Fix: "add a value parser for " + name + " to the set verb"}
+		}
+		return nil
+	}
+	return &setProblem{Code: "field_not_stored", Message: fmt.Sprintf("field %q is owned by set but missing from the card model", name),
+		Fix: "add " + name + " to model.DeclaredFields and the schema"}
+}
+
+// readCard refuses directories, symlinks and non-regular files: a set write
+// must stay on the one card the owner named, not follow a link elsewhere.
+func readCard(path string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("card " + path + " is not a regular file (symlinks are refused)")
+	}
+	return os.ReadFile(path)
+}
+
+// writeCard replaces one file through a same-directory temp file, an fsync
+// and an atomic rename. The temp file is removed on every failed path.
+func writeCard(path string, data []byte) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("card " + path + " is not a regular file (symlinks are refused)")
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".james-set-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	committed := false
+	defer func() {
+		if !committed {
+			os.Remove(name)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(name, info.Mode().Perm()); err != nil {
+		return err
+	}
+	if err := os.Rename(name, path); err != nil {
+		return err
+	}
+	committed = true
+	return nil
+}

@@ -1,0 +1,53 @@
+id: "R23"
+title: "pointer fields are declared, set-only and refuse a credential value"
+statement: "`james` shall store key pointer, login user, SSH port and route as declared fields written only by `set`, and shall refuse a credential value in any of them."
+rationale: "Cutover keeps the operator's connection facts without storing secrets (PRD §13 req 23; ARCHITECTURE A1–A14 has no pointer-fields task, so the PRD is the only record)."
+priority: should
+phase: "1.1.0"
+state: done
+features: ["F10"]
+needs: []
+blocked: false
+criteria:
+  - id: "R23.1"
+    text: "key pointer, login user, SSH port and route are declared fields"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !found {\" -- internal/cmd/set_test.go:366"
+  - id: "R23.2"
+    text: "only `set` writes them"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if reachedSink {\" -- internal/cmd/set_test.go:390"
+  - id: "R23.3"
+    text: "a credential value is refused in any of them"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if f.Code != adapter.SecretValueCode {\" -- internal/cmd/set_test.go:458"
+body: |
+  ## Acceptance
+
+  `set` accepts a relative or `~/`-relative key path for each field, `observe` and `new` cannot write them, and a key/token/password-shaped value is refused.
+  ## Acceptance evidence (JMS-56)
+
+  R23.1–R23.3 are backed by the unit tests named above and the green Wave 15 gates on branch `jms/JMS-56-pointer-fields`. `set` refuses a PEM header, an inline key or a token with the existing stable `secret_value_refused` code, refuses `port 0` and `port 70000` with `port_out_of_range`, and refuses an absolute or traversing `key_pointer` with `key_pointer_not_a_path`. `validate` reports the latter two range/path rules as findings. `new` renders `port: 0` as its unset default, so `validate` treats 0 as unset there while `set` still refuses it. Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.
+  ## Amendment (JMS-64): absolute vs home-relative pointer
+
+  R23.1–R23.3 stand unchanged. This amendment records one distinction the original criterion left implicit, because the owner's real inventory stores `~/.ssh/kevin-tailscale-tokyo.pem` and the shipped rule refused it (JMS-57).
+
+  - **Accepted shape.** `key_pointer` is a relative path — store-relative (`keys/tokyo.pem`) or home-relative (`~/.ssh/kevin-tailscale-tokyo.pem`) — and nothing else. It is always a file reference: there is no provider key name, no ssh-config indirection and no key-name lookup, so a value the shape accepts is never a name something else resolves.
+  - **Refused shape.** An absolute path (`/etc/ssh/id_rsa`) is still refused with `key_pointer_not_a_path`: a card is portable between machines, so it may name the owner's home but must not encode one machine's layout. `~user` is refused for the same reason (it names another account's home), as are traversal (`../`, `~/../`), whitespace, an inline login (`@`) and inline key markers or PEM text.
+  - **Stored verbatim.** The card keeps `~/…` exactly as written. No expansion is ever stored, so the card stays readable and portable.
+  - **Resolved at use.** The `ssh` and `tunnel` verbs resolve every accepted pointer when it becomes an `-i` argument, because `exec` runs no shell: exactly `~` and `~/…` expand to the owner's home with `os.UserHomeDir()`, and a relative path resolves under the store root (`~/.james`), never the process working directory. Nothing is stored resolved.
+  - **Existence at use, never at set.** A pointer file that is missing when the pointer becomes an argv is refused with the stable code `key_pointer_missing` before any process runs. `set` does not check existence: a card may name a key that lives on the remote host or arrives later.
+  - **Import.** `import-ops` therefore keeps a row whose `key_pointer` is `~/…` (copied verbatim, counted as neither a dropped credential nor a dropped pointer) instead of dropping the owner's own data.
+
+  ## Amendment (JMS-65): one pointer rule, one `-i` set
+
+  The JMS-64 split between the storable shape (`IsKeyPointerPath`) and the argv question (`KeyPointerFileRef`) let a bare relative pointer pass `set` and `validate` and then vanish from `ssh`: the argv predicate did not recognise it, so `-i` was omitted and ssh ran with whatever the agent or config offered. The two predicates are now one rule: `model.IsKeyPointerPath` decides what a card may store, and `model.KeyPointerArgv` turns every accepted value — and only an accepted value — into the `-i` element.
+
+  - **Every accepted pointer reaches `-i`.** The argument carries `-i` followed by the resolved path for store-relative, `./`-relative and home-relative values alike, and `--print` shows the same element a run would use.
+  - **A refused value is refused, never dropped.** `james ssh` and `james tunnel` refuse a `--key` value the shape rule rejects with `key_pointer_not_a_path` before the runner starts, including an absolute path: a card can never hold one, so the flag no longer accepts one either. A credential-shaped `--key` value is refused as key contents and never echoed.
+  - **Resolution rule.** A relative pointer resolves under the store root (`~/.james`), never the process working directory, so one card names the same file from any directory; `~/…` expands to the owner's home. Both happen only at argv-build time.
+  - **Missing file.** A pointer whose resolved file is absent is still refused with `key_pointer_missing` before the runner, and the test proves runner calls = 0 for every accepted shape.
+  - **Proven by the table.** `model.KeyPointerShapes()` is the validator's own accepted-shape table; the `ssh` and `tunnel` tests iterate it, so a shape added to the validator without an `-i` proof fails the suite.

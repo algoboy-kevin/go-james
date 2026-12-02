@@ -1,0 +1,27 @@
+id: "R8"
+title: "a billed action prints a plan id and applies only with --yes and that id"
+statement: "Before any billed action, `james` shall print a plan with an id; applying it shall require `--yes` and that exact id."
+rationale: "A printed plan is the only thing the owner approves; the exact id makes the confirmation a match, not a word (PRD §7, §9 step 4; ARCHITECTURE A9)."
+priority: must
+phase: "1.0.0"
+state: done
+features: ["F4"]
+needs: []
+blocked: false
+criteria:
+  - id: "R8.1"
+    text: "a billed action prints a plan with an id"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if printed != expected {\" -- internal/cmd/plan_test.go:605"
+  - id: "R8.2"
+    text: "applying requires `--yes` and that exact id"
+    state: passed
+    evidence_level: unit
+    evidence: "\"assertRefused(t, err, \"stale_plan\", sink, a)\" -- internal/cmd/plan_test.go:303"
+body: |
+  ## Acceptance
+
+  Without `--yes --plan <id>` nothing is written; a stale or different id is refused with a fresh-plan instruction. No run exists yet.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-17 #22 (7d6358d) and JMS-18 #26 (c642ab8). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.

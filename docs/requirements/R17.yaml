@@ -1,0 +1,59 @@
+id: "R17"
+title: "an export verb produces a portable backup of the local store"
+statement: "An export verb shall produce a portable backup of the local store."
+rationale: "A local-only ledger needs an explicit, portable backup (PRD §6 rule 6; PRD §18 promotes requirement 17 to `S` at 1.1.0)."
+priority: should
+phase: "1.1.0"
+state: done
+features: ["F11"]
+needs: []
+blocked: false
+criteria:
+  - id: "R17.1"
+    text: "an export verb exists"
+    state: passed
+    evidence_level: unit
+    evidence: "\"newExportVerb(),\" -- internal/cmd/root.go:34"
+  - id: "R17.2"
+    text: "it produces a portable backup of the local store"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !bytes.Equal(a, b) {\" -- internal/cmd/export_test.go:178"
+body: |
+  ## Acceptance
+
+  A seeded store exports byte-identical card content with no derived field and no secret value.
+
+  ## Acceptance evidence (JMS-58, 2026-12-02)
+
+  `james export [--out <path>] [--dry-run] [--force]` writes one gzip-compressed tar archive of the
+  fixed `~/.james` store: every regular file, under its store-relative name, bytes unchanged. The
+  default `--out` is `./james-export-<UTC timestamp>.tar.gz` and an existing file is refused with
+  `out_exists` unless `--force` is passed. The archive is never streamed to stdout and the verb has
+  no `--json`: it is one text line on completion, classified in `nonJSONVerbs` with the other
+  text-only root verbs.
+
+  **Determinism (R17.2).** `internal/store.WriteArchive` sorts entries, writes every tar header with
+  the Unix epoch as mtime and `uid`/`gid` 0 with empty `uname`/`gname`, and emits a gzip header with
+  no name, no comment and a zero time, so two runs over one store are byte-identical. Proved by
+  `TestExportTwoRunsAreByteIdentical` (`internal/cmd/export_test.go:178`) and pinned field by field
+  in `TestWriteArchiveHeadersAreFixed` (`internal/store/archive_test.go:107`). Two runs of the built
+  binary 1.1 s apart over one fixture store produced the same SHA-256:
+  `1986d20930795a05675235bc889eb786cd50241a25b05d8f9fcc8a46a82067e3` for both archives.
+
+  **Portability.** Entry names are checked by `store.ValidateArchiveName` (no absolute path, no
+  `..`, no backslash, no uncleaned name); `TestExportArchiveIsPortableAndFaithful`
+  (`internal/cmd/export_test.go:198`) proves the entries are sorted, relative and byte-equal to the
+  store. The archive is built only from bytes read out of the store, so it adds no log, environment
+  dump or argv line and carries no credential the store did not already hold.
+
+  **Hand restore.** Untarring a fixture export into a clean directory and validating it with the same
+  binary printed `validate: no findings in 3 path(s)`, and `diff -r` between the store and the
+  restore reported no differences. (`validate` takes file paths, not a directory, so the restore is
+  validated by naming its `config.yaml` and cards.)
+
+  **Refusals.** Existing `--out` without `--force` (exit 1, `out_exists`), missing store (exit 2),
+  a symlink inside the store (exit 1, `symlink_refused`), a non-regular file (exit 1,
+  `unsupported_file`) and an unsafe relative name (exit 1, `unsafe_path`).
+
+  **Out of scope.** `import` is F6/R24; nothing here reads the archive back.

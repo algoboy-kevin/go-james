@@ -1,0 +1,32 @@
+id: "R16"
+title: "no delete: a machine moves to destroyed with a reason and keeps its log"
+statement: "A machine shall not be deleted; it shall move to `destroyed` with a reason and keep its change log."
+rationale: "Deleting destroys evidence and loses the id; a terminal state preserves both (PRD §6 rule 4; ARCHITECTURE A6, A9)."
+priority: must
+phase: "1.0.0"
+state: done
+features: ["F1"]
+needs: []
+blocked: false
+criteria:
+  - id: "R16.1"
+    text: "a machine is never deleted"
+    state: passed
+    evidence_level: unit
+    evidence: "\"t.Fatalf(\"original card file is gone: %v\", err)\" -- internal/cmd/plan_test.go:474"
+  - id: "R16.2"
+    text: "it moves to `destroyed` with a reason"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !strings.Contains(string(body), reasonBodyPrefix+\" owner retired the machine\") {\" -- internal/cmd/plan_test.go:484"
+  - id: "R16.3"
+    text: "its change log is kept"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if card.ChangeLog[0] != fx.card.ChangeLog[0] {\" -- internal/cmd/plan_test.go:490"
+body: |
+  ## Acceptance
+
+  No delete verb exists; a retired machine reaches `destroyed` with a reason and its card still holds its change log. No run exists yet.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on wave 1 commit 5e332b9 and JMS-18 #26 (c642ab8). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.

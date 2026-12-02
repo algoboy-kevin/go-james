@@ -1,0 +1,260 @@
+// Package adapter declares the one provider-neutral contract every james
+// adapter implements (ARCHITECTURE A8; PRD §8 and §13 requirement 10; R10).
+// It is a contract only: no cloud SDK, network call, credential value, clock
+// or file I/O lives here. Concrete providers call Validate before any
+// operation and return the typed results below through the same four method
+// names. The in-process AWS fake lives in aws.go; DigitalOcean is JMS-16.
+package adapter
+
+import (
+	"strings"
+
+	"github.com/algoboy-kevin/go-james/internal/propose"
+)
+
+// The operation names are the only operations an adapter may expose.
+// Every provider spells and orders them identically (A8, R10.2). Destroy is
+// additive: the four original names keep their spellings and plan ids.
+const (
+	ObserveOp = "observe"
+	ProposeOp = "propose"
+	StartOp   = "start"
+	StopOp    = "stop"
+	DestroyOp = "destroy"
+)
+
+// Operations returns the names in contract order. A fresh slice keeps the
+// contract free of package-level mutable state.
+func Operations() []string {
+	return []string{ObserveOp, ProposeOp, StartOp, StopOp, DestroyOp}
+}
+
+// The flag names are shared by every adapter. --account names a credential
+// profile or context; --region is a repeatable region id; --how names the
+// command/API that observed a fact; --plan and --yes gate the two billed
+// operations (A7, A8, A9).
+const (
+	AccountFlag = "account"
+	RegionFlag  = "region"
+	HowFlag     = "how"
+	PlanFlag    = "plan"
+	YesFlag     = "yes"
+)
+
+// Flags returns every flag an adapter accepts, in stable order (R10.3).
+func Flags() []string {
+	return []string{AccountFlag, RegionFlag, HowFlag, PlanFlag, YesFlag}
+}
+
+// RepeatableFlags returns the flags that may be passed more than once. Only
+// --region is repeatable (A7, A8).
+func RepeatableFlags() []string { return []string{RegionFlag} }
+
+// ReadOnlyOperations returns the operations that never write: observe is a
+// read-only cloud call and propose only prints changes (A8, PRD §1).
+func ReadOnlyOperations() []string { return []string{ObserveOp, ProposeOp} }
+
+// PlanGatedOperations returns the billed writes. All are two-step: a
+// printed plan id must be named back with --yes before they may act (A9).
+// Destroy is additive; start and stop keep their existing ids and order.
+func PlanGatedOperations() []string { return []string{StartOp, StopOp, DestroyOp} }
+
+// Contract is the complete public shape an adapter must expose. The slices
+// are values, not shared state: a caller cannot edit the canonical contract
+// through one adapter's copy.
+type Contract struct {
+	Operations []string
+	Flags      []string
+	Repeatable []string
+	ReadOnly   []string
+	PlanGated  []string
+}
+
+// Shared returns the canonical four-operation contract. Every adapter
+// returns this shape, which is what makes providers interchangeable (PRD
+// §15) and lets a stub third adapter run the same suite.
+func Shared() Contract {
+	return Contract{
+		Operations: Operations(),
+		Flags:      Flags(),
+		Repeatable: RepeatableFlags(),
+		ReadOnly:   ReadOnlyOperations(),
+		PlanGated:  PlanGatedOperations(),
+	}
+}
+
+// Options is the single option set every operation accepts. Account is the
+// name of a profile or context, never a key, token or password value. Regions
+// holds region ids and may be empty. How names the command or API that saw a
+// fact; it is required for observe and must carry no credential. PlanID is
+// the exact id printed by the first step; Yes is the owner's confirmation.
+// InstanceID is the exact provider id a destroy bills (the card's
+// observed.provider_id); it is empty for start and stop. Reason is the
+// owner's destroy reason; it is not part of any plan id.
+type Options struct {
+	Account string
+	Regions []string
+	How     string
+	PlanID  string
+	Yes     bool
+	// InstanceID names the one instance terminate-instances acts on.
+	InstanceID string
+	// Reason is recorded on a successful destroy; never a credential value.
+	Reason string
+}
+
+// Refusal is a pure validation error. It deliberately omits the refused
+// value: an error string can never become a second place a credential is
+// printed (A9, A12).
+type Refusal struct {
+	Code    string
+	Field   string
+	Message string
+	Fix     string
+}
+
+func (r Refusal) Error() string { return r.Code + ": " + r.Message }
+
+// Stable refusal codes, shared by every adapter.
+const (
+	UnknownOperationCode     = "unknown_operation"
+	AccountRequiredCode      = "account_required"
+	SecretValueCode          = "secret_value_refused"
+	HowRequiredCode          = "how_required"
+	PlanIDRequiredCode       = "plan_id_required"
+	ConfirmationRequiredCode = "confirmation_required"
+)
+
+// Validate is the pure gate every implementation calls before an operation.
+// It enforces the named-account rule, the repeatable-region shape, a truthful
+// secret-free --how, and the two-step plan gate for start, stop and destroy. It reads
+// no clock, file or network and writes nothing.
+func Validate(op string, opt Options) error {
+	switch op {
+	case ObserveOp, ProposeOp, StartOp, StopOp, DestroyOp:
+	default:
+		return Refusal{UnknownOperationCode, "operation", "unknown operation", "use observe, propose, start, stop or destroy"}
+	}
+
+	if strings.TrimSpace(opt.Account) == "" {
+		return Refusal{AccountRequiredCode, AccountFlag, "--account must name a credential profile or context", "pass --account <name>"}
+	}
+	if SecretShaped(opt.Account) {
+		return secretRefusal(AccountFlag)
+	}
+	for _, region := range opt.Regions {
+		if SecretShaped(region) {
+			return secretRefusal(RegionFlag)
+		}
+	}
+	if strings.TrimSpace(opt.How) == "" {
+		if op == ObserveOp {
+			return Refusal{HowRequiredCode, HowFlag, "an observation without a source is refused", "pass --how <command or API>"}
+		}
+	} else {
+		for _, word := range strings.Fields(opt.How) {
+			if SecretShaped(word) {
+				return secretRefusal(HowFlag)
+			}
+		}
+	}
+
+	if op == StartOp || op == StopOp || op == DestroyOp {
+		if strings.TrimSpace(opt.PlanID) == "" {
+			return Refusal{PlanIDRequiredCode, PlanFlag, "a billed action requires the exact printed plan id", "print a plan first, then pass --plan <id>"}
+		}
+		if !opt.Yes {
+			return Refusal{ConfirmationRequiredCode, YesFlag, "the owner must confirm the exact plan", "pass --yes with the same --plan <id>"}
+		}
+	}
+	return nil
+}
+
+func secretRefusal(field string) Refusal {
+	return Refusal{
+		Code:    SecretValueCode,
+		Field:   field,
+		Message: "a credential value is refused; use a named profile or context",
+		Fix:     "pass a name such as --account <profile>, never a key, token or password",
+	}
+}
+
+// SecretShaped reports whether a value looks like a credential rather than a
+// human-chosen name. The prefixes are patterns, never credential values. The
+// generic rule catches a long unbroken mixed-case-and-digit token while
+// allowing ordinary profile names and region ids such as "us-east-1".
+func SecretShaped(value string) bool {
+	v := strings.TrimSpace(value)
+	if v == "" {
+		return false
+	}
+	for _, prefix := range []string{"AKIA", "ASIA", "ghp_", "gho_", "github_pat_", "sk-", "xoxb-", "xoxp-", "-----BEGIN"} {
+		if strings.HasPrefix(v, prefix) {
+			return true
+		}
+	}
+	if len(v) < 24 || strings.ContainsAny(v, " \t\r\n/:=.") {
+		return false
+	}
+	var upper, lower, digit bool
+	for _, r := range v {
+		switch {
+		case r >= 'A' && r <= 'Z':
+			upper = true
+		case r >= 'a' && r <= 'z':
+			lower = true
+		case r >= '0' && r <= '9':
+			digit = true
+		}
+	}
+	return upper && lower && digit
+}
+
+// Observation is what one read-only observe call saw, plus the command or API
+// that saw it. Facts are keyed by the card field names owned by observe (A4).
+type Observation struct {
+	Facts map[string]string
+	How   string
+}
+
+// Validate refuses an observation with no source or a secret-shaped source
+// token, so an unverified or unsafe read cannot reach a card.
+func (o Observation) Validate() error {
+	if strings.TrimSpace(o.How) == "" {
+		return Refusal{HowRequiredCode, HowFlag, "an observation without a source is refused", "pass --how <command or API>"}
+	}
+	for _, word := range strings.Fields(o.How) {
+		if SecretShaped(word) {
+			return secretRefusal(HowFlag)
+		}
+	}
+	return nil
+}
+
+// Proposal is one proposed field change plus the read that produced it. No
+// implementation in this package applies a proposal.
+type Proposal struct {
+	propose.Change
+}
+
+// Plan is the printed first step of a billed action. ID must be named back
+// exactly with --yes in the second step; Operation is start or stop. No
+// implementation in this package performs the write.
+type Plan struct {
+	ID        string
+	Operation string
+	Summary   string
+	Proposals []Proposal
+}
+
+// Adapter is the contract. Every provider, including a stub third provider
+// in tests, implements exactly these methods and returns the same Contract.
+// Destroy is additive; the four original methods are unchanged.
+type Adapter interface {
+	Contract() Contract
+	Observe(Options) (Observation, error)
+	Propose(Options) ([]Proposal, error)
+	Start(Options) (Plan, error)
+	Stop(Options) (Plan, error)
+	Destroy(Options) (Plan, error)
+}

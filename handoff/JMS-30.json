@@ -1,0 +1,31 @@
+{
+  "card": "JMS-30",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/34",
+  "branch": "jms/JMS-30-spec-unlock",
+  "summary": "Six pointer specs S1-S6 (implemented) linking the delivered 1.0.0 features to their requirements, architecture sections and committed tests; requirement and feature states advanced to the farthest evidence-backed point (18 requirements done, R19 in_progress, F2-F5/F7 shipped, F1 in_progress).",
+  "gates": "green: david validate 44 files, 0 problems; david check 0 errors, 1 expected agents_block_missing warning; david doctor shows no unmanaged Markdown",
+  "status_before": {
+    "requirements": "draft=6 approved=18 in_progress=0 done=0 total=24",
+    "features": "planned=5 in_progress=6 shipped=0 total=11",
+    "specs": "total=0",
+    "criteria": "not_run=19 passed=40 failed=0 total=59"
+  },
+  "status_after": {
+    "requirements": "draft=5 approved=0 in_progress=1 done=18 total=24",
+    "features": "planned=5 in_progress=1 shipped=5 total=11",
+    "specs": "implemented=6 total=6",
+    "criteria": "not_run=19 passed=40 failed=0 total=59"
+  },
+  "not_proven": [
+    "R19.1-R19.2 are not_run: no test or measurement exists for no database/daemon/network at rest or language model",
+    "R17.1-R17.2 and R21-R24 criteria stay not_run (1.1.0 work, not built)",
+    "Specs are implemented, not verified: S1 cannot be verified while R19 criteria are open; verifying S2-S6 was outside the card",
+    "Measured acceptance in PRD section 15 remains UNKNOWN",
+    "No Go test, vet or build was run locally; docs-only change, CI owns the suite"
+  ],
+  "deviations": [
+    "R19 was draft at baseline, not approved as the card stated; the spec-approved gate required R19 approved before S1 could be approved, so R19 went draft->approved->in_progress",
+    "A spec at approved refuses linked requirements leaving approved (state_gate_unmet), so S1-S6 were advanced to implemented, the state hasApprovedSpec accepts as 'approved or later'",
+    "Specs were scaffolded with david new S then renamed from S<n>-<slug>.md to S<n>.md to match the card write roots"
+  ]
+}

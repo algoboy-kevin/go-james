@@ -1,0 +1,46 @@
+id: "R25"
+title: "the AWS CLI adapter reads EC2 instances through the resolved AWS profile (default when none is configured)"
+statement: "When `james sync --adapter aws` runs, the system shall call `aws --profile <resolved account> --region <region> ec2 describe-instances --output json`, where the resolved account is an explicit `--account`, else the `account` of the store config's adapter whose name is `aws`, else `default`; it shall parse the returned instances into observed card fields, and report denied reads as UNKNOWN instead of absence."
+rationale: "Owner ruling 2026-12-01 amended D6 from direct API reads to the AWS CLI using the default profile; the old hermes-ops plugin already used this process boundary (JMS-38). Amended by JMS-68 (2026-12-02): the profile is a name resolved once per command from --account or `~/.james/config.yaml`, so an owner configures `kevin` once instead of passing `--account` on every call; `default` remains the fallback and no credential value is ever stored or passed."
+priority: must
+phase: "1.1.0"
+state: done
+features: ["F12"]
+needs: []
+blocked: false
+criteria:
+  - id: "R25.1"
+    text: "a read of one EC2 instance issues exactly `aws --profile <resolved account> --region <region> ec2 describe-instances --instance-ids <id> --output json` as an argv list, never a shell string, and the argv carries no `--account` flag"
+    state: passed
+    evidence_level: integration
+    evidence: '"want := "--profile kevin --region ap-northeast-1 ec2 describe-instances " +" -- internal/cmd/account_test.go:232'
+  - id: "R25.2"
+    text: "the CLI JSON becomes the card's observed facts (provider_id, state, address, size) and the recorded --how is the argv the read actually ran"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !reflect.DeepEqual(obs.Facts, wantFacts) {\" -- internal/adapter/aws_test.go:88"
+  - id: "R25.3"
+    text: "a denied read is reported at the front door as a `[denied_read]` UNKNOWN warning and never as an absent or stopped machine"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !strings.Contains(stdout, \"[denied_read]\") || !strings.Contains(stdout, \"UNKNOWN\") {\" -- internal/cmd/sync_test.go:537"
+  - id: "R25.4"
+    text: "an instance the account does not list is a distinct not-found failure, never an empty observation that could clear a card"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !errors.Is(err, adapter.ErrInstanceNotFound) {\" -- internal/adapter/aws_test.go:188"
+body: |
+  ## Acceptance
+
+  The AWS CLI path is proven with an injected fake runner: no unit test starts a process or reaches AWS, and no live permission result is claimed. One real-binary check runs the built `james` against a fake `aws` on `PATH`.
+
+  - R25.1: `TestBinarySyncUsesConfiguredProfile` builds `cmd/james`, points `HOME` at a scratch store whose `config.yaml` names `kevin`, runs `james sync --adapter aws --region ap-northeast-1 --json` with no `--account`, and asserts the exact argv the fake `aws` recorded (`internal/cmd/account_test.go:232`). `TestSyncUsesConfiguredAccount` pins the same argv through the front door, `TestSyncExplicitAccountOverridesConfig` proves `--account` wins over the config, and `TestResolveAccountPrecedence` pins the flag → config → `default` order. `TestAWSRunnerUsesConfiguredProfile` pins the adapter read under `kevin`, and `TestDescribeInstancesArgsGolden` (`internal/awscli/awscli_test.go:96`) still pins the pure default-profile builder.
+  - R25.2: `TestAWSRunnerReadsThroughCLI` compares the parsed facts and the `--how` the read ran; `TestParseDescribeGolden` (`internal/awscli/awscli_test.go:206`) pins the JSON parse.
+  - R25.3: `TestSyncReadsAWSThroughTheCLIWiring` and `TestSyncPermissionDeniedLeavesCardByteIdentical` drive the real adapter through the front door; the denial is `[denied_read]`/`UNKNOWN` and the card bytes are unchanged (`internal/cmd/sync_test.go:548`). The stable code is asserted at `internal/adapter/aws_test.go:133`.
+  - R25.4: an unlisted instance is `ErrInstanceNotFound`, never an observation with an empty state; the front door turns it into an "instance not found" failure without writing (`internal/cmd/sync_test.go:580`).
+
+  ## Resolved profile (JMS-68, 2026-12-02)
+
+  The profile is no longer a fixed literal. `internal/cmd/account.go` resolves it once per command: an explicit `--account`, else `adapters[name=aws].account` from `~/.james/config.yaml`, else `model.DefaultAdapterAccount` (`default`). The resolved name is what `adapter.NewAdapter` receives and what `internal/awscli` writes into the `--profile` slot, so a store that configures `kevin` reads and bills `kevin` without a flag. `awscli.ValidProfile` keeps the name rule (no secret, no whitespace, no path or shell metacharacter); a value that fails it is `profile_name_invalid` before any argv exists, and a credential-shaped value is `secret_value_refused`. `james validate` applies both rules to the config file itself and never echoes the refused value. `ssh` and `tunnel` take host/key/user and gained no account default.
+
+  Scope note: the read verb that consumes this adapter is `sync` (R7), which is read-only by design. `check` and `list` are store-only at HEAD; that gap belongs to R26, not here.

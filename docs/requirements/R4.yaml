@@ -1,0 +1,27 @@
+id: "R4"
+title: "validate reports every invalid card with path, field and fix and exits non-zero"
+statement: "When `validate` runs, `james` shall report every invalid card with path, field and fix and exit non-zero."
+rationale: "An agent must be able to repair a card from the report alone (PRD §7; ARCHITECTURE A6)."
+priority: must
+phase: "1.0.0"
+state: done
+features: ["F1", "F3"]
+needs: []
+blocked: false
+criteria:
+  - id: "R4.1"
+    text: "every invalid card is reported with path, field and fix"
+    state: passed
+    evidence_level: unit
+    evidence: "\"for _, want := range []string{bad, \"declared.rate_source\", \"enum_violation\", \"fix:\"} {\" -- internal/validate/validate_test.go:297"
+  - id: "R4.2"
+    text: "`validate` exits non-zero on an invalid card"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if code != cmd.ExitFindings || code == cmd.ExitOK {\" -- internal/validate/validate_test.go:294"
+body: |
+  ## Acceptance
+
+  A seeded invalid card yields path, field and fix and a non-zero exit; a valid store exits zero. No run exists yet.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on wave 1 commit 5e332b9. Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.

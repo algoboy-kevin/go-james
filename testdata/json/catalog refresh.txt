@@ -1,0 +1,1 @@
+schema=1 command=catalog refresh ok=true fields=specs,source,findings

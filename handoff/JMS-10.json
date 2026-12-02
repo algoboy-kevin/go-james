@@ -1,0 +1,26 @@
+{
+  "card": "JMS-10",
+  "task_id": "t_e4cff222",
+  "pr": "https://github.com/algoboy-kevin/go-james/pull/5",
+  "branch": "jms/JMS-10-observe",
+  "base": "wave/1-ledger",
+  "commit": "6783425a016e9672bed114b2e6c3e6e92554becf",
+  "summary": "Bound the observe verb to a required truthful --how and the single-writer ownership table, plus a pure evidence resolver that parses a quoted command/API reference and returns path/field/fix findings. Missing, guessed and non-reference --how and declared/unknown/derived fields are refused before the injected write sink; a clean observation writes exactly one observed field and one change-log entry.",
+  "gates": "green: gofmt -l . (empty, exit 0); GOFLAGS=-mod=readonly GOMAXPROCS=2 go vet ./... (empty, exit 0); GOFLAGS=-mod=readonly GOMAXPROCS=2 go build ./... (empty, exit 0); GOFLAGS=-mod=readonly GOMAXPROCS=2 go test -p 1 -count=1 ./internal/gates/ ./cmd/james/ -> ok internal/gates 0.234s, ok cmd/james 0.253s, exit 0. A11 named tests TestObserveRequiresHow and TestHowRejectsGuess pass with all 8 guess subtests. Baseline before edits: gofmt/vet/build empty, existing package tests ok, internal/gates absent. Mutation proof: disabling the evidence gate in Gate produced RED (TestObserveRequiresHow and TestHowRejectsGuess failed, 8 guess subtests, exit 1); restoring produced GREEN and an empty git diff --stat.",
+  "not_proven": [
+    "observe is NOT registered on root: cmd/james/root.go is outside this card's write roots and was not edited; the bootstrap newJSONVerb(\"observe\", ...) stub is still registered. Parent must replace it with newObserveVerb() and add a reachability test, as for validate. The command itself is proved end-to-end on a fresh cobra root.",
+    "No store write implementation exists: Apply proves no-write-on-refusal and only-observed-fields-change on an in-memory model.Card, and the command's injected ObserveSink is called zero times on refusal and once on success. No card bytes were read or written by the command.",
+    "go test -race ./... was not run locally (CI-only gate per the card); no -race was used.",
+    "CI check result was not yet read at PR creation; gh pr checks follows the handoff file.",
+    "The guess-marker list and accepted command/API reference form are A5/D1 design choices, not an owner ruling; the resolver does not re-run or verify the named call, only that a reference is named.",
+    "No cloud call, network, database, daemon, board change, merge, david init or credential value was used"
+  ],
+  "deviations": [
+    "NewObserveVerb is exported and takes an ObserveSink; a package-local no-arg newObserveVerb() alias exists for root registration (mirrors NewValidateVerb).",
+    "Handoff JSON is committed in a second commit after PR creation so it can carry the real PR URL; implementation commit is 6783425a016e9672bed114b2e6c3e6e92554becf (JMS-4/5/6 precedent).",
+    "Text findings from Gate are printed to stdout with path/field/code/fix and an A7 exit-1 status, matching validate; argument-level refusals use the shared refusalError on stderr.",
+    "--adapter is bound to match root.go's flag surface but is unused until an adapter layer exists.",
+    "An initial experiment disabling only the guess-marker loop stayed GREEN because the command/API parser independently rejects that free text; it was reverted and the real mutation proof disabled the evidence gate in Gate.",
+    "go.mod and go.sum were left untouched; no dependency was added and no mod init/get/tidy was run"
+  ]
+}

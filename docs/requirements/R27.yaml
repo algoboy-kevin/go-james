@@ -1,0 +1,43 @@
+id: "R27"
+title: "start and stop are plan-gated AWS CLI calls with explicit permission errors"
+statement: "When `james start` or `james stop` is confirmed with an exact plan id and --yes, the system shall call the corresponding AWS CLI command; a policy or rights refusal shall be a clear stable-code error and shall not mutate the card."
+rationale: "Owner expects start/stop on the configured AWS profile and requires explicit errors when policy denies the call (JMS-38 ruling). Amended by JMS-68 (2026-12-02): the profile is resolved per command (--account, else the store config's aws account, else `default`), so the billed argv names the same profile the read used."
+priority: must
+phase: "1.1.0"
+state: done
+features: ["F12"]
+needs: []
+blocked: false
+criteria:
+  - id: "R27.1"
+    text: "with the plan gate confirmed, start and stop issue exactly `aws --profile <resolved account> --region <region> ec2 start-instances|stop-instances --instance-ids <id> --output json` through the CLI seam"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !reflect.DeepEqual(fake.calls[1].Args, wantStart[1:]) {\" -- internal/adapter/aws_lifecycle_test.go:288"
+  - id: "R27.2"
+    text: "a missing plan id or a missing --yes is refused with the shared stable code before any provider argv exists and with zero provider calls"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if len(fake.calls) != 0 {\" -- internal/adapter/aws_lifecycle_test.go:135"
+  - id: "R27.3"
+    text: "a policy refusal is the stable `provider_permission_denied` code, carries no provider text, makes no retry and returns no applicable plan"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if refusal.Code != awscli.CodePermission {\" -- internal/adapter/aws_lifecycle_test.go:165"
+  - id: "R27.4"
+    text: "a denied start or stop leaves the card byte-identical"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !bytes.Equal(before, after) {\" -- internal/cmd/start_test.go:152"
+body: |
+  ## Acceptance
+
+  `TestLifecycleStartBillsThroughRunner` and `TestLifecycleStopBillsThroughRunner` pin the describe-then-act argv with an injected fake runner; `TestLifecyclePlanGateIntact` proves no argv is built before both gates (`internal/adapter/aws_lifecycle_test.go:135`); `TestLifecyclePermissionDeniedIsStableAndWritesNothing` proves the denial is `provider_permission_denied`, echoes no provider text, does not retry and returns an empty plan (`internal/adapter/aws_lifecycle_test.go:171`). `TestLifecycleDenialsCarryStableCodes` covers the generic, not-found, timeout, spawn and bad-JSON outcomes.
+
+  ## Byte identity for a denied billed start/stop (JMS-61)
+
+  R27.4 is `passed`. `TestStartStopProviderRefusalsNoWrite` (`internal/cmd/start_test.go`) drives the real `start` and `stop` command objects against an `adapter.AWS` whose injected runner answers every `describe-instances` with the one-instance payload and refuses the billed call. Four cases cover both verbs: start and stop against `provider_permission_denied`, start against `aws_timeout`, stop against `aws_spawn_failed`.
+
+  Each case prints the plan, captures the card bytes, applies the exact printed plan id with `--yes`, and asserts three things: the apply returns the shared refusal shape with the stable code, the sink recorded zero writes, and the store's bytes are unchanged. It also asserts the refused attempt issued exactly one `start-instances`/`stop-instances` argv with the fixture's instance id and region, so a case cannot pass by refusing before the provider was ever called.
+
+  The sink in this test is the file sink over the fixture's own root, not an in-memory recorder: a stray write would mutate the exact file `store.Read` returns, which is what makes the byte comparison load-bearing. The test was proven discriminating by moving the sink write ahead of the billed call in `internal/cmd/start.go` (the shape of the bug R27.4 forbids): all four subtests went red on the zero-write assertion, and the byte comparison went red on its own with the write-count check disabled. The edit was reverted; no production file is part of this change.

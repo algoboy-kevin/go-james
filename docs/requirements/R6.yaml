@@ -1,0 +1,27 @@
+id: "R6"
+title: "cost, staleness and mismatch computed from a named source"
+statement: "`james` shall compute cost, staleness and mismatch from a named source and shall never store a guessed rate."
+rationale: "A second truth is forbidden; derived values are computed at read time from a named source (PRD §6 rule 2, §7; ARCHITECTURE A5)."
+priority: must
+phase: "1.0.0"
+state: done
+features: ["F1", "F3"]
+needs: []
+blocked: false
+criteria:
+  - id: "R6.1"
+    text: "cost, staleness and mismatch are computed from a named source"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if costA != \"2.40\" || costC != status.Unknown {\" -- internal/status/dashboard_test.go:203"
+  - id: "R6.2"
+    text: "no guessed rate is stored"
+    state: passed
+    evidence_level: unit
+    evidence: "\"t.Errorf(\"%s schema carries derived field %q\", section.name, derived)\" -- internal/status/derived_test.go:279"
+body: |
+  ## Acceptance
+
+  No rate value is invented: a card without a named source prints `?`. No typed cost, staleness or mismatch field exists in a card. No run exists yet.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-11 #14 (0f54b5c). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.

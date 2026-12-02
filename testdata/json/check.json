@@ -1,0 +1,1 @@
+{"schema":1,"command":"check","ok":true,"findings":[{"code":"fixture_code","message":"fixture message","fix":"fixture fix"}]}

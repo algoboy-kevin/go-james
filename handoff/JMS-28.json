@@ -1,0 +1,16 @@
+{
+  "card": "JMS-28",
+  "task_id": "t_e80f1e18",
+  "summary": "Corrected stale david-init and D3b statements in AGENTS.md, docs/ARCHITECTURE.md and docs/PRD.md under the owner's 2026-12-01 'okay do it' approval; no managed david block, no new decision, no code or requirement restatement.",
+  "gates": "david validate: 38 files, 0 problems; david check: 0 errors, 1 accepted warning (agents_block_missing); david doctor: no unmanaged Markdown; grep for managed david markers in AGENTS.md: no output; go test -p 1 -count=1 ./internal/output/: ok; git status: only JMS-28 write roots plus handoff/JMS-28.json.",
+  "not_proved": [
+    "No release tag or owner acceptance; JMS-29 tracks the acceptance-status walk.",
+    "No managed david block was added; --no-agents-md remains the standing choice.",
+    "No new requirement or criterion was written; R/F states remain for JMS-29."
+  ],
+  "deviations": [
+    "Owner approval for the hand-written AGENTS.md edit was recorded as a RULING comment before the edit.",
+    "JMS-22 review fix: docs/json-contract.md gained DOC4 front matter and internal/output/viewer_test.go learned to read the body block; merged separately as PR #33 because AGENTS.md requires a PR for code changes."
+  ],
+  "model": "parent-owned (no child dispatch)"
+}

@@ -1,0 +1,27 @@
+id: "R12"
+title: "every read verb supports --json with a versioned shape"
+statement: "Every read verb shall support `--json` with a documented versioned shape."
+rationale: "The viewer renders `james --json` and owns no facts, so the shape must be frozen and versioned (PRD §10, §11, §13 req 12; ARCHITECTURE A7)."
+priority: must
+phase: "1.0.0"
+state: done
+features: ["F5"]
+needs: []
+blocked: false
+criteria:
+  - id: "R12.1"
+    text: "every read verb supports `--json`"
+    state: passed
+    evidence_level: unit
+    evidence: "\"t.Errorf(\"%s --json did not emit one envelope: %v; stdout=%q stderr=%q\", name, err, stdout.String(), stderr.String())\" -- internal/cmd/root_readmodel_test.go:33"
+  - id: "R12.2"
+    text: "the `--json` shape is documented and versioned"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if version != output.SchemaVersion {\" -- internal/output/viewer_test.go:216"
+body: |
+  ## Acceptance
+
+  A harness enumerates the root command and applies the envelope to every read verb; the shape is pinned in a golden file. No run exists yet.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-3 (2219071d), JMS-20 #30 (b211b6f), JMS-22 #32 (4390894). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.

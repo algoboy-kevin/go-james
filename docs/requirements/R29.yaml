@@ -1,0 +1,50 @@
+id: "R29"
+title: "ssh and tunnel launch explicit access commands through the runner seam"
+statement: "When `james ssh` or `james tunnel` runs with an owned card, the system shall build an explicit ssh argv through the same runner seam and shall never place a credential value in argv or reports."
+rationale: "Owner wants ssh and tunnel in this rollout, accepting the R19 process-spawn consequence (JMS-38 ruling)."
+priority: must
+phase: "1.1.0"
+state: done
+features: ["F12"]
+needs: []
+blocked: false
+criteria:
+  - id: "R29.1"
+    text: "ssh hands the runner the exact ssh argv once, returns the child's own output, and never introduces a shell or splits the remote command"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !reflect.DeepEqual(inv.Args, wantArgs) {\" -- internal/cmd/ssh_test.go:137"
+  - id: "R29.2"
+    text: "tunnel builds `ssh -N -L <spec>` through the same seam with exactly one -N and one -L, no remote command and no shell"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !reflect.DeepEqual(inv.Args, wantArgs) {\" -- internal/cmd/tunnel_test.go:146"
+  - id: "R29.3"
+    text: "no key material or secret-shaped value reaches argv, stdout or stderr; a key file is passed only as a path and key contents are refused without an echo"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if strings.Contains(out+errOut, secret) {\" -- internal/cmd/ssh_test.go:191"
+  - id: "R29.4"
+    text: "the shipped binary registers the production runner for ssh: the front-door verb returns the child's own output and hands ssh the exact argv once, with no injected runner"
+    state: passed
+    evidence_level: integration
+    evidence: "\"t.Fatalf(\"stdout = %q, want the child's own output\", got)\" -- internal/cmd/frontdoor_ssh_runner_test.go:95"
+  - id: "R29.5"
+    text: "the shipped binary registers the production runner for tunnel: the front-door verb invokes ssh with exactly one -N and one -L and no remote command, and --print starts nothing"
+    state: passed
+    evidence_level: integration
+    evidence: "\"t.Fatalf(\"fake ssh argv = %#v, want %#v (the last element must be the host, not a command)\", got, want)\" -- internal/cmd/frontdoor_ssh_runner_test.go:142"
+body: |
+  ## Acceptance
+
+  Both verbs run through the one accepted process seam (`internal/runner`); every unit test injects a recording runner and no test starts a real ssh or reaches a host.
+
+  - R29.1: `TestNewSSHVerbRunsExactArgv` pins the program literal, the exact option order, one argv element for the remote command and the 60s timeout; `TestSSHArgvNeverSplitsACommand` (`internal/cmd/ssh_test.go:329`) proves no shell and no command splitting. `TestNewSSHVerbTTYIsExplicit` proves `-t` appears only on request.
+  - R29.2: `TestNewTunnelVerbRunsExactArgv` pins the exact `-N -L` argv and exactly one of each flag (`internal/cmd/tunnel_test.go:142`); `TestNewTunnelVerbRemoteOverride` pins the `--local`/`--remote` composition.
+  - R29.3: both verbs refuse a key-file body (a private-key literal is assembled at run time, never stored in the tree) without echoing it (`internal/cmd/ssh_test.go:216`, `internal/cmd/tunnel_test.go:251`); a secret-shaped key name never reaches argv, and a key path appears once and never in a denial (`internal/cmd/ssh_test.go:228`). Tunnel repeats the same assertions (`internal/cmd/tunnel_test.go:223`).
+
+  Registration is proven separately: ssh and tunnel are each on the root command exactly once and `--print` renders the argv with nothing spawned (`internal/cmd/root_actions_test.go:30`).
+
+  ## Front door (JMS-69, 2026-12-02)
+
+  R29.1–R29.3 prove the argv with an injected runner; they do not prove the shipped binary is wired to one. JMS-69 closes that gap: the root registers both verbs with `runner.ExecRunner{}` (the same seam the AWS verbs use), and the front-door tests build `cmd/james`, put a fake `ssh` first on `PATH` and drive the real root. `TestBinarySSHFrontDoorRunsThroughRunner` returns the child's own output and pins the exact argv once; `TestBinaryTunnelFrontDoorRunsThroughRunner` pins one `-N`, one `-L`, the forward spec and a host as the last element (no remote command), and proves `--print` prints the same argv without starting anything. On the pre-fix binary the same calls exited 1 with `ssh_runner_unavailable` and the fake was never invoked. R29.4 and R29.5 are that proof; the unit criteria and stable codes are unchanged.

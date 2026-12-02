@@ -1,0 +1,46 @@
+id: "R30"
+title: "an offline instance catalog enriches drafts without a provider call"
+statement: "When a card draft is created from a known instance spec, the system shall read a versioned offline catalog and fill size, vCPU, RAM, disk, architecture and regional price metadata without a provider call; refresh shall be an explicit owner action."
+rationale: "Owner wants the old plugin catalog behavior so draft metadata is ready and not refetched (JMS-38 ruling 7)."
+priority: must
+phase: "1.1.0"
+state: done
+features: ["F12"]
+needs: []
+blocked: false
+criteria:
+  - id: "R30.1"
+    text: "the shipped seed and a user overlay parse under strict versioned validation, and a bad document is refused with an error that names the offending field"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !strings.Contains(err.Error(), tc.want) {\" -- internal/catalog/catalog_test.go:116"
+  - id: "R30.2"
+    text: "a draft created from a known spec is filled from the offline catalog with the instance size, a vCPU/RAM/architecture summary and catalog provenance"
+    state: passed
+    evidence_level: unit
+    evidence: "\"for _, want := range []string{\"2 vCPU\", \"2048 MB\", \"arm64\"} {\" -- internal/cmd/new_test.go:473"
+  - id: "R30.3"
+    text: "offline read, merge and enrich paths make zero provider calls, and only an explicit refresh invokes the provider; draft creation never does"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if fake.calls != 0 {\" -- internal/catalog/catalog_test.go:265"
+  - id: "R30.4"
+    text: "an unknown spec or a missing regional price is a stable refusal with a fix line, and no card is written"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !strings.Contains(stderr, \"james catalog list\") {\" -- internal/cmd/new_test.go:516"
+body: |
+  ## Acceptance
+
+  - R30.1: `TestSeedLoadsAndValidates` pins the versioned seed and its breadth; `TestStrictValidation` proves each strict rule fails on its own and names the field (`internal/catalog/catalog_test.go:116`); `TestUserOverlay` proves the deep per-region merge and that a malformed user file is refused.
+  - R30.2: `TestNewVerbWithSpecEnrichesDraft` drives `james new --spec` and asserts the catalog's size, the `2 vCPU / 2048 MB / arm64` summary (`internal/cmd/new_test.go:473`) and `rate_source: catalog` with the catalog rate (`internal/cmd/new_test.go:482`); the change log records `catalog:t4g.small@` provenance.
+  - R30.3: `TestRefreshIsTheOnlyProviderPath` drives every offline path first and asserts zero runner calls (`internal/catalog/catalog_test.go:265`), then asserts the explicit `Refresh` makes exactly one call (`internal/catalog/catalog_test.go:273`). `assertNoProviderPath` proves `new.go` neither imports the process seam nor calls `Refresh` (`internal/cmd/new_test.go:425`), and `TestNewVerbWithoutSpecUnchanged` proves a plain draft is not enriched.
+  - R30.4: an unknown spec refuses with `unknown_spec` and a `james catalog list` fix line (`internal/cmd/new_test.go:516`), writing no card (`internal/cmd/new_test.go:522`); a missing regional price refuses with `catalog_price_missing` (`internal/cmd/new_test.go:542`). The library-level fix line is `set-price` (`internal/catalog/catalog_test.go:341`).
+
+  ## Front door and refresh ruling (JMS-60)
+
+  The catalog verbs are built and registered on the root command: `james catalog list [--json] [--region r]`, `show <spec-id> [--json]`, `set-price <spec-id> --region r --hourly n [--monthly n]`, `refresh --from <path> [--json]` and `apply <spec-id> <card>`. `list`, `show` and `refresh` emit `output.Field`s and have Registry entries, goldens and contract call sites; `set-price` and `apply` are text-only writes.
+
+  **Ruling: refresh takes a PATH only in this release.** R19 bans network I/O outside the runner seam, and a live fetch cannot be exercised in the offline test lane. `catalog refresh --from` reads one local catalog document, strictly validates it, deep-merges it over the embedded seed and reports the merged specs; a URL is refused with `refresh_source_not_a_path`. The card's older `--from <url-or-path>` wording predates this ruling and is deliberately not implemented.
+
+  `set-price` writes `<store>/catalog.json` only; the embedded seed (`internal/catalog/specs.json`) is never a write target. `--monthly` is a consistency check against `hourly * 720`, never a stored field. `apply` fills only empty size/specs/rate fields, skips `observed.provider_id` (a spec id is not an instance id), and refuses with `catalog_value_declared` when a rate, non-default rate source or observed fact is already set.

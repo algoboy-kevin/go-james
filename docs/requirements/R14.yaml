@@ -1,0 +1,32 @@
+id: "R14"
+title: "next returns one action with reason, files and fixed steps, without writing"
+statement: "`james next` shall return one action with its reason, files to read and fixed steps, without writing."
+rationale: "One action with fixed steps is what an agent can follow; advice is not a report progress line (PRD §13 req 14; ARCHITECTURE A7)."
+priority: should
+phase: "1.0.0"
+state: done
+features: ["F3"]
+needs: []
+blocked: false
+criteria:
+  - id: "R14.1"
+    text: "`next` returns one action"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if clean.Code != cleanCode || len(clean.Steps) == 0 {\" -- internal/next/next_test.go:55"
+  - id: "R14.2"
+    text: "with its reason, files to read and fixed steps"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if got.Reason != finding.Message {\" -- internal/next/next_test.go:144"
+  - id: "R14.3"
+    text: "`next` writes nothing"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !allowed[spec.Path.Value] {\" -- internal/next/next_test.go:187"
+body: |
+  ## Acceptance
+
+  Every branch yields exactly one action with fixed step text; a full `next` run leaves the store byte-identical. No run exists yet.
+  ## Acceptance evidence (JMS-29, 2026-12-01)
+  Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-13 #28 (1c987cf). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.
