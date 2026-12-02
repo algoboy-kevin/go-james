@@ -83,6 +83,11 @@ func (s *stubProvider) Stop(opt adapter.Options) (adapter.Plan, error) {
 	return s.plan(adapter.StopOp, opt)
 }
 
+// Destroy is the additive contract method for the third-provider proof.
+func (s *stubProvider) Destroy(opt adapter.Options) (adapter.Plan, error) {
+	return s.plan(adapter.DestroyOp, opt)
+}
+
 // plan applies the shared plan gate and counts the write only after the owner
 // has confirmed the exact plan.
 func (s *stubProvider) plan(op string, opt adapter.Options) (adapter.Plan, error) {

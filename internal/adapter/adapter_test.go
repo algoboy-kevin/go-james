@@ -68,6 +68,16 @@ func (f *fake) Stop(opt adapter.Options) (adapter.Plan, error) {
 	return adapter.Plan{ID: opt.PlanID, Operation: adapter.StopOp, Summary: f.name + " stop"}, nil
 }
 
+// Destroy is the additive contract method. It is a counted, validated no-op
+// plan so the shared contract suite keeps its two-write assertion.
+func (f *fake) Destroy(opt adapter.Options) (adapter.Plan, error) {
+	if err := adapter.Validate(adapter.DestroyOp, opt); err != nil {
+		return adapter.Plan{}, err
+	}
+	*f.writes = *f.writes + 1
+	return adapter.Plan{ID: opt.PlanID, Operation: adapter.DestroyOp, Summary: f.name + " destroy"}, nil
+}
+
 func goodOptions() adapter.Options {
 	return adapter.Options{
 		Account: "dev-profile",
