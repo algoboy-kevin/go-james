@@ -12,19 +12,21 @@ import (
 	"github.com/algoboy-kevin/go-james/internal/propose"
 )
 
-// The four operation names are the only operations an adapter may expose.
-// Every provider spells and orders them identically (A8, R10.2).
+// The operation names are the only operations an adapter may expose.
+// Every provider spells and orders them identically (A8, R10.2). Destroy is
+// additive: the four original names keep their spellings and plan ids.
 const (
 	ObserveOp = "observe"
 	ProposeOp = "propose"
 	StartOp   = "start"
 	StopOp    = "stop"
+	DestroyOp = "destroy"
 )
 
-// Operations returns the four names in contract order. A fresh slice keeps
-// the contract free of package-level mutable state.
+// Operations returns the names in contract order. A fresh slice keeps the
+// contract free of package-level mutable state.
 func Operations() []string {
-	return []string{ObserveOp, ProposeOp, StartOp, StopOp}
+	return []string{ObserveOp, ProposeOp, StartOp, StopOp, DestroyOp}
 }
 
 // The flag names are shared by every adapter. --account names a credential
@@ -52,9 +54,10 @@ func RepeatableFlags() []string { return []string{RegionFlag} }
 // read-only cloud call and propose only prints changes (A8, PRD §1).
 func ReadOnlyOperations() []string { return []string{ObserveOp, ProposeOp} }
 
-// PlanGatedOperations returns the two billed writes. Both are two-step: a
+// PlanGatedOperations returns the billed writes. All are two-step: a
 // printed plan id must be named back with --yes before they may act (A9).
-func PlanGatedOperations() []string { return []string{StartOp, StopOp} }
+// Destroy is additive; start and stop keep their existing ids and order.
+func PlanGatedOperations() []string { return []string{StartOp, StopOp, DestroyOp} }
 
 // Contract is the complete public shape an adapter must expose. The slices
 // are values, not shared state: a caller cannot edit the canonical contract
@@ -85,12 +88,19 @@ func Shared() Contract {
 // holds region ids and may be empty. How names the command or API that saw a
 // fact; it is required for observe and must carry no credential. PlanID is
 // the exact id printed by the first step; Yes is the owner's confirmation.
+// InstanceID is the exact provider id a destroy bills (the card's
+// observed.provider_id); it is empty for start and stop. Reason is the
+// owner's destroy reason; it is not part of any plan id.
 type Options struct {
 	Account string
 	Regions []string
 	How     string
 	PlanID  string
 	Yes     bool
+	// InstanceID names the one instance terminate-instances acts on.
+	InstanceID string
+	// Reason is recorded on a successful destroy; never a credential value.
+	Reason string
 }
 
 // Refusal is a pure validation error. It deliberately omits the refused
@@ -117,13 +127,13 @@ const (
 
 // Validate is the pure gate every implementation calls before an operation.
 // It enforces the named-account rule, the repeatable-region shape, a truthful
-// secret-free --how, and the two-step plan gate for start and stop. It reads
+// secret-free --how, and the two-step plan gate for start, stop and destroy. It reads
 // no clock, file or network and writes nothing.
 func Validate(op string, opt Options) error {
 	switch op {
-	case ObserveOp, ProposeOp, StartOp, StopOp:
+	case ObserveOp, ProposeOp, StartOp, StopOp, DestroyOp:
 	default:
-		return Refusal{UnknownOperationCode, "operation", "unknown operation", "use observe, propose, start or stop"}
+		return Refusal{UnknownOperationCode, "operation", "unknown operation", "use observe, propose, start, stop or destroy"}
 	}
 
 	if strings.TrimSpace(opt.Account) == "" {
@@ -149,7 +159,7 @@ func Validate(op string, opt Options) error {
 		}
 	}
 
-	if op == StartOp || op == StopOp {
+	if op == StartOp || op == StopOp || op == DestroyOp {
 		if strings.TrimSpace(opt.PlanID) == "" {
 			return Refusal{PlanIDRequiredCode, PlanFlag, "a billed action requires the exact printed plan id", "print a plan first, then pass --plan <id>"}
 		}
@@ -237,13 +247,14 @@ type Plan struct {
 	Proposals []Proposal
 }
 
-// Adapter is the four-operation contract. Every provider, including a stub
-// third provider in tests, implements exactly these methods and returns the
-// same Contract.
+// Adapter is the contract. Every provider, including a stub third provider
+// in tests, implements exactly these methods and returns the same Contract.
+// Destroy is additive; the four original methods are unchanged.
 type Adapter interface {
 	Contract() Contract
 	Observe(Options) (Observation, error)
 	Propose(Options) ([]Proposal, error)
 	Start(Options) (Plan, error)
 	Stop(Options) (Plan, error)
+	Destroy(Options) (Plan, error)
 }
