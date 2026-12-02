@@ -56,6 +56,9 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		// after adopt on purpose: every registration above keeps the line
 		// numbers its requirement evidence cites.
 		NewImportOpsVerb(),
+		// The offline catalog group (JMS-60) is appended after import-ops so
+		// every registration above keeps the line numbers its evidence cites.
+		NewCatalogVerb(),
 	)
 	root.InitDefaultHelpFlag()
 	root.InitDefaultHelpCmd()

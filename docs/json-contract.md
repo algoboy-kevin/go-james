@@ -19,6 +19,9 @@ body: |
   | verb | envelope keys | source |
   |---|---|---|
   | adapters | schema, command, ok, providers, flags | `internal/output/contract.go`, `testdata/json/adapters.json` |
+  | catalog list | schema, command, ok, specs, findings | `internal/output/contract.go`, `testdata/json/catalog list.json` |
+  | catalog refresh | schema, command, ok, specs, source, findings | `internal/output/contract.go`, `testdata/json/catalog refresh.json` |
+  | catalog show | schema, command, ok, spec, source, findings | `internal/output/contract.go`, `testdata/json/catalog show.json` |
   | check | schema, command, ok, findings | `internal/output/contract.go`, `testdata/json/check.json` |
   | doctor | schema, command, ok, store_ok, card_count, unmanaged_count, schema_version, unmanaged, duplicate_ids, findings, health_findings | `internal/output/contract.go`, `testdata/json/doctor.json` |
   | list | schema, command, ok, cards, findings | `internal/output/contract.go`, `testdata/json/list.json` |

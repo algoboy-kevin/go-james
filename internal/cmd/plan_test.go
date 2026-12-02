@@ -725,3 +725,55 @@ func TestImportOpsRegisteredOnRootTextOnly(t *testing.T) {
 		t.Errorf("import-ops help = %q; want the usage line and its flag", help)
 	}
 }
+
+// TestCatalogRegisteredOnRoot keeps JMS-60's group inside the same root-surface
+// guard this file applies to destroy, export, adopt and import-ops. It is
+// appended at the end so the R8/R16/R24 evidence citations above do not move.
+func TestCatalogRegisteredOnRoot(t *testing.T) {
+	var out bytes.Buffer
+	root := NewRootCmd(&out, &out)
+	seen := 0
+	for _, command := range root.Commands() {
+		if command.Name() == "catalog" {
+			seen++
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("catalog appears %d time(s) on the root; want exactly 1", seen)
+	}
+	group, _, err := root.Find([]string{"catalog"})
+	if err != nil || group == nil || group.Name() != "catalog" {
+		t.Fatalf("catalog is not reachable on the root: %v", err)
+	}
+	if group.Flags().Lookup("json") != nil {
+		t.Fatal("the catalog group carries --json; only list/show/refresh do")
+	}
+	jsonVerbs := map[string]bool{"list": true, "show": true, "refresh": true}
+	for _, name := range []string{"list", "show", "set-price", "refresh", "apply"} {
+		verb, _, findErr := root.Find([]string{"catalog", name})
+		if findErr != nil || verb == nil || verb.Name() != name {
+			t.Fatalf("catalog %s is not reachable: %v", name, findErr)
+		}
+		if hasJSON := verb.Flags().Lookup("json") != nil; hasJSON != jsonVerbs[name] {
+			t.Errorf("catalog %s --json = %v, want %v", name, hasJSON, jsonVerbs[name])
+		}
+	}
+	setPrice, _, _ := root.Find([]string{"catalog", "set-price"})
+	for _, flag := range []string{"region", "hourly", "monthly"} {
+		if setPrice.Flags().Lookup(flag) == nil {
+			t.Errorf("catalog set-price has no --%s flag", flag)
+		}
+	}
+	refresh, _, _ := root.Find([]string{"catalog", "refresh"})
+	if refresh.Flags().Lookup("from") == nil {
+		t.Error("catalog refresh has no --from flag")
+	}
+	out.Reset()
+	root.SetArgs([]string{"catalog", "--help"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("james catalog --help through NewRootCmd: %v", err)
+	}
+	if !strings.Contains(out.String(), "set-price") || !strings.Contains(out.String(), "refresh") {
+		t.Errorf("catalog help = %q; want the subcommand list", out.String())
+	}
+}

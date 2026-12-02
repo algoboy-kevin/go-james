@@ -31,7 +31,7 @@ var nonJSONVerbs = map[string]string{
 	"ssh":        "process-seam verb: --user, --key, --port, --print, --timeout, --tty; text-only",
 	"tunnel":     "process-seam verb: --local and the ssh flags; text-only",
 	"export":     "backup verb: --out, --dry-run, --force; text-only, writes a file, never stdout",
-	"import-ops": "import verb: --dry-run; text-only, writes one card per machine",
+	"import-ops": "import verb: --dry-run; text-only, writes one card per machine", "catalog": "catalog command group: five verbs, no --json on the group", "catalog set-price": "overlay write verb: --region, --hourly, --monthly; text-only", "catalog apply": "card write verb: enrich one draft; text-only",
 	"help":       "cobra-provided help",
 	"completion": "cobra-provided completion",
 }
@@ -45,32 +45,29 @@ var jsonExpectations = map[string]struct {
 	exit int
 	ok   bool
 }{
-	"adapters": {cmd.ExitOK, true},
-	"check":    {cmd.ExitOK, true},
-	"doctor":   {cmd.ExitOK, true},
-	"list":     {cmd.ExitOK, true},
-	"next":     {cmd.ExitOK, true},
-	"observe":  {cmd.ExitFindings, false},
-	"set":      {cmd.ExitFindings, false},
-	"show":     {cmd.ExitOK, true},
-	"status":   {cmd.ExitOK, true},
-	"sync":     {cmd.ExitFindings, false},
-	"validate": {cmd.ExitFindings, false},
-	"version":  {cmd.ExitOK, true},
+	"adapters":        {cmd.ExitOK, true},
+	"catalog list":    {cmd.ExitOK, true},
+	"catalog refresh": {cmd.ExitOK, true},
+	"catalog show":    {cmd.ExitOK, true},
+	"check":           {cmd.ExitOK, true},
+	"doctor":          {cmd.ExitOK, true},
+	"list":            {cmd.ExitOK, true},
+	"next":            {cmd.ExitOK, true},
+	"observe":         {cmd.ExitFindings, false},
+	"set":             {cmd.ExitFindings, false},
+	"show":            {cmd.ExitOK, true},
+	"status":          {cmd.ExitOK, true},
+	"sync":            {cmd.ExitFindings, false},
+	"validate":        {cmd.ExitFindings, false},
+	"version":         {cmd.ExitOK, true},
 }
 
-// rootVerbs is the enumeration: the cobra root, not a hand-written verb list.
+// rootVerbs is the enumeration: the cobra command tree, not a hand-written
+// verb list. Nested verbs carry their full path name.
 func rootVerbs(t *testing.T) []string {
 	t.Helper()
-	root := cmd.NewRootCmd(io.Discard, io.Discard)
-	names := make([]string, 0, len(jsonExpectations)+len(nonJSONVerbs))
-	for _, cmd := range root.Commands() {
-		names = append(names, cmd.Name())
-	}
+	names := allRootVerbNames(t)
 	sort.Strings(names)
-	if len(names) == 0 {
-		t.Fatal("cobra root has no commands")
-	}
 	return names
 }
 
@@ -112,6 +109,12 @@ change_log:
 	if err := os.WriteFile(filepath.Join(machines, "fixture.yaml"), []byte(card), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// The catalog refresh JSON verb needs one local source file. It is a
+	// fixture catalog document, so the verb is exercised offline.
+	refresh := `{"schema_version":"1.0","source":"envelope-fixture","overlay":true,"specs":{"t4g.small":{"id":"t4g.small","instance_type":"t4g.small","provider":"aws","arch":"arm64","vcpu":2,"ram_mb":2048,"date":"2026-12-01","prices":{"us-east-1":{"hour":0.01,"day":0.24,"source":"envelope-fixture","date":"2026-12-01"}}}}}`
+	if err := os.WriteFile(filepath.Join(home, ".james", "catalog-refresh.json"), []byte(refresh), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestJsonEnvelopeAllVerbs(t *testing.T) {
@@ -119,8 +122,8 @@ func TestJsonEnvelopeAllVerbs(t *testing.T) {
 	root := cmd.NewRootCmd(io.Discard, io.Discard)
 	for _, name := range rootVerbs(t) {
 		t.Run(name, func(t *testing.T) {
-			found, _, err := root.Find([]string{name})
-			if err != nil || found == nil || found.Name() != name {
+			found, _, err := root.Find(strings.Fields(name))
+			if err != nil || found == nil || found.Name() != name[strings.LastIndex(name, " ")+1:] {
 				t.Fatalf("cobra root lost verb %s: %v", name, err)
 			}
 			if reason, classified := nonJSONVerbs[name]; classified {
@@ -137,9 +140,17 @@ func TestJsonEnvelopeAllVerbs(t *testing.T) {
 				t.Fatalf("verb %s has no --json flag", name)
 			}
 
-			args := []string{name, "--json"}
-			if name == "show" {
+			// A nested verb is addressed by its full path; the two catalog
+			// verbs with required input get a fixture id or local file.
+			args := append(strings.Fields(name), "--json")
+			switch name {
+			case "show":
 				args = []string{name, "fixture.yaml", "--json"}
+			case "catalog show":
+				args = []string{"catalog", "show", "t4g.small", "--json"}
+			case "catalog refresh":
+				source := filepath.Join(os.Getenv("HOME"), ".james", "catalog-refresh.json")
+				args = []string{"catalog", "refresh", "--from", source, "--json"}
 			}
 			code, stdout, stderr := run(args...)
 			if code != want.exit {
