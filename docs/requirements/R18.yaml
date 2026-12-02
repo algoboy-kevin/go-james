@@ -13,10 +13,12 @@ criteria:
     text: "a fresh cloud read is skipped when the last observation is newer than `--max-age`"
     state: passed
     evidence_level: unit
-    evidence: "\"if got := fake.ReadCalls.Load(); got != tc.wantCalls {\" -- internal/cmd/sync_test.go:276"
+    evidence: "\"if got := fake.ReadCalls.Load(); got != tc.wantCalls {\" -- internal/cmd/sync_test.go:282"
 body: |
   ## Acceptance
 
   A fake adapter records calls; a read inside `--max-age` makes zero calls. No run exists yet.
   ## Acceptance evidence (JMS-29, 2026-12-01)
   Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-15 #20 (f7ba9ac). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.
+  ## Re-evidence (JMS-48, 2026-12-02)
+  The skip rule is unchanged by wave 14, but the cited assertion moved when the sync suite grew: the same read-count check now sits at `internal/cmd/sync_test.go:282`. The criterion text is unchanged and the evidence is re-pointed, not re-worded.
