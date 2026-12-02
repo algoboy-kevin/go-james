@@ -18,7 +18,7 @@ Draft written 2026-12-01 from the owner's intake and the charter at `/Users/kevi
 
 The CLI is the core. A future ops plugin will be a **read-only viewer** over `james <verb> --json`: it will render facts but own none and write none. This is the same shape as `david` behind `hermes-product`. The store is local-only; the repository holds CLI code and product documents, not machine facts.
 
-Status of this document: **draft**. The goals and boundaries below follow owner rulings; the 24 requirements are owned by the item files `docs/requirements/R1.yaml`–`R24.yaml` (one per requirement, each with its own criteria, priority, phase and state), and open decisions in section 19 remain open.
+Status of this document: **accepted**. Owner ruling 2026-12-02: "do what necessary, I trust in your default decision" accepted the PRD for the v1.2.0 cut with the PM defaults recorded in D11 and in the CHANGELOG known-limits block. The goals and boundaries below follow owner rulings; the 30 requirements are owned by per-requirement item files with their own criteria, phase and state, and the open decisions in section 19 remain open except where ruled below.
 
 ## 2. Problem {#problem}
 
@@ -179,6 +179,7 @@ This section no longer restates a requirement. The table that used to sit here w
 - **Adapters are interchangeable:** a stub third adapter implementing the same contract passes the same test suite as `aws` and `digitalocean`.
 - **Agent discovery:** a fresh agent session given only the repository finds this PRD and the README tables without a hint — **NOT RUN**, not yet measured.
 - **Speed:** Measured 2026-12-01 on an arm64 laptop, 3000-card store, warm cache, `/usr/bin/time -p`: `check` 0.48s, `status` 0.84s, `next` 0.49s. No threshold is declared, so this is a measurement, not a pass.
+- **Live cloud:** **RUN, partial (2026-12-02, JMS-67/JMS-70).** On profile `kevin` / `ap-northeast-1` against `i-080a2beab250eb953`, `sync` detection matched AWS metadata, billed `start` and `stop` applied only with exact plan ids, a wrong plan id left card bytes identical, `james ssh` returned real remote output, and `james tunnel` forwarded local `18080` to the host's `3000` (HTTP 302 to `/login`). The instance was returned to `stopped`. NOT RUN live: `destroy`, `sync --apply`, `check`/`list` AWS reads, catalog URL refresh; these are written down in CHANGELOG and remain open on the board. No number above is invented to close a measure.
 - No number above is invented to close a measure.
 
 ## 16. Risks {#risks}
@@ -236,7 +237,9 @@ Ruled by the owner (2026-12-01): repository name `go-james`, public; store at `~
 | D8 | Machine ID scheme and filenames | **ruled 2026-12-02** for `adopt`, and the filename half for every verb — see the D8 ruling below; the `<provider>-<account>-<id>` proposal is withdrawn |
 | D9 | Cost-rate source policy | carry the ops rule: named source only, `?` when unknown |
 | D10 | Destruction semantics | amended in wave 14 (JMS-48): a machine that goes away keeps its id, change log and a terminal `destroyed` state with a reason, and `destroy` is a real `terminate-instances` call behind an exact-id plan, `--yes` and a required `--reason`; the card file is never deleted, and JMS-50 registers the verb on the root command |
-| D11 | Release version and first cut line | version plan drafted 2026-12-01: 1.0.0 = fleet ledger + gated actions (reqs 1–20), 1.1.0 = cutover readiness (reqs 17, 21–24); cut, tag and owner acceptance still open |
+| D11 | Release version and first cut line | **ruled 2026-12-02 (PM default accepted by owner):** `v1.2.0` is the first tag. It contains the planned 1.0.0 fleet ledger and 1.1.0 cutover readiness plus the pre-cut contract amendments R25/R27/R28/R29. 1.0.0 and 1.1.0 were never tagged, so there is no earlier released contract; a patch bump would misstate the amended requirements. D6 was amended to a configurable AWS profile and R29 gained front-door runner evidence before the cut. |
+
+**v1.2.0 cut ruling (owner, 2026-12-02).** The owner's "do what necessary, I trust in your default decision" accepted the PRD, the version above, and the measured-acceptance deferrals recorded in CHANGELOG. Deferred items remain visible as known limits and as open board cards; none is silently dropped.
 
 **D8 ruling (owner, 2026-12-02).** Recorded verbatim as the decision of record:
 

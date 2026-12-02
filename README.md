@@ -2,11 +2,65 @@
 
 A file-backed product CLI for cloud machines, intended as the backend for a future replacement of the `hermes-ops` plugin — the same shape as `david` behind `hermes-product`.
 
-Status: **1.1.0 is the first cut** — the fleet ledger (1.0.0 scope) plus cutover readiness, released as tag `v1.1.0`. No live AWS or SSH call has been made against it yet (JMS-59), so the provider paths are proven only through injected fake runners; see [PRD §19](docs/PRD.md#open) for the remaining limitations and [CHANGELOG.md](CHANGELOG.md) for what moved.
+Status: **v1.2.0 is the first released cut** — the planned 1.0.0 fleet ledger plus 1.1.0 cutover readiness, with the configurable AWS profile and wired ssh/tunnel runner added before the cut. It is the first tag in this repository; 1.0.0 and 1.1.0 were never tagged. See [CHANGELOG.md](CHANGELOG.md) for what shipped and what is still a known limit.
+
+## Install
+
+`james` is a standalone Go CLI, like `david` — there is no Hermes plugin to enable. "Enable" means putting the binary on `PATH` and creating the local store with `james init`.
+
+```sh
+# Recommended once the v1.2.0 tag is published:
+go install github.com/algoboy-kevin/go-james/cmd/james@v1.2.0
+
+# Verify (the go-installed binary reports v1.2.0):
+which james && james version
+```
+
+`go install` puts the binary in `$(go env GOPATH)/bin`. If that directory is not on `PATH`, add it (zsh):
+
+```sh
+echo 'export PATH="$(go env GOPATH)/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
+```
+
+To build from the tag instead:
+
+```sh
+git clone --branch v1.2.0 --depth 1 https://github.com/algoboy-kevin/go-james.git
+cd go-james
+mkdir -p "$HOME/bin"
+go build -o "$HOME/bin/james" ./cmd/james
+echo 'export PATH="$HOME/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
+which james && james version
+```
+
+A source build prints `james (devel)`; only a versioned `go install` or a `-ldflags -X ...stamped=v1.2.0` build prints `v1.2.0`. That is deliberate — the binary never invents a version number.
+
+### Enable for agents and non-interactive shells
+
+`~/.zshrc` is read by interactive shells (your terminal and agents that start one). Cron jobs, GUI apps and non-interactive `sh -c` do not read it; for those, put the same export in `~/.zshenv`:
+
+```sh
+echo 'export PATH="$(go env GOPATH)/bin:$PATH"' >> ~/.zshenv
+```
+
+Then create the store once:
+
+```sh
+james init --yes        # creates ~/.james/{config.yaml,schema/,machines/}
+james list --json       # empty store, exit 0
+```
+
+To stop passing `--account` on every AWS call, set the profile name in `~/.james/config.yaml` as shown under [Adapters](#adapters). The value is a profile name, never a credential.
+
+### Update and undo
+
+Re-run the same `go install ...@v1.2.0` (or `@latest`) command; there is no self-updater and no daemon. To undo: remove the `export PATH` line you added and delete the binary (`rm "$HOME/bin/james"` or the `go install` target). Workspace `schema_version` is versioned separately from the binary.
 
 ## Proposed command surface
 
-The table below is the shipped surface as of 1.1.0; it follows the shape of david's Commands table. Every verb accepts `-h, --help`, and every read verb accepts `--json` (a versioned `{"schema":1,...}` envelope). The invocation notes under the table are part of the contract too.
+The table below is the shipped surface as of v1.2.0; it follows the shape of david's Commands table. Every verb accepts `-h, --help`, and every read verb accepts `--json` (a versioned `{"schema":1,...}` envelope). The invocation notes under the table are part of the contract too.
 
 | Verb | What it does | Flags |
 |---|---|---|
