@@ -42,7 +42,7 @@ Status of this document: **draft**. The goals and boundaries below follow owner 
 1. One machine, one file under `~/.james/`, with strict fields and a change log.
 2. One owner per fact: declared fields come from `set`, observed fields from `observe` with a required `--how`; derived values are computed, never typed.
 3. Read-only observation and sync proposals; a fresh sync is skippable via `--max-age`.
-4. Every billed action is a two-step plan with an owner confirmation; a machine that goes away carries a terminal `destroyed` state with a reason. (Amended in wave 14: `destroy` is a real `terminate-instances` call behind an exact-id plan and `--yes`; it is not registered on the root command yet.)
+4. Every billed action is a two-step plan with an owner confirmation; a machine that goes away carries a terminal `destroyed` state with a reason. (Amended in wave 14: `destroy` is a real `terminate-instances` call behind an exact-id plan and `--yes`; JMS-50 registers it on the root command as a text-only verb with no `--json`.)
 5. One adapter contract for every provider; AWS and DigitalOcean are the first implementations, more will be added over time.
 6. Every read verb has `--json`, so the future plugin is a viewer, never a second source of truth.
 7. No secret value in a card, note, flag or `--how` text: only a path or a named credential profile.
@@ -51,9 +51,9 @@ Status of this document: **draft**. The goals and boundaries below follow owner 
 ## 5. Non-goals {#non-goals}
 
 - Not a task tracker. Kanban cards coordinate work; they are not the machine record.
-- Not a deploy tool or a config-management system. (Amended in wave 14: `ssh` and `tunnel` exist as verbs over the one process seam; neither is registered on the root command yet.)
+- Not a deploy tool or a config-management system. (Amended in wave 14: `ssh` and `tunnel` exist as verbs over the one process seam; JMS-50 registers both on the root command.)
 - Not a second viewer with its own store. The ops plugin becomes read-only and owns no facts.
-- No secret storage and no automatic approval of a billed action. (Amended in wave 14: a real `destroy` terminates the planned instance; it is not on the root command yet.)
+- No secret storage and no automatic approval of a billed action. (Amended in wave 14: a real `destroy` terminates the planned instance; JMS-50 makes that verb reachable on the root command.)
 - No cross-machine state column typed by hand; no percentage or cost figure invented from memory.
 - No migration of the existing ops SQLite store until the model is accepted (F6 is proposed, unscoped).
 
@@ -129,11 +129,13 @@ Proposed surface; see the repository README for the description-and-flag tables.
 | `james sync` | compare cards with cloud APIs, print proposals | nothing |
 | `james sync --apply --plan <id> --yes` | apply an exact proposal | cards |
 | `james start <card>`, `james stop <card>` | print a plan; apply with `--plan` + `--yes` | cards, cloud state |
+| `james destroy <card>` | plan a real terminate-instances destroy; apply with `--yes --plan <id> --reason <text>` | cards, cloud state |
+| `james ssh <host> [command]`, `james tunnel <host> --local <spec>` | explicit access over the one process seam; `--print` previews the exact argv | nothing |
 | `james version` | print the version | nothing |
 
 `show` and `observe` accept a file name, a stem or a card id. Exit codes and `--json` shapes are part of the public surface once 1.0 is cut; before then they are design, not compatibility.
 
-Wave 14 also lands `james destroy <card>`, `james ssh <card>` and `james tunnel <card>` behind the same plan, refusal and process-seam rules. None of the three is registered on the root command yet, so the table above is still the whole surface a build on this branch serves.
+Wave 14 landed `james destroy <card>`, `james ssh <card>` and `james tunnel <card>` behind the same plan, refusal and process-seam rules. JMS-50 registers all three on the root command, so they are part of the surface above. They stay text-only: `destroy` has no `--json` flag, and ssh/tunnel emit no envelope, so none has an output-contract entry. The offline catalog verbs are not built yet (JMS-60), and no live AWS or SSH call has been made (JMS-59).
 
 ## 11. The future ops plugin {#plugin}
 
@@ -227,7 +229,7 @@ Ruled by the owner (2026-12-01): repository name `go-james`, public; store at `~
 | D7 | `david init` timing | ruled: later, explicitly authorized; ran 2026-12-01 after wave 1 merged (`5e332b9`), with `--no-agents-md` |
 | D8 | Machine ID scheme and filenames | open — proposed `<provider>-<account>-<id>` with a slug |
 | D9 | Cost-rate source policy | carry the ops rule: named source only, `?` when unknown |
-| D10 | Destruction semantics | amended in wave 14 (JMS-48): a machine that goes away keeps its id, change log and a terminal `destroyed` state with a reason, and `destroy` is a real `terminate-instances` call behind an exact-id plan, `--yes` and a required `--reason`; the card file is never deleted, and the verb is not registered on the root command yet |
+| D10 | Destruction semantics | amended in wave 14 (JMS-48): a machine that goes away keeps its id, change log and a terminal `destroyed` state with a reason, and `destroy` is a real `terminate-instances` call behind an exact-id plan, `--yes` and a required `--reason`; the card file is never deleted, and JMS-50 registers the verb on the root command |
 | D11 | Release version and first cut line | version plan drafted 2026-12-01: 1.0.0 = fleet ledger + gated actions (reqs 1–20), 1.1.0 = cutover readiness (reqs 17, 21–24); cut, tag and owner acceptance still open |
 
 **v1 release note (draft, if the adapters are real — not a cut).** "AWS observation now runs the installed AWS CLI under the named profile `default`; no credential value is stored, printed or passed as a secret; billed actions remain two-step and plan-gated; `destroy` really terminates an instance behind an exact-id plan and `--yes`; SSH and tunnel are available through the same process seam. Any provider refusal is a clear, stable error and leaves the card unchanged." No version number or tag is proposed: D11 is still open.

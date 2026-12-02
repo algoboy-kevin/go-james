@@ -7,12 +7,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/spf13/cobra"
 
 	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/model"
@@ -423,40 +424,30 @@ func TestDestroyInvalidProviderIDNoBilling(t *testing.T) {
 	}
 }
 
-// TestDestroyNotRegisteredOnRoot reports the front-door gap deliberately:
-// this card tests the verb directly and does not touch root.go.
-func TestDestroyNotRegisteredOnRoot(t *testing.T) {
-	root := NewRootCmd(io.Discard, io.Discard)
+// TestDestroyRegisteredOnRoot proves the front door JMS-50 opens: destroy is
+// registered exactly once, is the production constructor, and still carries
+// the A9 billed-action flags.
+func TestDestroyRegisteredOnRoot(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	root := NewRootCmd(&stdout, &stderr)
+	var destroy *cobra.Command
 	for _, command := range root.Commands() {
-		if strings.EqualFold(command.Name(), "destroy") {
-			t.Fatal("destroy is registered on the root command; this card must not edit root.go")
+		if command.Name() == "destroy" {
+			if destroy != nil {
+				t.Fatal("destroy is registered twice on the root command")
+			}
+			destroy = command
 		}
 	}
-}
-
-// TestDestroyJSONFlagTextOnly proves the accepted --json flag does not emit
-// an output.Field or a JSON envelope: the output contract stays green.
-func TestDestroyJSONFlagTextOnly(t *testing.T) {
-	fx := destroyFixture(t)
-	r := okDestroyRunner()
-	a := &destroyCmdAdapter{AWS: adapter.NewAWSWithRunner("default", []string{"us-east-1"}, r), facts: testFacts()}
-	sink := &recordingSink{}
-	deps := destroyDepsFor(fx, sink, a)
-	args := baseArgs(fx.name)
-
-	out, err := runCommand(newDestroyVerbWith(deps), args...)
-	if err != nil {
-		t.Fatalf("plan: %v", err)
+	if destroy == nil {
+		t.Fatal("destroy is not registered on the root command")
 	}
-	id := planIDFrom(t, out)
-	out, err = runCommand(newDestroyVerbWith(deps), append(args, "--yes", "--plan", id, "--reason", "retired", "--json")...)
-	if err != nil {
-		t.Fatalf("apply with --json: %v", err)
+	if destroy.Use != "destroy <card>" {
+		t.Errorf("Use = %q; want %q", destroy.Use, "destroy <card>")
 	}
-	if strings.HasPrefix(strings.TrimSpace(out), "{") {
-		t.Errorf("--json emitted a JSON envelope: %q", out)
-	}
-	if len(sink.Calls) != 1 {
-		t.Errorf("writes = %d; want 1", len(sink.Calls))
+	for _, flag := range []string{"plan", "yes", "reason", "region"} {
+		if destroy.Flags().Lookup(flag) == nil {
+			t.Errorf("destroy on root has no --%s flag", flag)
+		}
 	}
 }

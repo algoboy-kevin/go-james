@@ -494,12 +494,28 @@ func TestNoDeleteDestroyedWithReason(t *testing.T) {
 		t.Fatal(finding)
 	}
 
+	// R16 forbids a delete that removes the card. `destroy` is now a real
+	// terminate behind the plan gate (JMS-50), so the rule is: no delete/rm
+	// at all, and exactly one destroy, text-only, whose apply keeps the card.
 	root := NewRootCmd(io.Discard, io.Discard)
+	seen := map[string]int{}
 	for _, command := range root.Commands() {
-		switch strings.ToLower(command.Name()) {
-		case "delete", "destroy", "rm":
-			t.Fatalf("a delete/destroy verb is registered: %s", command.Name())
+		name := strings.ToLower(command.Name())
+		seen[name]++
+		switch name {
+		case "delete", "rm":
+			t.Fatalf("a delete verb is registered: %s", command.Name())
 		}
+	}
+	if seen["destroy"] != 1 {
+		t.Fatalf("destroy appears %d time(s) on the root; want exactly 1", seen["destroy"])
+	}
+	found, _, err := root.Find([]string{"destroy"})
+	if err != nil || found == nil || found.Name() != "destroy" {
+		t.Fatalf("destroy is not reachable on the root: %v", err)
+	}
+	if found.Flags().Lookup("json") != nil {
+		t.Fatal("destroy carries --json; a billed verb is text-only")
 	}
 }
 
