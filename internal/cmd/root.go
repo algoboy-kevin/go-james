@@ -31,6 +31,7 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		newNewVerb(),
 		newCheckVerb(),
 		newDoctorVerb(),
+		newExportVerb(),
 		newListVerb(),
 		newNextVerb(),
 		// observe is registered with the real store sink: a nil sink here

@@ -609,3 +609,33 @@ func TestPlanIDMatchesDerivation(t *testing.T) {
 		t.Fatal("deriving an id wrote to the sink or billed the adapter")
 	}
 }
+
+// TestExportRegisteredOnRootTextOnly keeps JMS-58's verb inside the root-surface
+// guard this file already applies to destroy: exactly one registration, no
+// delete-shaped neighbour, no --json. It lives at the end of the file on
+// purpose — inserted above, it would shift the line numbers the R8/R16 evidence
+// citations point at.
+func TestExportRegisteredOnRootTextOnly(t *testing.T) {
+	root := NewRootCmd(io.Discard, io.Discard)
+	seen := 0
+	for _, command := range root.Commands() {
+		if command.Name() == "export" {
+			seen++
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("export appears %d time(s) on the root; want exactly 1", seen)
+	}
+	exportCmd, _, err := root.Find([]string{"export"})
+	if err != nil || exportCmd == nil || exportCmd.Name() != "export" {
+		t.Fatalf("export is not reachable on the root: %v", err)
+	}
+	if exportCmd.Flags().Lookup("json") != nil {
+		t.Fatal("export carries --json; a verb that writes a file is text-only")
+	}
+	for _, flag := range []string{"out", "dry-run", "force"} {
+		if exportCmd.Flags().Lookup(flag) == nil {
+			t.Errorf("export on the root has no --%s flag", flag)
+		}
+	}
+}
