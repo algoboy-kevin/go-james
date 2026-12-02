@@ -39,7 +39,7 @@ Global flags:
 | Flag | Description |
 |---|---|
 | `--adapter <name>` | select one adapter, or `all` for every configured adapter |
-| `--account <name>` | named credential profile/context; never a token on the command line |
+| `--account <name>` | named credential profile/context; optional when the store config names one; never a token on the command line |
 | `--region <id>` | cloud region/scope; repeatable |
 | `--max-age <duration>` | skip a fresh cloud read when the last observation is recent enough |
 | `--json` | machine-readable envelope for the viewer and agents |
@@ -69,3 +69,22 @@ An adapter is one provider implementation. Every adapter exposes the same operat
 | `digitalocean` | Reads Droplets: state, address, size, region and cost inputs | `--account <context>`, `--region <slug>` (repeatable) |
 
 Credentials are named profiles/contexts only; no key, token or password appears in a flag, note or `--how` text.
+
+### Choosing the AWS profile once
+
+`sync`, `start`, `stop`, `destroy` and `adopt` resolve the AWS profile in this order:
+
+1. `--account <profile>` on the command line — wins over the store config;
+2. the `account` of the `aws` entry in `~/.james/config.yaml`;
+3. `default` — so an existing store keeps the profile earlier builds used.
+
+`james init` writes `adapters: []`. To stop passing `--account` on every call, replace that line with:
+
+```yaml
+adapters:
+  - name: aws
+    account: kevin
+    regions: [ap-northeast-1]
+```
+
+`kevin` is the profile name from `~/.aws/config`; the value is never a key, token or password. `james validate ~/.james/config.yaml` accepts a profile name and refuses a credential-shaped value (`secret_value_refused`) or a name that cannot be a `--profile` slot (`profile_name_invalid`). `ssh` and `tunnel` take a host, key pointer and user, not an account, so they are unaffected.

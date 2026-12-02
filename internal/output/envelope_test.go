@@ -57,9 +57,11 @@ var jsonExpectations = map[string]struct {
 	"set":             {cmd.ExitFindings, false},
 	"show":            {cmd.ExitOK, true},
 	"status":          {cmd.ExitOK, true},
-	"sync":            {cmd.ExitFindings, false},
-	"validate":        {cmd.ExitFindings, false},
-	"version":         {cmd.ExitOK, true},
+	// sync resolves the default account (JMS-68), so a seeded store with a
+	// draft card is a successful no-op rather than the old account refusal.
+	"sync":     {cmd.ExitOK, true},
+	"validate": {cmd.ExitFindings, false},
+	"version":  {cmd.ExitOK, true},
 }
 
 // rootVerbs is the enumeration: the cobra command tree, not a hand-written

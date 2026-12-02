@@ -2,6 +2,8 @@
 // This file is the config model only: no I/O, no clock, no package-level state.
 package model
 
+import "strings"
+
 // Config is the decoded shape of ~/.james/config.yaml (PRD §6, §14). Fields
 // are deliberately named from the PRD/README vocabulary; the exact spellings
 // of card fields remain open under D1 and are not decided here.
@@ -29,6 +31,29 @@ type AdapterConfig struct {
 	Name    string   `yaml:"name"`
 	Account string   `yaml:"account"`
 	Regions []string `yaml:"regions"`
+}
+
+// DefaultAdapterAccount is the account a verb uses when neither --account nor
+// the store config names one for the adapter. "default" is the AWS CLI profile
+// every pre-JMS-68 build used, so an unconfigured store keeps its behaviour.
+const DefaultAdapterAccount = "default"
+
+// AdapterAccount returns the account configured for the adapter called name,
+// or DefaultAdapterAccount when the store configures none. The lookup is by
+// provider name and case-insensitive; an empty account entry is "not
+// configured" rather than a profile named "". The value is a profile or
+// context name, never a credential value.
+func (c Config) AdapterAccount(name string) string {
+	want := strings.ToLower(strings.TrimSpace(name))
+	for _, adapter := range c.Adapters {
+		if strings.ToLower(strings.TrimSpace(adapter.Name)) != want {
+			continue
+		}
+		if account := strings.TrimSpace(adapter.Account); account != "" {
+			return account
+		}
+	}
+	return DefaultAdapterAccount
 }
 
 // ConfigDefaults are the values a command uses before any flag override.

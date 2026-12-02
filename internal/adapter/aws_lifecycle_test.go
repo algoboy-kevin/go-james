@@ -212,7 +212,7 @@ func TestLifecycleDenialsCarryStableCodes(t *testing.T) {
 }
 
 // TestLifecycleRefusesUnsafeTargets covers the guards that run before a billed
-// argv exists: a non-default profile, no region, and a describe that lists
+// argv exists: an invalid profile name, no region, and a describe that lists
 // more than one instance. Each is a stable refusal with no billed call.
 func TestLifecycleRefusesUnsafeTargets(t *testing.T) {
 	cases := []struct {
@@ -222,7 +222,7 @@ func TestLifecycleRefusesUnsafeTargets(t *testing.T) {
 		results []runner.Result
 		want    string
 	}{
-		{"non-default profile", "other-profile", []string{"us-east-1"}, nil, adapter.ProfileUnsupportedCode},
+		{"invalid profile name", "other profile", []string{"us-east-1"}, nil, adapter.ProfileNameInvalidCode},
 		{"no region", awscli.Profile, nil, nil, adapter.RegionRequiredCode},
 		{"ambiguous", awscli.Profile, []string{"us-east-1"}, []runner.Result{{Stdout: []byte(twoInstancesPayload)}}, adapter.LifecycleAmbiguousCode},
 	}
@@ -260,5 +260,35 @@ func TestLifecycleLiveSmokeGateMarker(t *testing.T) {
 	gate := adapter.LiveSmokeGate
 	if !strings.Contains(gate, "LIVE-SMOKE") || !strings.Contains(gate, "OWNER") {
 		t.Errorf("LiveSmokeGate = %q; want a named, owner-authorized gate marker", gate)
+	}
+}
+
+// TestLifecycleUsesConfiguredProfile is the JMS-68 acceptance for the billed
+// path: a store that configures `kevin` describes and bills `--profile kevin`,
+// not the old fixed `default`. Both calls go through the shared awscli builder,
+// so the profile in the describe argv and in the billed argv is the same one.
+func TestLifecycleUsesConfiguredProfile(t *testing.T) {
+	fake := &fakeRunner{results: []runner.Result{
+		{Stdout: []byte(describePayload)},
+		{Stdout: []byte(`{"StartInstances":[]}`)},
+	}}
+	a := adapter.NewAWSWithRunner("kevin", []string{"us-east-1"}, fake)
+
+	if _, err := a.Start(confirmedOptions()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if len(fake.calls) != 2 {
+		t.Fatalf("runner calls = %d, want 2 (describe then start)", len(fake.calls))
+	}
+	wantInvocation(t, fake.calls[0], awscli.ListArgvWithProfile("kevin", "us-east-1"))
+	wantStart, err := awscli.StartArgvWithProfile("kevin", "us-east-1", cliInstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(fake.calls[1].Args, wantStart[1:]) {
+		t.Errorf("billed argv = %q; want %q", fake.calls[1].Args, wantStart)
+	}
+	if fake.calls[1].Args[1] != "kevin" {
+		t.Errorf("billed --profile = %q; want the configured profile %q", fake.calls[1].Args[1], "kevin")
 	}
 }

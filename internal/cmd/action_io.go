@@ -104,12 +104,17 @@ func replaceAtomic(path string, data []byte) error {
 // factory injects the one process seam so a confirmed start/stop issues the
 // real AWS CLI call; in-process fake factories are injected by tests instead.
 func defaultActionDeps() ActionDeps {
+	root := ""
+	if resolved, err := resolveStore(""); err == nil {
+		root = resolved
+	}
 	return ActionDeps{
 		Store: storeReader{},
 		Sink:  storeWriter{},
 		NewAdapter: func(name, account string, regions []string) (adapter.Adapter, error) {
 			return adapter.NewAdapterWithRunner(name, account, regions, runner.ExecRunner{})
 		},
-		At: time.Now().UTC().Format(time.RFC3339),
+		At:   time.Now().UTC().Format(time.RFC3339),
+		Root: root,
 	}
 }

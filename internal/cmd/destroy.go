@@ -52,6 +52,7 @@ func newDestroyVerbWith(deps ActionDeps) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		f.account = p.account
 		plan, err := planFor(adapter.DestroyOp, p, f)
 		if err != nil {
 			return err

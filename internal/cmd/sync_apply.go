@@ -41,6 +41,7 @@ func runSyncApply(c *cobra.Command, deps ActionDeps, f actionFlags) error {
 	if err != nil {
 		return err
 	}
+	f.account = p.account
 	op, err := syncOperation(p)
 	if err != nil {
 		return err

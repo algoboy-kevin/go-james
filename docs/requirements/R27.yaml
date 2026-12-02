@@ -1,7 +1,7 @@
 id: "R27"
 title: "start and stop are plan-gated AWS CLI calls with explicit permission errors"
 statement: "When `james start` or `james stop` is confirmed with an exact plan id and --yes, the system shall call the corresponding AWS CLI command; a policy or rights refusal shall be a clear stable-code error and shall not mutate the card."
-rationale: "Owner expects start/stop on the default profile and requires explicit errors when policy denies the call (JMS-38 ruling)."
+rationale: "Owner expects start/stop on the configured AWS profile and requires explicit errors when policy denies the call (JMS-38 ruling). Amended by JMS-68 (2026-12-02): the profile is resolved per command (--account, else the store config's aws account, else `default`), so the billed argv names the same profile the read used."
 priority: must
 phase: "1.1.0"
 state: done
@@ -10,10 +10,10 @@ needs: []
 blocked: false
 criteria:
   - id: "R27.1"
-    text: "with the plan gate confirmed, start and stop issue exactly `aws --profile default --region <region> ec2 start-instances|stop-instances --instance-ids <id> --output json` through the CLI seam"
+    text: "with the plan gate confirmed, start and stop issue exactly `aws --profile <resolved account> --region <region> ec2 start-instances|stop-instances --instance-ids <id> --output json` through the CLI seam"
     state: passed
     evidence_level: unit
-    evidence: "\"wantInvocation(t, fake.calls[1], wantStart)\" -- internal/adapter/aws_lifecycle_test.go:73"
+    evidence: "\"if !reflect.DeepEqual(fake.calls[1].Args, wantStart[1:]) {\" -- internal/adapter/aws_lifecycle_test.go:288"
   - id: "R27.2"
     text: "a missing plan id or a missing --yes is refused with the shared stable code before any provider argv exists and with zero provider calls"
     state: passed
