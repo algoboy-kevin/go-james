@@ -1,6 +1,6 @@
 id: "R19"
 title: "the binary runs without database, daemon, network at rest or language model"
-statement: "The binary shall run without a database, daemon, network dependency at rest or language model."
+statement: "The binary shall run without a database, daemon, network dependency at rest or language model; process launch shall be confined to exactly one allowlisted package, internal/runner, whose internal/runner/runner.go is the only non-test importer of os/exec."
 rationale: "A single static file the owner can run is the product boundary (PRD §4 goal 8, §13 req 19; ARCHITECTURE A12)."
 priority: must
 phase: "1.0.0"
@@ -10,16 +10,16 @@ needs: []
 blocked: false
 criteria:
   - id: "R19.1"
-    text: "the binary runs without a database, daemon or network dependency at rest"
+    text: "the binary runs without a database, daemon or network dependency at rest, and exactly one non-test package, internal/runner, imports os/exec"
     state: passed
     evidence_level: integration
-    evidence: "\"t.Fatalf(\"james %s did not exit 0; R19.1 wants the store to round trip with no database, daemon or network: %v %s %s\",\" -- internal/release/offline_test.go:156"
+    evidence: "\"t.Errorf(\"%s imports %q: R19.1 allows exactly one os/exec importer, %s\", rel, imported, allowedExecImporter)\" -- internal/release/offline_test.go:101"
   - id: "R19.2"
     text: "it runs without a language model"
     state: passed
     evidence_level: integration
-    evidence: "\"t.Errorf(\"go.mod requires %q: R19.2 bans a language model and every dependency beyond the ruled cobra and YAML set\", mod)\" -- internal/release/offline_test.go:110"
+    evidence: "\"t.Errorf(\"go.mod requires %q: R19.2 bans a language model and every dependency beyond the ruled cobra and YAML set\", mod)\" -- internal/release/offline_test.go:123"
 body: |
   ## Acceptance
 
-  Two repository tests carry R19. `TestOfflineStoreRoundTrip` builds the static binary with `CGO_ENABLED=0` and drives `init`, `new`, `observe`, `validate`, `check`, `list`, `show`, `status`, `next`, `doctor`, `adapters` and `sync` against a scratch HOME that holds only what the binary creates; the store tree must hold YAML, JSON and Markdown only, with no database file, socket or surviving child. `TestNoRuntimeNetworkOrDbImports` parses every non-test Go file for the banned `net`, `database/sql` and `os/exec` imports and reads `go.mod` for a dependency beyond the ruled cobra and YAML set. No network read, database file, daemon process or model is used.
+  Two repository tests carry R19. `TestOfflineStoreRoundTrip` builds the static binary with `CGO_ENABLED=0` and drives `init`, `new`, `observe`, `validate`, `check`, `list`, `show`, `status`, `next`, `doctor`, `adapters` and `sync` against a scratch HOME that holds only what the binary creates; the store tree must hold YAML, JSON and Markdown only, with no database file, socket or surviving child. `TestNoRuntimeNetworkOrDbImports` parses every non-test Go file for the banned `net`, `database/sql` and `os/exec` imports: process launch is confined to exactly one allowlisted package, `internal/runner`, whose `internal/runner/runner.go` is the only non-test importer of `os/exec`, and any other importer fails the guard. `TestOnlyOneExecImporter` collects the non-test `os/exec` importers and requires the list to be exactly `internal/runner/runner.go`. The guard also reads `go.mod` for a dependency beyond the ruled cobra and YAML set. No network read, database file, daemon process or model is used.
