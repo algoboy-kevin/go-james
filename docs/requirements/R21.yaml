@@ -1,27 +1,40 @@
 id: "R21"
 title: "adopt creates one card from a sync-discovered id and never overwrites"
 statement: "When `james adopt` runs with a provider id discovered by sync, `james` shall create one card with observed fields and a truthful `--how`, and shall refuse to overwrite an existing card."
-rationale: "Untracked machines become cards instead of staying invisible (PRD §13 req 21; ARCHITECTURE A1–A14 has no adopt task, so the PRD is the only record)."
+rationale: "Untracked machines become cards instead of staying invisible (PRD §13 req 21; ARCHITECTURE A10 carries the adopt block after D8 was ruled 2026-12-02)."
 priority: must
 phase: "1.1.0"
-state: draft
+state: done
 features: ["F8"]
 needs: []
 blocked: false
 criteria:
   - id: "R21.1"
     text: "`adopt` creates one card with observed fields"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: '"if len(files) != 1 || files[0] != "gms-storage-1.yaml" {" -- internal/cmd/adopt_test.go:167'
   - id: "R21.2"
     text: "the `--how` is truthful"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: '"if change.Verb != "observe" || change.How != wantArgv {" -- internal/cmd/adopt_test.go:197'
   - id: "R21.3"
     text: "an existing card is not overwritten"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: '"t.Errorf("card %s changed after the refused second adopt", name)" -- internal/cmd/adopt_test.go:229'
 body: |
   ## Acceptance
 
-  A fake adapter returns an uncarded id; `adopt` writes exactly one card, a duplicate is refused, and no other file is written. No run exists yet.
+  A fake adapter returns an uncarded id; `adopt` writes exactly one card, a duplicate is refused, and no other file is written.
+
+  ## Acceptance evidence (JMS-54, 2026-12-02)
+
+  `james adopt <provider-id> --account <name> --region <id> [--name <name>]` reads exactly that instance once through the existing AWS CLI read path (`adapter.ObserveInstance` -> `readCLI`), and every case injects a fake process seam: no live AWS call, no credential, no child process.
+
+  - R21.1: `TestAdoptWritesOneCardFromOneRead` proves one provider call with the exact describe argv, exactly one file in `machines/`, and the card's observed state, address, size and provider id decoded back through the strict store decoder (`internal/cmd/adopt_test.go:167-186`).
+  - R21.2: every change-log entry carries the verb `observe` and the exact argv the read returned, built by `internal/awscli`, never caller text (`internal/cmd/adopt_test.go:197`).
+  - R21.3: `TestAdoptSecondRunRefusedByteIdentical` adopts one id, snapshots every file under the store, runs the same adopt again, and requires the `already_adopted` refusal (with no provider call) plus a byte-identical store; a name another card uses is refused with `name_taken` and never suffixed (`internal/cmd/adopt_test.go:217-235`).
+
+  `TestAdoptUntaggedInstanceRefused`, `TestAdoptNameOverrideWins`, `TestAdoptDeniedReadWritesNothing` and `TestAdoptRegisteredOnRootTextOnly` cover the D8 name rule and the front door. No live AWS call was made: measured acceptance in PRD §15 stays UNKNOWN.

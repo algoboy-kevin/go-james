@@ -639,3 +639,48 @@ func TestExportRegisteredOnRootTextOnly(t *testing.T) {
 		}
 	}
 }
+
+// TestAdoptRegisteredOnRootTextOnly keeps JMS-54's verb inside the same
+// root-surface guard this file applies to destroy and export: exactly one
+// registration, the three flags the brief names, no --json, and help reachable
+// through NewRootCmd (the front door a user actually runs). It lives at the
+// end of the file on purpose — inserted above, it would shift the line numbers
+// the R8/R16 evidence citations point at.
+func TestAdoptRegisteredOnRootTextOnly(t *testing.T) {
+	var out bytes.Buffer
+	root := NewRootCmd(&out, &out)
+
+	seen := 0
+	for _, command := range root.Commands() {
+		if command.Name() == "adopt" {
+			seen++
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("adopt appears %d time(s) on the root; want exactly 1", seen)
+	}
+	adoptCmd, _, err := root.Find([]string{"adopt"})
+	if err != nil || adoptCmd == nil || adoptCmd.Name() != "adopt" {
+		t.Fatalf("adopt is not reachable on the root: %v", err)
+	}
+	if adoptCmd.Flags().Lookup("json") != nil {
+		t.Fatal("adopt carries --json; the verb is text-only and has no contract entry")
+	}
+	for _, flag := range []string{"account", "region", "name"} {
+		if adoptCmd.Flags().Lookup(flag) == nil {
+			t.Errorf("adopt on the root has no --%s flag", flag)
+		}
+	}
+
+	// The brief's front-door gate: help for the verb works through the root
+	// command, so the verb is not merely a tested function.
+	out.Reset()
+	root.SetArgs([]string{"adopt", "--help"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("james adopt --help through NewRootCmd: %v", err)
+	}
+	help := out.String()
+	if !strings.Contains(help, "adopt <provider-id>") || !strings.Contains(help, "--region") {
+		t.Errorf("adopt help = %q; want the usage line and its flags", help)
+	}
+}
