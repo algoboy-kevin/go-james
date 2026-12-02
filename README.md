@@ -58,6 +58,7 @@ Verified against the shipped binary; exit codes are in ARCHITECTURE A7.
 - `export` writes an archive file; it never streams to stdout, so there is no `--json` form.
 - `adopt` takes one provider id. It names the card from the instance's `Name` tag, refuses an untagged instance rather than inventing a name, and refuses a duplicate before spending a provider call.
 - `import-ops` reads the source SQLite store read-only through `sqlite3` behind the runner seam; it copies no credential value and reports dropped values as a count.
+- `ssh` and `tunnel` execute through the runner seam on the shipped binary; `--print` remains the dry preview and starts nothing.
 
 ## Adapters
 

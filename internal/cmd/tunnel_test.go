@@ -75,10 +75,10 @@ func countTunnelArg(args []string, want string) int {
 	return n
 }
 
-// TestNewTunnelVerbPrintWithoutRunner proves --print is the non-interactive
-// front door: NewTunnelVerb() carries no runner, and the exact argv still
-// prints with nothing spawned.
-func TestNewTunnelVerbPrintWithoutRunner(t *testing.T) {
+// TestNewTunnelVerbPrintStartsNoProcess proves --print is the non-interactive
+// front door: NewTunnelVerb() carries the production runner, yet the exact argv
+// still prints with nothing spawned and no store read.
+func TestNewTunnelVerbPrintStartsNoProcess(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	keyArg := filepath.Join(home, model.StoreDirName, "keys", "web-1.pem")

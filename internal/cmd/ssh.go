@@ -266,11 +266,19 @@ func sshDenialKind(stderr string) string {
 	return sshCodeFailed
 }
 
-// NewSSHVerb is the verb as the front door builds it. It carries no runner:
-// the run path refuses with a stable code until the front-door card registers
-// the real seam, while --print already works because it needs no runner at all.
+// frontDoorRunner is the one production process seam the ssh and tunnel verbs
+// are registered with. It lives beside the verbs rather than as an ExecRunner
+// literal in root.go so root.go keeps the line R17's evidence cites.
+func frontDoorRunner() runner.Runner {
+	return runner.ExecRunner{}
+}
+
+// NewSSHVerb builds the verb as the front door registers it: it carries the
+// production runner, so a run executes instead of refusing with
+// ssh_runner_unavailable. --print still starts nothing because it returns
+// before the runner is consulted.
 func NewSSHVerb() *cobra.Command {
-	return newSSHVerbWith(nil)
+	return newSSHVerbWith(frontDoorRunner())
 }
 
 // newSSHVerbWith builds the verb around an injected runner seam, so tests can

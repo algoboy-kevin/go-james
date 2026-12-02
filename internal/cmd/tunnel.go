@@ -145,11 +145,12 @@ func tunnelForwardSpec(local, remote string) (string, bool) {
 	return spec, true
 }
 
-// NewTunnelVerb is the verb as the front door builds it. It carries no runner:
-// the run path refuses with a stable code until the front-door card registers
-// the real seam, while --print already works because it needs no runner at all.
+// NewTunnelVerb builds the verb as the front door registers it: it carries the
+// production runner, so a run executes instead of refusing with
+// ssh_runner_unavailable. --print still starts nothing because it returns
+// before the runner is consulted.
 func NewTunnelVerb() *cobra.Command {
-	return newTunnelVerbWith(nil)
+	return newTunnelVerbWith(frontDoorRunner())
 }
 
 // newTunnelVerbWith builds the verb around an injected runner seam, so tests
