@@ -43,9 +43,16 @@ var ErrInstanceAmbiguous = errors.New("aws: more than one instance; a card must 
 const (
 	// RegionRequiredCode refuses a real read with no region to read.
 	RegionRequiredCode = "aws_region_required"
-	// ProfileUnsupportedCode refuses a real read for an account that is not
-	// the fixed AWS CLI profile the argv builder names.
+	// ProfileUnsupportedCode kept its name and text for compatibility: it was
+	// the pre-JMS-68 refusal for any account other than the fixed "default".
+	// This build accepts every valid configured profile, so the code is no
+	// longer emitted; it is never renamed or removed because an owner or a
+	// viewer may key on it.
 	ProfileUnsupportedCode = "profile_not_supported"
+	// ProfileNameInvalidCode refuses an account that is not shaped like an
+	// AWS CLI profile name (a secret, a path, whitespace or a metacharacter).
+	// No argv exists for such a value.
+	ProfileNameInvalidCode = "profile_name_invalid"
 	// InvalidInstanceIDCode refuses a real read whose card carries a provider
 	// id that is not an EC2 instance id. No argv exists for such a value.
 	InvalidInstanceIDCode = "invalid_provider_id"
@@ -251,12 +258,12 @@ func (a *AWS) read(opt Options, providerID string) (map[string]string, string, e
 // ErrDeniedRead. The returned how is the argv of the call that produced the
 // facts, so a card records the command that saw it (R7).
 func (a *AWS) readCLI(providerID string) (map[string]string, string, error) {
-	if strings.TrimSpace(a.Account) != awscli.Profile {
+	if !awscli.ValidProfile(strings.TrimSpace(a.Account)) {
 		return nil, "", Refusal{
-			Code:    ProfileUnsupportedCode,
+			Code:    ProfileNameInvalidCode,
 			Field:   AccountFlag,
-			Message: "this build reads the fixed AWS CLI profile \"default\"",
-			Fix:     "pass --account default",
+			Message: "the configured AWS account is not a valid profile name",
+			Fix:     "set adapters[].account to a profile named in ~/.aws/config, or pass --account <profile>",
 		}
 	}
 	if len(a.Regions) == 0 {
@@ -298,9 +305,9 @@ func (a *AWS) readCLI(providerID string) (map[string]string, string, error) {
 func (a *AWS) regionFacts(region, providerID string) (facts map[string]string, how string, found bool, err error) {
 	var argv []string
 	if providerID == "" {
-		argv = awscli.ListArgv(region)
+		argv = awscli.ListArgvWithProfile(a.Account, region)
 	} else {
-		built, buildErr := awscli.DescribeArgv(region, providerID)
+		built, buildErr := awscli.DescribeArgvWithProfile(a.Account, region, providerID)
 		if buildErr != nil {
 			return nil, "", false, Refusal{
 				Code:    InvalidInstanceIDCode,

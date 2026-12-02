@@ -358,3 +358,53 @@ func TestValidateVerbExit(t *testing.T) {
 		}
 	})
 }
+
+// TestConfigAccountMustBeAProfileName is the JMS-68 config gate: an adapter
+// account is a profile name, so a credential value is `secret_value_refused`
+// and an aws value that cannot be a `--profile` slot is `profile_name_invalid`.
+// Neither finding may echo the value.
+func TestConfigAccountMustBeAProfileName(t *testing.T) {
+	awsConfig := strings.Replace(validConfig, "  - name: ec2", "  - name: aws", 1)
+	cases := []struct {
+		name string
+		body string
+		code string
+	}{
+		{
+			name: "credential value",
+			body: strings.Replace(awsConfig, "account: prod-profile", "account: AKIAIOSFODNN7EXAMPLE", 1),
+			code: "secret_value_refused",
+		},
+		{
+			name: "aws name that cannot be a profile",
+			body: strings.Replace(awsConfig, "account: prod-profile", `account: "kevin prod"`, 1),
+			code: "profile_name_invalid",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := write(t, dir, "config.yaml", tc.body)
+			findings := validate.File(path)
+			if !hasCode(findings, tc.code) {
+				t.Fatalf("codes = %v, want %q", codes(findings), tc.code)
+			}
+			if got := fieldOf(findings, tc.code); got != "adapters[0].account" {
+				t.Errorf("field = %q, want adapters[0].account", got)
+			}
+			for _, f := range findings {
+				if strings.Contains(f.Message+f.Fix, "AKIA") || strings.Contains(f.Message+f.Fix, "kevin prod") {
+					t.Errorf("finding echoes the refused value: %+v", f)
+				}
+			}
+		})
+	}
+
+	t.Run("configured aws profile is clean", func(t *testing.T) {
+		dir := t.TempDir()
+		path := write(t, dir, "config.yaml", awsConfig)
+		if findings := validate.File(path); len(findings) != 0 {
+			t.Fatalf("findings = %+v, want none", findings)
+		}
+	})
+}

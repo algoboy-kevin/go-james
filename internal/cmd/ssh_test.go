@@ -63,10 +63,10 @@ func sshRefusal(t *testing.T, err error, wantCode string) *refusalError {
 	return refusal
 }
 
-// TestNewSSHVerbPrintWithoutRunner proves --print is the non-interactive front
-// door: NewSSHVerb() carries no runner, and the exact argv still prints with
-// nothing spawned and no store read.
-func TestNewSSHVerbPrintWithoutRunner(t *testing.T) {
+// TestNewSSHVerbPrintStartsNoProcess proves --print is the non-interactive
+// front door: NewSSHVerb() carries the production runner, yet the exact argv
+// still prints with nothing spawned and no store read.
+func TestNewSSHVerbPrintStartsNoProcess(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	keyArg := filepath.Join(home, model.StoreDirName, "keys", "web-1.pem")

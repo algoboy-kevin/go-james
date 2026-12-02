@@ -45,6 +45,11 @@ type SyncDeps struct {
 	Store      syncStore
 	Now        time.Time
 	NewAdapter func(name, account string, regions []string) (adapter.Adapter, error)
+	// StoreRoot is the store directory the account resolver reads config.yaml
+	// from when --account is absent. An empty value reads no config, so a test
+	// that injects a store cannot pick up the operator's real ~/.james. A
+	// default-store run sets it to the resolved ~/.james path.
+	StoreRoot string
 	// Runner is the process seam a real AWS read goes through. A nil Runner
 	// uses runner.ExecRunner for the default factory; a test injects a fake
 	// so no process is started. It is ignored when NewAdapter is supplied.
@@ -140,6 +145,7 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 	if err != nil {
 		return err
 	}
+	flagAccount := account
 	regions, err := c.Flags().GetStringSlice("region")
 	if err != nil {
 		return err
@@ -182,6 +188,7 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 			return err
 		}
 		deps.Store = dirSyncStore{root: root}
+		deps.StoreRoot = root
 	}
 	if deps.NewAdapter == nil {
 		seam := deps.Runner
@@ -215,14 +222,31 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 		yes, _ := c.Flags().GetBool("yes")
 		reason, _ := c.Flags().GetString("reason")
 		return runSyncApply(c, defaultActionDeps(), actionFlags{
-			card: strings.TrimSpace(args[0]), account: account, regions: regions,
+			card: strings.TrimSpace(args[0]), account: flagAccount, regions: regions,
 			how: how, planID: strings.TrimSpace(planID), yes: yes, reason: strings.TrimSpace(reason),
 		})
 	}
 
 	// Validate the read before it touches the store: --account is a name, not a
 	// credential, and a missing or secret-shaped one is a flag-level refusal
-	// that leaves every card unopened and every provider uncalled.
+	// that leaves every card unopened and every provider uncalled. The account
+	// is resolved once per command: an explicit --account wins, then the store
+	// config's entry for the provider, then "default".
+	accountFor := func(name string) (string, error) {
+		return resolveAccount(deps.StoreRoot, flagAccount, name)
+	}
+	preAccount := "aws"
+	if target != "all" {
+		preAccount = target
+	}
+	account, err = accountFor(preAccount)
+	if err != nil {
+		var refusal *refusalError
+		if errors.As(err, &refusal) {
+			return refuse(refusal.Code, refusal.Message, refusal.Fix)
+		}
+		return err
+	}
 	if err := adapter.Validate(adapter.ObserveOp, adapter.Options{
 		Account: account, Regions: regions, How: how,
 	}); err != nil {
@@ -242,19 +266,25 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 	var skipped []string
 	var findings []model.Finding
 	var built map[string]adapter.Adapter
-	build := func(name string) (adapter.Adapter, error) {
+	builtAccount := make(map[string]string, 1)
+	build := func(name string) (adapter.Adapter, string, error) {
 		if existing, ok := built[name]; ok {
-			return existing, nil
+			return existing, builtAccount[name], nil
 		}
-		found, err := deps.NewAdapter(name, account, regions)
+		acct, err := accountFor(name)
 		if err != nil {
-			return nil, err
+			return nil, "", err
+		}
+		found, err := deps.NewAdapter(name, acct, regions)
+		if err != nil {
+			return nil, "", err
 		}
 		if built == nil {
 			built = make(map[string]adapter.Adapter, 1)
 		}
 		built[name] = found
-		return found, nil
+		builtAccount[name] = acct
+		return found, acct, nil
 	}
 
 	for _, name := range names {
@@ -292,7 +322,7 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 			continue
 		}
 
-		a, err := build(card.Adapter)
+		a, cardAccount, err := build(card.Adapter)
 		if err != nil {
 			if target == "all" {
 				skipped = append(skipped, fmt.Sprintf("%s: provider %q is not registered (%v)",
@@ -302,12 +332,12 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 			return err
 		}
 
-		obs, err := observeCard(a, card, adapter.Options{Account: account, Regions: regions, How: how})
+		obs, err := observeCard(a, card, adapter.Options{Account: cardAccount, Regions: regions, How: how})
 		if err != nil {
 			if errors.Is(err, adapter.ErrDeniedRead) {
 				// A denial is UNKNOWN, not absent or stopped: the card's state
 				// is passed through unchanged and the finding names the call.
-				_, finding := gates.DeniedReadGate(name, card.Observed.State, adapter.DescribeCall(account, regions))
+				_, finding := gates.DeniedReadGate(name, card.Observed.State, adapter.DescribeCall(cardAccount, regions))
 				findings = append(findings, finding)
 				continue
 			}

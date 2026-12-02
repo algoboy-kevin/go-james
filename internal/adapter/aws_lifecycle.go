@@ -25,9 +25,10 @@ import (
 const LifecycleAmbiguousCode = "aws_instance_ambiguous"
 
 // LiveSmokeGate names the owner-authorized gate for a real start/stop smoke on
-// the default profile. It is deliberately not exercised by any automated
-// test: unit tests always inject a fake runner, and no live permission result
-// is claimed here (design ruling 4, decision 8).
+// the resolved profile (default when the store configures none). It is
+// deliberately not exercised by any automated test: unit tests always inject a
+// fake runner, and no live permission result is claimed here (design ruling 4,
+// decision 8).
 const LiveSmokeGate = "JMS-43-LIVE-SMOKE-OWNER-AUTHORIZED"
 
 // lifecycleRefusal maps a stable code onto a Refusal for the codes the
@@ -45,10 +46,10 @@ func lifecycleRefusal(code string) Refusal {
 		return Refusal{Code: code, Field: "observed.provider_id",
 			Message: "more than one instance was listed; a billed action needs exactly one",
 			Fix:     "record the instance's provider_id on the card and observe it"}
-	case ProfileUnsupportedCode:
+	case ProfileNameInvalidCode:
 		return Refusal{Code: code, Field: AccountFlag,
-			Message: "this build bills only the fixed AWS CLI profile default",
-			Fix:     "pass --account default"}
+			Message: "the configured AWS account is not a valid profile name",
+			Fix:     "set adapters[].account to a profile named in ~/.aws/config, or pass --account <profile>"}
 	case RegionRequiredCode:
 		return Refusal{Code: code, Field: RegionFlag,
 			Message: "a billed AWS call needs at least one --region",
@@ -70,8 +71,8 @@ func lifecycleRefusal(code string) Refusal {
 // The region that found the instance is returned so start/stop target the
 // same region instead of assuming the first one.
 func (a *AWS) lifecycleTarget(opt Options) (id, region string, err error) {
-	if strings.TrimSpace(a.Account) != awscli.Profile {
-		return "", "", lifecycleRefusal(ProfileUnsupportedCode)
+	if !awscli.ValidProfile(strings.TrimSpace(a.Account)) {
+		return "", "", lifecycleRefusal(ProfileNameInvalidCode)
 	}
 	regions := opt.Regions
 	if len(regions) == 0 {
@@ -113,13 +114,14 @@ func (a *AWS) lifecycleTarget(opt Options) (id, region string, err error) {
 
 // lifecycleArgv builds the exact AWS CLI argv for one billed operation. It
 // delegates to internal/awscli so the lifecycle and the read path share one
-// builder and one instance-id guard.
-func lifecycleArgv(op, region, id string) ([]string, error) {
+// builder and one instance-id guard. The profile is the adapter's resolved
+// account, never a fixed literal.
+func lifecycleArgv(op, profile, region, id string) ([]string, error) {
 	switch op {
 	case StartOp:
-		return awscli.StartArgv(region, id)
+		return awscli.StartArgvWithProfile(profile, region, id)
 	case StopOp:
-		return awscli.StopArgv(region, id)
+		return awscli.StopArgvWithProfile(profile, region, id)
 	default:
 		return nil, lifecycleRefusal(UnknownOperationCode)
 	}
@@ -145,7 +147,7 @@ func (a *AWS) lifecycleRun(op string, opt Options) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	argv, buildErr := lifecycleArgv(op, region, id)
+	argv, buildErr := lifecycleArgv(op, a.Account, region, id)
 	if buildErr != nil {
 		return Plan{}, lifecycleRefusal(InvalidInstanceIDCode)
 	}

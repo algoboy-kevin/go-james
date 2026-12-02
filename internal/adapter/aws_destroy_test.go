@@ -216,3 +216,25 @@ func TestDigitalOceanDestroyNotImplemented(t *testing.T) {
 		t.Errorf("digitalocean destroy returned a plan: %+v", plan)
 	}
 }
+
+// TestDestroyUsesConfiguredProfile is the JMS-68 destroy acceptance: the
+// terminate argv names the profile the adapter was built with, so a store
+// that configures `kevin` terminates under `kevin`, not the old fixed
+// `default`.
+func TestDestroyUsesConfiguredProfile(t *testing.T) {
+	r := successDestroyRunner()
+	a := adapter.NewAWSWithRunner("kevin", []string{"us-east-1"}, r)
+	opt := destroyOptions("i-0123456789abcdef0", "retired")
+
+	if _, err := a.Destroy(opt); err != nil {
+		t.Fatalf("Destroy: %v", err)
+	}
+	if len(r.calls) != 1 {
+		t.Fatalf("runner calls = %d; want exactly one terminate", len(r.calls))
+	}
+	wantArgs := []string{"--profile", "kevin", "--region", "us-east-1",
+		"ec2", "terminate-instances", "--instance-ids", "i-0123456789abcdef0", "--output", "json"}
+	if !reflect.DeepEqual(r.calls[0].Args, wantArgs) {
+		t.Errorf("args = %q; want the configured profile %q", r.calls[0].Args, wantArgs)
+	}
+}

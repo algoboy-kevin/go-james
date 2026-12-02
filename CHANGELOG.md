@@ -4,6 +4,24 @@ All notable changes to `go-james`. Versions follow semantic versioning; the
 version a binary reports comes from the build (`-ldflags -X` or the module
 version), never from a constant in the source.
 
+## Unreleased — configurable AWS profile (JMS-68)
+
+**Contract change.** `sync`, `start`, `stop`, `destroy` and `adopt` no longer
+require `--account`: the profile is resolved once per command from `--account`,
+else the `account` of the `aws` entry in `~/.james/config.yaml`, else `default`.
+The resolved name is what `internal/awscli` writes into the `--profile` slot, so
+a store that configures `kevin` reads and bills `kevin` without a flag. A name
+that is not shaped like an AWS profile is refused as `profile_name_invalid`
+before any argv exists; `profile_not_supported` is no longer emitted (every
+valid profile is accepted) but keeps its stable string. `james validate` refuses
+a credential-shaped `adapters[].account` as `secret_value_refused`. R25, R27 and
+R28 statements/criteria and their evidence were amended to match the shipped
+argv; `ssh` and `tunnel` take host/key/user and are unchanged.
+
+**Version.** This amends a shipped contract (the billed argv and a refusal
+reason), so a patch bump (1.1.1) would be wrong. 1.2.0 is the likely release; the
+owner rules the version. No tag, release notes or owner acceptance exist yet.
+
 ## v1.1.0 — first cut
 
 `1.1.0` is the **first release**: it contains the whole 1.0.0 fleet-ledger scope

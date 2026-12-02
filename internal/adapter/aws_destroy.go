@@ -48,20 +48,26 @@ func destroyRefusal(code, field, message, fix string) Refusal {
 
 // Destroy is the real terminate path. With a nil Runner it is a dry run that
 // returns the plan alone. With a Runner it issues exactly one
-// `aws --profile default --region <r> ec2 terminate-instances --instance-ids
-// <id> --output json` through the seam, classifies any failure into a stable
-// refusal, and on success returns the plan with one proposal:
+// `aws --profile <resolved account> --region <r> ec2 terminate-instances
+// --instance-ids <id> --output json` through the seam, classifies any failure
+// into a stable refusal, and on success returns the plan with one proposal:
 // observed.state -> destroyed, How = reason.
 //
 // The argv comes from internal/awscli, the same builder the read and the
 // start/stop lifecycle use, so this path cannot drift from them. The region
 // is the one the plan id committed to (PlanInputs.Regions); the profile is the
-// fixed literal, never caller text. A destroy that names zero or several
-// regions is refused before any process exists.
+// account the adapter was built with (resolved once by the command layer from
+// --account or the store config), never caller text here. A destroy that names
+// zero or several regions is refused before any process exists.
 func (a *AWS) Destroy(opt Options) (Plan, error) {
 	plan, err := a.plan(DestroyOp, opt)
 	if err != nil {
 		return Plan{}, err
+	}
+	if !awscli.ValidProfile(strings.TrimSpace(a.Account)) {
+		return Plan{}, destroyRefusal(ProfileNameInvalidCode, AccountFlag,
+			"the configured AWS account is not a valid profile name",
+			"set adapters[].account to a profile named in ~/.aws/config, or pass --account <profile>")
 	}
 
 	id := strings.TrimSpace(opt.InstanceID)
@@ -82,7 +88,7 @@ func (a *AWS) Destroy(opt Options) (Plan, error) {
 			"a destroy targets exactly one region",
 			"print the plan with one --region and apply that exact id")
 	}
-	argv, buildErr := awscli.TerminateArgv(opt.Regions[0], id)
+	argv, buildErr := awscli.TerminateArgvWithProfile(a.Account, opt.Regions[0], id)
 	if buildErr != nil {
 		return Plan{}, lifecycleRefusal(InvalidInstanceIDCode)
 	}

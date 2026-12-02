@@ -220,8 +220,8 @@ func TestAWSRunnerSpawnFailureIsClassified(t *testing.T) {
 }
 
 // TestAWSRunnerRefusesUnsafeReads covers the reads that must be refused
-// before any argv exists: no region, a non-default profile and a provider id
-// that is not an EC2 id.
+// before any argv exists: no region, a profile name that is not shaped like
+// one, and a provider id that is not an EC2 id.
 func TestAWSRunnerRefusesUnsafeReads(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -231,7 +231,7 @@ func TestAWSRunnerRefusesUnsafeReads(t *testing.T) {
 		wantCode   string
 	}{
 		{"no region", awscli.Profile, nil, cliInstanceID, adapter.RegionRequiredCode},
-		{"foreign profile", "dev-profile", []string{"us-east-1"}, cliInstanceID, adapter.ProfileUnsupportedCode},
+		{"invalid profile name", "bad/profile", []string{"us-east-1"}, cliInstanceID, adapter.ProfileNameInvalidCode},
 		{"bad provider id", awscli.Profile, []string{"us-east-1"}, "web-1", adapter.InvalidInstanceIDCode},
 	}
 	for _, tc := range cases {
@@ -502,5 +502,32 @@ func TestDefaultFactsIsFresh(t *testing.T) {
 	second := adapter.DefaultFacts()
 	if second["state"] != "active" {
 		t.Fatalf("DefaultFacts returned a shared map: second state = %q", second["state"])
+	}
+}
+
+// TestAWSRunnerUsesConfiguredProfile is the JMS-68 acceptance for the read
+// path: the adapter reads the profile it was built with, not the old fixed
+// "default". A store that configures `kevin` issues `--profile kevin` and
+// records that exact argv as the observation's --how.
+func TestAWSRunnerUsesConfiguredProfile(t *testing.T) {
+	fake := &fakeRunner{results: []runner.Result{{Stdout: []byte(describePayload)}}}
+	a := adapter.NewAWSWithRunner("kevin", []string{"us-east-1"}, fake)
+
+	obs, err := a.ObserveInstance(cliOptions(), cliInstanceID)
+	if err != nil {
+		t.Fatalf("ObserveInstance: %v", err)
+	}
+	wantArgs := []string{"--profile", "kevin", "--region", "us-east-1",
+		"ec2", "describe-instances", "--instance-ids", cliInstanceID, "--output", "json"}
+	if len(fake.calls) != 1 {
+		t.Fatalf("runner calls = %d; want 1", len(fake.calls))
+	}
+	if !reflect.DeepEqual(fake.calls[0].Args, wantArgs) {
+		t.Errorf("args = %v; want the configured profile %v", fake.calls[0].Args, wantArgs)
+	}
+	wantHow := "aws --profile kevin --region us-east-1 ec2 describe-instances --instance-ids " +
+		cliInstanceID + " --output json"
+	if obs.How != wantHow {
+		t.Errorf("How = %q; want %q", obs.How, wantHow)
 	}
 }
