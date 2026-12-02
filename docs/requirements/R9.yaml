@@ -13,7 +13,7 @@ criteria:
     text: "a denied cloud read is reported `UNKNOWN`"
     state: passed
     evidence_level: unit
-    evidence: "\"if !strings.Contains(out, \"UNKNOWN\") {\" -- internal/cmd/plan_test.go:542"
+    evidence: "\"if !strings.Contains(stdout, \"[denied_read]\") || !strings.Contains(stdout, \"UNKNOWN\") {\" -- internal/cmd/sync_test.go:537"
   - id: "R9.2"
     text: "a denied read never becomes an absent or stopped machine"
     state: passed
@@ -25,3 +25,5 @@ body: |
   A fake adapter returns a denial; the machine keeps its card and the finding names the denied call. No run exists yet.
   ## Acceptance evidence (JMS-29, 2026-12-01)
   Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-15 #20 (f7ba9ac), JMS-12 #18 (8edecef), JMS-18 #26 (c642ab8). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.
+  ## Re-evidence (JMS-48, 2026-12-02)
+  A denied AWS CLI read is now classified in `internal/awscli` and returned as `adapter.ErrDeniedRead` with the stable code `provider_permission_denied`; `sync` reports the same `[denied_read]`/`UNKNOWN` warning the gate produces, and the card is byte-identical afterwards. Secondary citations: `internal/adapter/aws_test.go:129` (the classification) and `internal/cmd/sync_test.go:548` (the unchanged card). Criteria text is unchanged; no live permission result backs this evidence.

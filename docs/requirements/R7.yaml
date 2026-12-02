@@ -13,15 +13,17 @@ criteria:
     text: "`sync` is read-only by default"
     state: passed
     evidence_level: unit
-    evidence: "\"if !sameTree(before, treeBytes(t, store)) {\" -- internal/cmd/sync_test.go:149"
+    evidence: "\"if !sameTree(before, treeBytes(t, store)) {\" -- internal/cmd/sync_test.go:155"
   - id: "R7.2"
     text: "each proposal names the command that observed the change"
     state: passed
     evidence_level: unit
-    evidence: "\"if !strings.Contains(stdout, \"aws-prod-web-1.yaml: address 203.0.113.99 -> 203.0.113.10 (how: \"+testHow+\")\") {\" -- internal/cmd/sync_test.go:136"
+    evidence: "\"if !strings.Contains(stdout, \"address 203.0.113.99 -> 203.0.113.10 (how: \"+cliHow+\")\") {\" -- internal/cmd/sync_test.go:464"
 body: |
   ## Acceptance
 
   A fake adapter returns canned facts; `sync` with no `--apply` writes zero files and each proposal carries the observing command. No run exists yet.
   ## Acceptance evidence (JMS-29, 2026-12-01)
   Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-15 #20 (f7ba9ac). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.
+  ## Re-evidence (JMS-48, 2026-12-02)
+  The read is no longer a fake adapter: `sync` runs the installed AWS CLI under the fixed profile `default` through `internal/runner`, and `TestSyncReadsAWSThroughTheCLIWiring` proves the proposal's `--how` is the exact argv that produced the facts while the store is byte-identical. Secondary citations: `internal/cmd/sync_test.go:142` (the same proposal from the fixed adapter) and `:484` (zero writes after the CLI-wired read). Criteria text is unchanged; no live cloud call backs this evidence.
