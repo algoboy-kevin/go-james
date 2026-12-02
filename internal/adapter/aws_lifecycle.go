@@ -30,31 +30,17 @@ const LifecycleAmbiguousCode = "aws_instance_ambiguous"
 // is claimed here (design ruling 4, decision 8).
 const LiveSmokeGate = "JMS-43-LIVE-SMOKE-OWNER-AUTHORIZED"
 
-// lifecycleRefusal maps a stable awscli code onto a Refusal. Messages and fix
-// lines are fixed text: stderr, argv and environment values are never echoed,
-// so no credential-shaped text can reach a card or a report.
+// lifecycleRefusal maps a stable code onto a Refusal for the codes the
+// lifecycle owns. Classified awscli denials go through RefusalForDenial, so the
+// permission mapping has exactly one definition (refusal.go) and no second
+// copy can drift. Messages and fix lines are fixed text: stderr, argv and
+// environment values are never echoed, so no credential-shaped text can reach
+// a card or a report.
 func lifecycleRefusal(code string) Refusal {
+	if refusal, ok := RefusalForDenial(awscli.Denial{Code: code}); ok {
+		return refusal
+	}
 	switch code {
-	case awscli.CodePermission:
-		return Refusal{Code: code, Field: AccountFlag,
-			Message: "the AWS profile refused the billed action",
-			Fix:     "grant the required ec2 rights to the default profile, or use an account that has them"}
-	case awscli.CodeTimeout:
-		return Refusal{Code: code, Field: "aws",
-			Message: "the AWS CLI call exceeded its deadline",
-			Fix:     "retry when the provider is reachable; no card was changed"}
-	case awscli.CodeSpawnFailed:
-		return Refusal{Code: code, Field: "aws",
-			Message: "the AWS CLI could not be started",
-			Fix:     "install the AWS CLI on PATH; no card was changed"}
-	case awscli.CodeNotFound:
-		return Refusal{Code: code, Field: "observed.provider_id",
-			Message: "the instance was not found in the configured regions",
-			Fix:     "refresh the card's observation with james observe"}
-	case awscli.CodeBadJSON:
-		return Refusal{Code: code, Field: "aws",
-			Message: "the AWS CLI returned an unreadable response",
-			Fix:     "retry; no card was changed"}
 	case LifecycleAmbiguousCode:
 		return Refusal{Code: code, Field: "observed.provider_id",
 			Message: "more than one instance was listed; a billed action needs exactly one",
@@ -99,7 +85,7 @@ func (a *AWS) lifecycleTarget(opt Options) (id, region string, err error) {
 		if ferr != nil {
 			switch {
 			case errors.Is(ferr, ErrDeniedRead):
-				return "", "", lifecycleRefusal(awscli.CodePermission)
+				return "", "", PermissionDeniedRefusal()
 			case errors.Is(ferr, ErrInstanceAmbiguous):
 				return "", "", lifecycleRefusal(LifecycleAmbiguousCode)
 			}
@@ -170,9 +156,16 @@ func (a *AWS) lifecycleRun(op string, opt Options) (Plan, error) {
 	})
 	if runErr != nil {
 		timedOut := errors.Is(runErr, context.DeadlineExceeded) || errors.Is(runErr, context.Canceled)
-		return Plan{}, lifecycleRefusal(awscli.Classify("", 0, timedOut, !timedOut).Code)
+		denial := awscli.Classify("", 0, timedOut, !timedOut)
+		if refusal, ok := RefusalForDenial(denial); ok {
+			return Plan{}, refusal
+		}
+		return Plan{}, lifecycleRefusal(denial.Code)
 	}
 	if denial := awscli.Classify(string(res.Stderr), res.RC, false, false); denial.Code != "" {
+		if refusal, ok := RefusalForDenial(denial); ok {
+			return Plan{}, refusal
+		}
 		return Plan{}, lifecycleRefusal(denial.Code)
 	}
 	return plan, nil
