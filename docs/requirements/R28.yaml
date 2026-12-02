@@ -1,31 +1,40 @@
-id: R28
-title: destroy is a plan-gated terminate-instances call with explicit permission errors
-statement: When `james destroy <card> --plan <id> --yes` runs, the system shall call
-  `aws ec2 terminate-instances`; a denied call shall return an explicit error and
-  leave the card unchanged.
-rationale: Owner ruled that destroy means real terminate, not a terminal-state shortcut
-  (JMS-38 ruling).
+id: "R28"
+title: "destroy is a plan-gated terminate-instances call with explicit permission errors"
+statement: "When `james destroy <card> --plan <id> --yes` runs, the system shall call `aws ec2 terminate-instances`; a denied call shall return an explicit error and leave the card unchanged."
+rationale: "Owner ruled that destroy means real terminate, not a terminal-state shortcut (JMS-38 ruling)."
 priority: must
-phase: 1.1.0
-state: draft
-features:
-- F12
+phase: "1.1.0"
+state: done
+features: ["F12"]
 needs: []
 blocked: false
-body: '## Acceptance
-
-
-  Fake runner argv assertions and process-bomb tests; no live terminate in unit tests.'
 criteria:
-- id: R28.1
-  text: destroy builds and runs terminate-instances only with exact plan and --yes
-  state: not_run
-  evidence_level: none
-- id: R28.2
-  text: a denied terminate returns a stable permission-refusal code
-  state: not_run
-  evidence_level: none
-- id: R28.3
-  text: a denied or unconfirmed destroy writes nothing
-  state: not_run
-  evidence_level: none
+  - id: "R28.1"
+    text: "destroy prints a plan and performs zero writes and zero billed calls unless --yes, the exact printed plan id and a reason are all present"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if a.destroyCalls != 0 || len(r.calls) != 0 {\" -- internal/cmd/destroy_test.go:165"
+  - id: "R28.2"
+    text: "the apply issues exactly `aws --profile default --region <one region> ec2 terminate-instances --instance-ids <card provider id> --output json`, with a 60s timeout and no stdin"
+    state: passed
+    evidence_level: unit
+    evidence: "\"wantArgs := []string{\"--profile\", \"default\", \"--region\", \"test-region-1\", \"ec2\", \"terminate-instances\", \"--instance-ids\", \"i-0123456789abcdef0\", \"--output\", \"json\"}\" -- internal/cmd/destroy_test.go:238"
+  - id: "R28.3"
+    text: "a denied terminate is the stable `provider_permission_denied` refusal and leaves the card byte-identical"
+    state: passed
+    evidence_level: unit
+    evidence: "\"assertDestroyRefused(t, err, tc.want, sink, fx, before)\" -- internal/cmd/destroy_test.go:284"
+  - id: "R28.4"
+    text: "destroy refuses before printing a plan when it has no region or more than one region, so the plan id commits to one region"
+    state: passed
+    evidence_level: unit
+    evidence: "\"assertDestroyRefused(t, err, tc.code, sink, fx, before)\" -- internal/cmd/destroy_test.go:380"
+body: |
+  ## Acceptance
+
+  Every case injects a fake runner and a fake store/sink: no process, no AWS, no `~/.james`, no live terminate.
+
+  - R28.1: `TestDestroyPlanGateAndSingleWrite` refuses a destroy with no `--yes`, no `--plan`, a stale id and no `--reason`, each with zero writes and zero billed calls, then asserts exactly one write with the exact id (`internal/cmd/destroy_test.go:173`).
+  - R28.2: `TestDestroyExactArgvAndProviderID` pins the argv to the card's `provider_id` and only that id; the timeout and nil stdin are pinned at `internal/cmd/destroy_test.go:242`.
+  - R28.3: `TestDestroyProviderRefusalsNoWrite` maps permission, timeout, spawn failure and bad JSON to stable codes through `assertDestroyRefused`, which compares the stored card bytes before and after (`internal/cmd/destroy_test.go:125`).
+  - R28.4: `TestDestroyRegionGuardNoPlan` also asserts that a refused destroy prints no plan id (`internal/cmd/destroy_test.go:381`). A missing provider id (`internal/cmd/destroy_test.go:320`) and a non-EC2 provider id (`internal/cmd/destroy_test.go:421`) are refused with no argv built.
