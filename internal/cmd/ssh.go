@@ -9,7 +9,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/algoboy-kevin/go-james/internal/output"
 	"github.com/algoboy-kevin/go-james/internal/runner"
 )
 
@@ -248,15 +247,10 @@ func newSSHVerbWith(r runner.Runner) *cobra.Command {
 	cmd.Flags().String("key", "", "key path or key name; never key contents")
 	cmd.Flags().Int("port", sshDefaultPort, "remote port")
 	cmd.Flags().Bool("print", false, "print the exact argv and run nothing")
-	cmd.Flags().Bool("json", false, "print one versioned JSON envelope")
 	cmd.Flags().Duration("timeout", sshDefaultTimeout, "whole-call timeout")
 	cmd.Flags().BoolP("tty", "t", false, "request a TTY (-t); never set by default")
 
 	cmd.RunE = func(c *cobra.Command, args []string) error {
-		jsonFlag, err := c.Flags().GetBool("json")
-		if err != nil {
-			return &verbError{name: sshName, err: err}
-		}
 		user, err := c.Flags().GetString("user")
 		if err != nil {
 			return &verbError{name: sshName, err: err}
@@ -282,22 +276,10 @@ func newSSHVerbWith(r runner.Runner) *cobra.Command {
 			return &verbError{name: sshName, err: err}
 		}
 
-		// One refusal path for both surfaces: text uses the shared
-		// refusalError, --json the shared schema-1 envelope with the same
-		// code, so the two cannot drift apart.
+		// One refusal path for this text-only verb: the shared refusalError, so a
+		// refused run never looks like a successful run.
 		refuse := func(code, message, fix string) error {
-			refusal := &refusalError{Code: code, Message: message, Fix: fix}
-			if !jsonFlag {
-				return &verbError{name: sshName, err: refusal}
-			}
-			line, err := output.BuildEnvelope(sshName, false, output.Finding{
-				Code: code, Message: message, Fix: fix,
-			})
-			if err != nil {
-				return &verbError{name: sshName, err: err}
-			}
-			fmt.Fprintln(c.OutOrStdout(), string(line))
-			return &verbError{name: sshName, err: &exitStatus{code: ExitFindings}}
+			return &verbError{name: sshName, err: &refusalError{Code: code, Message: message, Fix: fix}}
 		}
 
 		// Refusal text never echoes a flag value: a user-supplied token in
@@ -354,15 +336,6 @@ func newSSHVerbWith(r runner.Runner) *cobra.Command {
 		// and never calls the runner, so it works with a nil runner and
 		// without a store.
 		if printOnly {
-			if jsonFlag {
-				line, err := output.BuildEnvelope(sshName, true, nil,
-					output.Field{Name: "argv", Value: display})
-				if err != nil {
-					return &verbError{name: sshName, err: err}
-				}
-				fmt.Fprintln(c.OutOrStdout(), string(line))
-				return nil
-			}
 			fmt.Fprintln(c.OutOrStdout(), display)
 			return nil
 		}
@@ -411,15 +384,6 @@ func newSSHVerbWith(r runner.Runner) *cobra.Command {
 				"run 'james ssh --print' to inspect the exact argv")
 		}
 
-		if jsonFlag {
-			line, err := output.BuildEnvelope(sshName, true, nil,
-				output.Field{Name: "argv", Value: display})
-			if err != nil {
-				return &verbError{name: sshName, err: err}
-			}
-			fmt.Fprintln(c.OutOrStdout(), string(line))
-			return nil
-		}
 		// Success passes the child's streams through unchanged: ssh's
 		// output is the answer, so the verb adds no wrapper of its own.
 		if len(res.Stdout) > 0 {

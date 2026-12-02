@@ -3,14 +3,12 @@ package cmd
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/algoboy-kevin/go-james/internal/output"
 	"github.com/algoboy-kevin/go-james/internal/runner"
 )
 
@@ -316,96 +314,6 @@ func TestNewSSHVerbDenialIsRefusal(t *testing.T) {
 		refusal := sshRefusal(t, err, sshCodeHostKeyChanged)
 		if !strings.Contains(refusal.Fix, "ssh-keygen -R 203.0.113.10") {
 			t.Fatalf("fix = %q, want the ssh-keygen -R command", refusal.Fix)
-		}
-	})
-}
-
-// TestNewSSHVerbJSON proves both JSON surfaces: --print returns the same argv
-// as the text path, and every refusal is a Finding with the same stable code.
-func TestNewSSHVerbJSON(t *testing.T) {
-	const printArgs = "-p 22 ops@203.0.113.10 'echo hi'"
-
-	out, errOut, err := runSSH(t, nil, "--json", "--print", "--user", "ops", "203.0.113.10", "echo hi")
-	if err != nil {
-		t.Fatalf("ssh --json --print: %v (stderr %q)", err, errOut)
-	}
-	header, fields, decErr := output.DecodeEnvelope([]byte(strings.TrimSuffix(out, "\n")))
-	if decErr != nil {
-		t.Fatalf("decode envelope %q: %v", out, decErr)
-	}
-	if header.Schema != output.SchemaVersion || header.Command != sshName || !header.OK {
-		t.Fatalf("header = %+v, want schema %d command %q ok", header, output.SchemaVersion, sshName)
-	}
-	var argv string
-	if err := json.Unmarshal(fields["argv"], &argv); err != nil {
-		t.Fatalf("decode argv field %q: %v", fields["argv"], err)
-	}
-	if !strings.HasSuffix(argv, printArgs) {
-		t.Fatalf("envelope argv = %q, want it to end with %q", argv, printArgs)
-	}
-
-	// The text surface prints the same bytes.
-	textOut, _, textErr := runSSH(t, nil, "--print", "--user", "ops", "203.0.113.10", "echo hi")
-	if textErr != nil {
-		t.Fatalf("ssh --print: %v", textErr)
-	}
-	if strings.TrimSuffix(textOut, "\n") != argv {
-		t.Fatalf("text argv = %q, JSON argv = %q; the surfaces must agree", strings.TrimSuffix(textOut, "\n"), argv)
-	}
-
-	t.Run("denial is a Finding, not a raw error", func(t *testing.T) {
-		out, errOut, err := runSSH(t, nil, "--json", "203.0.113.10", "uptime")
-		if err == nil {
-			t.Fatal("want a refusal, got nil")
-		}
-		if code := ExitCode(err); code != ExitFindings {
-			t.Fatalf("exit code = %d, want %d", code, ExitFindings)
-		}
-		if errOut != "" {
-			t.Fatalf("--json wrote diagnostics to stderr: %q", errOut)
-		}
-		header, fields, decErr := output.DecodeEnvelope([]byte(strings.TrimSuffix(out, "\n")))
-		if decErr != nil {
-			t.Fatalf("decode envelope %q: %v", out, decErr)
-		}
-		if header.OK || header.Command != sshName {
-			t.Fatalf("header = %+v, want ok=false command %q", header, sshName)
-		}
-		var finding output.Finding
-		if err := json.Unmarshal(fields["error"], &finding); err != nil {
-			t.Fatalf("decode error field %q: %v", fields["error"], err)
-		}
-		if finding.Code != sshCodeRunnerUnavailable {
-			t.Fatalf("finding code = %q, want %q (text path uses the same code)", finding.Code, sshCodeRunnerUnavailable)
-		}
-	})
-
-	t.Run("non-zero exit uses the same code on both surfaces", func(t *testing.T) {
-		denied := runner.Result{RC: 255, Stderr: []byte("boom\n")}
-
-		_, _, textErr := runSSH(t, &sshRecordingRunner{result: denied}, "203.0.113.10", "uptime")
-		refusal := sshRefusal(t, textErr, sshCodeFailed)
-		if !strings.Contains(refusal.Message, "rc 255") {
-			t.Fatalf("text message = %q, want the exit code", refusal.Message)
-		}
-
-		jsonOut, _, jsonErr := runSSH(t, &sshRecordingRunner{result: denied}, "--json", "203.0.113.10", "uptime")
-		if code := ExitCode(jsonErr); code != ExitFindings {
-			t.Fatalf("json exit code = %d, want %d", code, ExitFindings)
-		}
-		_, fields, decErr := output.DecodeEnvelope([]byte(strings.TrimSuffix(jsonOut, "\n")))
-		if decErr != nil {
-			t.Fatalf("decode envelope %q: %v", jsonOut, decErr)
-		}
-		var finding output.Finding
-		if err := json.Unmarshal(fields["error"], &finding); err != nil {
-			t.Fatalf("decode error field: %v", err)
-		}
-		if finding.Code != refusal.Code {
-			t.Fatalf("text code %q != JSON code %q", refusal.Code, finding.Code)
-		}
-		if finding.Message != refusal.Message {
-			t.Fatalf("text message %q != JSON message %q", refusal.Message, finding.Message)
 		}
 	})
 }
