@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/fields"
 	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/output"
@@ -144,10 +145,57 @@ type setProblem struct {
 
 func (e *setProblem) Error() string { return e.Message }
 
+// inlineKeyShaped catches key material the shared adapter guard can miss,
+// e.g. an inline ssh key whose blob contains slashes and dots. These are
+// patterns, never credential values.
+func inlineKeyShaped(value string) bool {
+	for _, marker := range []string{"-----BEGIN", "PRIVATE KEY", "ssh-rsa ", "ssh-ed25519 ", "ecdsa-sha2-"} {
+		if strings.Contains(value, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// credentialRefusal is the R23.3 gate for the four declared connection
+// fields. It reuses the existing stable secret code so a credential value is
+// refused identically everywhere, and never echoes the value in the finding.
+func credentialRefusal(name, value string) *setProblem {
+	v := strings.TrimSpace(value)
+	shaped := adapter.SecretShaped(v) || inlineKeyShaped(v)
+	// "user@host" carries an inline login or credential; a pointer names a
+	// path or a provider key, so that shape is refused in every field but a
+	// port (which must be a number).
+	if name != "port" && strings.Contains(v, "@") {
+		shaped = true
+	}
+	if !shaped {
+		return nil
+	}
+	return &setProblem{
+		Code:    adapter.SecretValueCode,
+		Message: "a credential value is refused in " + name + "; store a relative pointer or a named credential profile instead",
+		Fix:     "use a path or a named credential, never a key, token or password",
+	}
+}
+
 // assignDeclared writes one declared field using the model struct's yaml tags
 // as the spelling source. It does not keep a second list of field names: the
 // ownership table has already decided that this field belongs to set.
 func assignDeclared(card *model.Card, name, value string) *setProblem {
+	// R23.3 runs before any parse or write: a credential value is refused in
+	// every connection field, including a string where a number is expected.
+	if problem := credentialRefusal(name, value); problem != nil {
+		return problem
+	}
+	// key_pointer names a relative path or a provider key, never contents.
+	if name == "key_pointer" && !model.IsKeyPointerPath(value) {
+		return &setProblem{
+			Code:    model.KeyPointerPathCode,
+			Message: fmt.Sprintf("%q cannot be a relative key pointer", value),
+			Fix:     "use a relative path or a named provider key, never an absolute path or key content",
+		}
+	}
 	target := reflect.ValueOf(&card.Declared).Elem()
 	t := target.Type()
 	for i := 0; i < t.NumField(); i++ {
@@ -171,6 +219,13 @@ func assignDeclared(card *model.Card, name, value string) *setProblem {
 			if err != nil {
 				return &setProblem{Code: "invalid_value", Message: fmt.Sprintf("%q is not an integer value for %q", value, name),
 					Fix: "use a whole number for " + name}
+			}
+			if name == "port" && !model.ValidPort(n) {
+				return &setProblem{
+					Code:    model.PortRangeCode,
+					Message: fmt.Sprintf("%q is outside the port range 1-65535 for %q", value, name),
+					Fix:     "use a port from 1 to 65535",
+				}
 			}
 			field.SetInt(int64(n))
 		default:

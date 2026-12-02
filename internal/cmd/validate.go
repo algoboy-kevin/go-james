@@ -2,16 +2,84 @@ package cmd
 
 import (
 	"fmt"
+	"os"
+	"sort"
 
 	"github.com/spf13/cobra"
 
 	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/output"
 	"github.com/algoboy-kevin/go-james/internal/validate"
+	"github.com/algoboy-kevin/go-james/internal/yamlio"
 )
 
 // validateName is the verb name used in envelopes and diagnostics.
 const validateName = "validate"
+
+// pointerFindings applies the two R23 value rules the embedded schema cannot
+// express in its pattern/enum/required engine: the port range and the
+// relative-pointer shape of key_pointer. The rules themselves live in model,
+// so `set` and `validate` cannot drift. A file that already failed strict
+// decoding is left to validate.File's own finding instead of being judged
+// twice.
+func pointerFindings(paths []string) []model.Finding {
+	var out []model.Finding
+	for _, path := range paths {
+		if validate.IsConfigPath(path) {
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		var card model.Card
+		if _, strict := yamlio.Decode(path, data, &card); len(strict) != 0 {
+			continue
+		}
+		// `new` renders port 0 as its unset default (renderCard), and the
+		// offline round trip requires a fresh card to validate. So 0 is
+		// "not configured" here; `set` still refuses it with the stable
+		// range code. Every other out-of-range value is malformed.
+		if port := card.Declared.Port; port != 0 && !model.ValidPort(port) {
+			out = append(out, model.Finding{
+				Code: model.PortRangeCode, Severity: model.SeverityError, Card: path,
+				Field:   "declared.port",
+				Message: fmt.Sprintf("port %d is outside the range 1-65535", port),
+				Fix:     "use a port from 1 to 65535 with 'james set <card> port=<value>'",
+			})
+		}
+		if pointer := card.Declared.KeyPointer; pointer != "" && !model.IsKeyPointerPath(pointer) {
+			out = append(out, model.Finding{
+				Code: model.KeyPointerPathCode, Severity: model.SeverityError, Card: path,
+				Field:   "declared.key_pointer",
+				Message: fmt.Sprintf("%q cannot be a relative key pointer", pointer),
+				Fix:     "use a relative path or a named provider key, never an absolute path or key content",
+			})
+		}
+	}
+	return out
+}
+
+// sortFindings keeps the combined output deterministic: validate.Files is
+// already sorted, and the R23 findings must interleave in the same order.
+func sortFindings(findings []model.Finding) {
+	sort.SliceStable(findings, func(i, j int) bool {
+		a, b := findings[i], findings[j]
+		if a.Card != b.Card {
+			return a.Card < b.Card
+		}
+		if a.Field != b.Field {
+			return a.Field < b.Field
+		}
+		if a.Code != b.Code {
+			return a.Code < b.Code
+		}
+		if a.Message != b.Message {
+			return a.Message < b.Message
+		}
+		return a.Fix < b.Fix
+	})
+}
 
 // NewValidateVerb builds the validate command with the JMS-3 verb pattern:
 // an injected-writer cobra command, a single versioned JSON envelope and the
@@ -60,7 +128,8 @@ func NewValidateVerb() *cobra.Command {
 				"use --format text, --format json or omit --format")
 		}
 
-		findings := validate.Files(args)
+		findings := append(validate.Files(args), pointerFindings(args)...)
+		sortFindings(findings)
 		errors := 0
 		for _, f := range findings {
 			if f.Severity == model.SeverityError {

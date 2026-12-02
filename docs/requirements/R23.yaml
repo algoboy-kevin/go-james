@@ -4,24 +4,30 @@ statement: "`james` shall store key pointer, login user, SSH port and route as d
 rationale: "Cutover keeps the operator's connection facts without storing secrets (PRD §13 req 23; ARCHITECTURE A1–A14 has no pointer-fields task, so the PRD is the only record)."
 priority: should
 phase: "1.1.0"
-state: draft
+state: done
 features: ["F10"]
 needs: []
 blocked: false
 criteria:
   - id: "R23.1"
     text: "key pointer, login user, SSH port and route are declared fields"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !found {\" -- internal/cmd/set_test.go:366"
   - id: "R23.2"
     text: "only `set` writes them"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"if reachedSink {\" -- internal/cmd/set_test.go:390"
   - id: "R23.3"
     text: "a credential value is refused in any of them"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"if f.Code != adapter.SecretValueCode {\" -- internal/cmd/set_test.go:458"
 body: |
   ## Acceptance
 
-  `set` accepts a path or provider key name for each field, `observe` cannot write them, and a key/token/password-shaped value is refused. No run exists yet.
+  `set` accepts a relative path or provider key name for each field, `observe` and `new` cannot write them, and a key/token/password-shaped value is refused.
+  ## Acceptance evidence (JMS-56)
+
+  R23.1–R23.3 are backed by the unit tests named above and the green Wave 15 gates on branch `jms/JMS-56-pointer-fields`. `set` refuses a PEM header, an inline key or a token with the existing stable `secret_value_refused` code, refuses `port 0` and `port 70000` with `port_out_of_range`, and refuses an absolute or traversing `key_pointer` with `key_pointer_not_a_path`. `validate` reports the latter two range/path rules as findings. `new` renders `port: 0` as its unset default, so `validate` treats 0 as unset there while `set` still refuses it. Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.
