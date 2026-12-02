@@ -63,15 +63,15 @@ A **store** is a directory at `~/.james/`: config, schemas and one card per mach
 
 | Part | Lives in | Holds |
 |---|---|---|
-| Machine card | `~/.james/machines/<id>-<name>.yaml` (proposed) | identity, provider/adapter, declared facts, observed facts, change log |
+| Machine card | `~/.james/machines/<id>-<name>.yaml` (proposed) | identity, provider/adapter, declared facts, observed facts, optional owner-declared `watch` block, change log |
 | Config | `~/.james/config.yaml` (proposed) | adapters, active credential profiles, cost sources, freshness defaults |
 | Proposal | printed, not stored until applied | proposed field changes with the command that read them |
 | Product documents | `go-james/docs/` | why and what, never the machine facts |
 
 Rules:
 
-1. **Declared vs observed.** `set` writes declared fields; `observe` writes observed fields with `--how`. Neither may write the other's fields. The four connection fields — `key_pointer`, `login_user`, `port` and `route` — are declared fields written **only** by `set`; a credential value is refused in any of them (req 23, F10).
-2. **Derived values** (cost/day, stale/mismatch, progress) are computed at read time from a named source; they are never stored as typed truth.
+1. **Declared vs observed.** `set` writes declared fields; `observe` writes observed fields with `--how`. Neither may write the other's fields. The four connection fields — `key_pointer`, `login_user`, `port` and `route` — are declared fields written **only** by `set`; a credential value is refused in any of them (req 23, F10). An optional root-level `watch` block declares `paths`, `processes`, `services` and `freshness` for req 22: it is owner intent about what to probe, not an observation (F9).
+2. **Derived values** (cost/day, stale/mismatch, progress, and req 22's `liveness`/`freshness`/`service_set`) are computed at read time from a named source; they are never stored as typed truth. The watch section is rendered by `status` and `show`; a denied or unparsable probe prints `UNKNOWN` with a stable code and does not change the card.
 3. **Evidence.** An observed value names the command or API that produced it; "I think" and "probably" are refused.
 4. **IDs are not reused.** A machine that goes away moves to a terminal `destroyed` state with a reason, not a deleted file.
 5. **Links are relative pointers** to files or named credentials, never secret contents.

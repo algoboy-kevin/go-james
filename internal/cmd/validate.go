@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/spf13/cobra"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/output"
@@ -32,6 +33,16 @@ func pointerFindings(paths []string) []model.Finding {
 		if err != nil {
 			continue
 		}
+		// A typed R22 derived value is refused even though strict decoding
+		// rejects the document: report the stable ownership code alongside
+		// the structural finding, as check does for the older A5 fields.
+		front, _, split := yamlio.Split(path, data)
+		if len(split) == 0 {
+			var doc map[string]any
+			if yaml.Unmarshal(front, &doc) == nil && doc != nil {
+				out = append(out, typedDerivedFindings(path, doc)...)
+			}
+		}
 		var card model.Card
 		if _, strict := yamlio.Decode(path, data, &card); len(strict) != 0 {
 			continue
@@ -55,6 +66,26 @@ func pointerFindings(paths []string) []model.Finding {
 				Message: fmt.Sprintf("%q cannot be a relative key pointer", pointer),
 				Fix:     "use a relative path or a named provider key, never an absolute path or key content",
 			})
+		}
+	}
+	return out
+}
+
+// typedDerivedFindings reports every typed R22 derived value at the document
+// root or in a declared/observed section. A derived value is computed on read
+// and must never be stored, even when an author hand-edits the card.
+func typedDerivedFindings(path string, doc map[string]any) []model.Finding {
+	var out []model.Finding
+	for _, name := range model.R22DerivedFields() {
+		if _, present := doc[name]; present {
+			out = append(out, model.R22DerivedFinding(path, name, name))
+		}
+		for _, section := range []string{"declared", "observed"} {
+			if m, ok := doc[section].(map[string]any); ok {
+				if _, present := m[name]; present {
+					out = append(out, model.R22DerivedFinding(path, section+"."+name, name))
+				}
+			}
 		}
 	}
 	return out

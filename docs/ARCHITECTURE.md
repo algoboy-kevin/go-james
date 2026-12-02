@@ -81,11 +81,13 @@ Package ownership (one line each; gate commands name these exact import paths) `
 |---|---|---|---|
 | Declared | owner intent | purpose, notes, keep/throwaway, key pointer, login user, port, route, cost rates + `rate_source`, desired build tag | `set` only |
 | Observed | what was seen | state, address, size, specs, running build tag, provider incarnation id | `observe` only (with `--how`) |
-| Derived | computed at read time | cost/day, `stale`, `mismatch`, progress | nobody typed — computed by A5 |
+| Derived | computed at read time | cost/day, `stale`, `mismatch`, progress; `liveness`, `freshness`, `service_set` (R22) | nobody typed — computed by A5 |
 
 Field names above are the carried `hermes-ops` semantics `[READ: ops:using-ops §§"Two verbs", "Money", "Never store secrets"]`; their exact james spellings are D1 (open) and are not fixed as new truth here. `internal/fields` encodes this table once. `set` writing an observed field, or `observe` writing a declared field, is **refused** with the exact retry command and no write `[READ: PRD §6 rule 1; ops:using-ops "Using the wrong verb is refused"]`. No field has two owners; derived values have no human writer at all `[READ: PRD §6 rule 2]`.
 
 The four connection fields are `key_pointer`, `login_user`, `port` and `route`. They are declared fields with `set` as their only writer; `new` and `observe` cannot write them. `key_pointer` is a relative path or a named provider key, never key contents; `port` is a number from 1 to 65535. A credential-shaped value is refused in any of the four with the existing stable `secret_value_refused` code `[READ: PRD §6 rule 1, §13 req 23; F10/R23]`. These fields were already present in `model.DeclaredFields`; R23 pins their writer and value rules without a schema version bump.
+
+R22 adds a separate, optional root-level `watch:` block to the card schema: `paths`, `processes` (process matchers), `services` (service names) and `freshness` (a positive Go duration, e.g. `30m`). It is owner declaration — what a read verb should probe — not an observation and not a derived value: no probe result is typed into it. It sits beside `declared`/`observed` rather than inside `DeclaredFields`, so the A4 ownership table, the A3 drift checks and the shipped embedded schema stay exact; adding this optional member does **not** move `schema_version`. Cards without `watch` decode unchanged. `set` refuses `liveness`, `freshness` and `service_set` with `derived_field_typed` before reading a card; `validate` and `check` report the same code for a typed copy `[DESIGN, R22; PRD §6 rule 2]`.
 
 **Rejected.** A union struct with nullable fields for all three classes: it hides the single-writer rule and makes the ownership drift test harder to keep exact. Storing derived state as typed truth: explicitly ruled out `[READ: PRD §§6 rule 2, 13 req 6]`.
 
@@ -102,8 +104,9 @@ The four connection fields are `key_pointer`, `login_user`, `port` and `route`. 
 - Cost/day and running/stopped rates: from `api`, `catalog` or `manual`; an unknown rate prints `?`, never a guessed number `[READ: ops:using-ops "Money"; PRD §7 table; PRD §19 D9]`. No rate or price value is invented here.
 - `stale`: last observation older than configured `--max-age` `[READ: PRD §7]`.
 - `mismatch`: declared build tag differs from the one observed running `[READ: PRD §7; ops:using-ops "STALE"/"MISMATCH" reading]`.
+- R22 watch section (F9): `liveness` from `observed.state` (`active`/`running` → `live`, `stopped`/`destroyed` → `down`); `freshness` from declared process matchers and path mtimes inside the declared `watch.freshness` window (`fresh`/`stale`); `service_set` from declared service names actually seen in the process probe. A missing source, denied probe, timeout or unparsable output prints `UNKNOWN` with a stable code, never a guessed state. No threshold is invented: the only window is the owner's declaration `[DESIGN, R22; PRD §13 req 22]`.
 
-**Rejected.** Accepting free-text evidence as sufficient for a gate: it cannot be checked. Caching a computed cost as a typed field: it becomes a second truth that goes stale.
+**Rejected.** Accepting free-text evidence as sufficient for a gate: it cannot be checked. Caching a computed cost as a typed field: it becomes a second truth that goes stale. Storing a probe's `ps`/`stat` output on the card: it would be a second observation with no `--how`, and a denial could be mistaken for "not running".
 
 **Evidence.** Verbatim carried rule: "Write the command you ran or the API you read ... Never write 'I think', 'probably' or a guess" `[READ: ops:using-ops]`.
 
@@ -128,7 +131,7 @@ The four connection fields are `key_pointer`, `login_user`, `port` and `route`. 
 | Staleness | last observation newer than `--max-age` | `stale` (warning) |
 | Mismatch | declared build tag equals observed running tag | `mismatch` (warning) |
 
-Other stable codes: `duplicate_id`, `unresolved_ref`, `unsupported_state`, `schema_version_unsupported`, `id_filename_mismatch` `[DESIGN]`. Fix text is part of the code table, not generated prose.
+Other stable codes: `duplicate_id`, `unresolved_ref`, `unsupported_state`, `schema_version_unsupported`, `id_filename_mismatch` `[DESIGN]`. R22 adds `watch_not_configured`, `watch_invalid`, `watch_target_invalid`, `watch_probe_denied`, `watch_probe_failed`, `watch_probe_invalid` and `liveness_unknown_state` for read-time `UNKNOWN` values; they are read-model findings, not new A6 error rows, so a denied probe never fails a card. Fix text is part of the code table, not generated prose.
 
 **Rejected.** One generic `invalid_state` code: PRD §13 req 4 requires path, field and fix. Computing states instead of storing them: PRD §6 keeps states on the card and forbids silent rewrites.
 

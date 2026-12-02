@@ -66,13 +66,21 @@ func NewSetVerb() *cobra.Command {
 				"run 'james set <card> <field>=<value>'")
 		}
 
+		// A derived watch value has no writer. The refusal happens before
+		// the card is read or any byte is written, and uses the same stable
+		// code as the older A5 derived fields (internal/fields).
+		path := args[0]
+		if model.IsR22Derived(name) {
+			refusal := model.R22DerivedFinding(path, name, name)
+			return refuse(refusal.Code, refusal.Message, refusal.Fix)
+		}
+
 		// The gate comes first: fields.CheckWrite is the single source of
 		// truth for ownership, and it supplies the exact retry command.
 		if finding, refused := fields.CheckWrite(fields.Set, name); refused {
 			return refuse(finding.Code, finding.Message, finding.Fix)
 		}
 
-		path := args[0]
 		data, err := readCard(path)
 		if err != nil {
 			return refuse("unreadable_card", err.Error(),

@@ -209,6 +209,15 @@ func documentFindings(name string, doc map[string]any) []model.Finding {
 			out = append(out, DerivedFieldGate(name, n))
 		}
 	}
+	// R22 adds three derived names whose root-level watch section is outside
+	// the A4 ownership table. The model owns their spellings; they are refused
+	// with the same stable code wherever a typed copy appears (A4/A5 rule 2).
+	for _, n := range model.R22DerivedFields() {
+		derived[n] = true
+		if _, ok := doc[n]; ok {
+			out = append(out, model.R22DerivedFinding(name, n, n))
+		}
+	}
 	for _, section := range []struct {
 		name string
 		verb fields.Verb
@@ -219,7 +228,11 @@ func documentFindings(name string, doc map[string]any) []model.Finding {
 		}
 		for field := range m {
 			if derived[field] {
-				out = append(out, DerivedFieldGate(name, section.name+"."+field))
+				if model.IsR22Derived(field) {
+					out = append(out, model.R22DerivedFinding(name, section.name+"."+field, field))
+				} else {
+					out = append(out, DerivedFieldGate(name, section.name+"."+field))
+				}
 				continue
 			}
 			f := FieldOwnerGate(name, section.name+"."+field, section.verb)
