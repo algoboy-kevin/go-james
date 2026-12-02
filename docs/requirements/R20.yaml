@@ -22,7 +22,7 @@ criteria:
 body: |
   ## Acceptance
 
-  A stub third adapter implementing the same four operations passes the same suite as `aws` and `digitalocean` with no command change. No run exists yet.
+  A stub third adapter implementing the same operations passes the same suite as `aws` and `digitalocean` with no command change. No run exists yet.
   ## Acceptance evidence (JMS-29, 2026-12-01)
   Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-14 #16 (13923ac), JMS-16 #24 (5f21514). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.
   ## Re-evidence (JMS-51, 2026-12-02)

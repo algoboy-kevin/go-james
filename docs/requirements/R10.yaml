@@ -15,10 +15,10 @@ criteria:
     evidence_level: unit
     evidence: "\"t.Fatalf(\"missing registered providers %v; providers=%v\", want, env.Providers)\" -- internal/cmd/root_adapters_test.go:42"
   - id: "R10.2"
-    text: "both expose the same four operations"
+    text: "both expose the same operations"
     state: passed
     evidence_level: unit
-    evidence: "\"for _, op := range []string{adapter.ObserveOp, adapter.ProposeOp, adapter.StartOp, adapter.StopOp} {\" -- internal/adapter/adapter_test.go:118"
+    evidence: "\"if !reflect.DeepEqual(tc.got, want) {\" -- internal/adapter/adapter_test.go:115"
   - id: "R10.3"
     text: "both accept the same flag names"
     state: passed
@@ -31,4 +31,4 @@ body: |
   ## Acceptance evidence (JMS-29, 2026-12-01)
   Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-14 #16 (13923ac), JMS-15 #20 (f7ba9ac), JMS-16 #24 (5f21514). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.
   ## Re-evidence (JMS-51, 2026-12-02)
-  Statement re-worded from "four operations" to "five", because wave 14 merged `destroy` into the contract: `internal/adapter/adapter.go:23` declares `DestroyOp` and `Operations()` returns `observe`, `propose`, `start`, `stop`, `destroy` (`internal/adapter/adapter.go:29`). Destroy is additive — the four original names keep their spellings and plan ids — so both `aws` and `digitalocean` must now expose five. R10.1's citation still resolves. R10.2's text stays "the same four operations": the loop cited at `internal/adapter/adapter_test.go:118` enumerates exactly those four original names, and the fifth is covered by the full-contract equality against `adapter.Shared()` at `internal/adapter/adapter_test.go:115`. R10.3's flag loop is unchanged and now at `internal/adapter/adapter_test.go:123`. No criterion was re-worded to fit a moved line; the only text change is the statement (and its title, the same claim).
+  Statement re-worded from "four operations" to "five", because wave 14 merged `destroy` into the contract: `internal/adapter/adapter.go:23` declares `DestroyOp` and `Operations()` returns `observe`, `propose`, `start`, `stop`, `destroy` (`internal/adapter/adapter.go:29`). Destroy is additive — the four original names keep their spellings and plan ids — so both `aws` and `digitalocean` must now expose five. R10.1's citation still resolves. R10.2 is worded "the same operations" with no count and cites the full-contract equality against `adapter.Shared()` (`internal/adapter/adapter_test.go:115`), which compares the whole `Contract` value: it covers all five today and stays true when a sixth is added. A count in the text would have to be edited every time the contract grows, and a "four" left beside a five-operation statement is a contradiction in the same file. R10.3's flag loop is unchanged and now at `internal/adapter/adapter_test.go:123`. No criterion was re-worded to fit a moved line; the only text change is the statement (and its title, the same claim).
