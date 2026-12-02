@@ -41,8 +41,10 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		newShowVerb(),
 		newSyncVerb(),
 		NewDestroyVerb(),
-		NewSSHVerb(),
-		NewTunnelVerb(),
+		// ssh and tunnel execute through the one production runner (JMS-69):
+		// the runnerless constructors would make the shipped binary refuse.
+		newSSHVerbWith(frontDoorRunner()),
+		newTunnelVerbWith(frontDoorRunner()),
 		newStartVerb(),
 		newStopVerb(),
 		newStatusVerb(),
