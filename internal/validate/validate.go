@@ -23,6 +23,9 @@ import (
 	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/schema"
 	"github.com/algoboy-kevin/go-james/internal/yamlio"
+
+	adapterrules "github.com/algoboy-kevin/go-james/internal/adapter"
+	"github.com/algoboy-kevin/go-james/internal/awscli"
 )
 
 // configName is the only file classified as a config rather than a card.
@@ -108,7 +111,42 @@ func configFindings(path string, data []byte) []model.Finding {
 		return normalise(out)
 	}
 	out = append(out, schemaFindings(path, doc, schema.ConfigFile)...)
+	out = append(out, configAccountFindings(path, cfg)...)
 	return normalise(out)
+}
+
+// configAccountFindings applies the R25 rule the embedded schema cannot
+// express: an adapter account is a profile/context name, never a credential
+// value. An aws account must also have the shape of an AWS CLI profile name,
+// because that is the only value that may become the `--profile` slot of an
+// argv. Messages and fix lines are fixed text and never echo the value, so a
+// config finding cannot print a secret.
+func configAccountFindings(path string, cfg model.Config) []model.Finding {
+	var out []model.Finding
+	for i, adapter := range cfg.Adapters {
+		account := strings.TrimSpace(adapter.Account)
+		if account == "" {
+			continue
+		}
+		field := fmt.Sprintf("adapters[%d].account", i)
+		switch {
+		case adapterrules.SecretShaped(account):
+			out = append(out, model.Finding{
+				Code: adapterrules.SecretValueCode, Severity: model.SeverityError, Card: path,
+				Field:   field,
+				Message: "an adapter account must be a profile or context name, never a credential value",
+				Fix:     "replace it with the name of a profile in ~/.aws/config (or your provider's context); store no key, token or password",
+			})
+		case strings.EqualFold(strings.TrimSpace(adapter.Name), "aws") && !awscli.ValidProfile(account):
+			out = append(out, model.Finding{
+				Code: adapterrules.ProfileNameInvalidCode, Severity: model.SeverityError, Card: path,
+				Field:   field,
+				Message: "an aws account must be an AWS CLI profile name",
+				Fix:     "use a name from ~/.aws/config: a letter or digit first, then letters, digits and _+=,.@- only",
+			})
+		}
+	}
+	return out
 }
 
 func fromYAML(f yamlio.Finding) model.Finding {

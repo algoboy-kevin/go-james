@@ -76,6 +76,10 @@ type ActionDeps struct {
 	Sink       writeSink
 	NewAdapter func(name, account string, regions []string) (adapter.Adapter, error)
 	At         string // caller-supplied RFC3339 stamp for the change log
+	// Root is the store root the account resolver reads config.yaml from when
+	// --account is absent. An empty value reads no config, so a test that
+	// injects a store cannot pick up the operator's real ~/.james.
+	Root string
 }
 
 type actionFlags struct {
@@ -133,6 +137,7 @@ type prepared struct {
 	body       []byte
 	obs        adapter.Observation
 	proposals  []adapter.Proposal
+	account    string
 	newAdapter func() (adapter.Adapter, error)
 }
 
@@ -165,6 +170,11 @@ func prepareAction(deps ActionDeps, f actionFlags) (*prepared, error) {
 	factory := func() (adapter.Adapter, error) {
 		return deps.NewAdapter(card.Adapter, f.account, f.regions)
 	}
+	account, err := resolveAccount(deps.Root, f.account, card.Adapter)
+	if err != nil {
+		return nil, err
+	}
+	f.account = account
 	a, err := factory()
 	if err != nil {
 		return nil, err
@@ -196,7 +206,7 @@ func prepareAction(deps ActionDeps, f actionFlags) (*prepared, error) {
 	}
 	return &prepared{
 		name: f.card, card: card, body: body, obs: obs,
-		proposals: proposals, newAdapter: factory,
+		proposals: proposals, account: account, newAdapter: factory,
 	}, nil
 }
 
@@ -328,6 +338,7 @@ func NewStartVerb(deps ActionDeps) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		f.account = p.account
 		plan, err := planFor(adapter.StartOp, p, f)
 		if err != nil {
 			return err

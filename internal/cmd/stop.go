@@ -40,6 +40,7 @@ func NewStopVerb(deps ActionDeps) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		f.account = p.account
 		plan, err := planFor(adapter.StopOp, p, f)
 		if err != nil {
 			return err

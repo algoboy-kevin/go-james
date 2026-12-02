@@ -70,6 +70,7 @@ var stableRefusalCodes = []string{
 	// Adapter lifecycle and read guards.
 	LifecycleAmbiguousCode,
 	ProfileUnsupportedCode,
+	ProfileNameInvalidCode,
 	RegionRequiredCode,
 	RegionAmbiguousCode,
 	InvalidInstanceIDCode,

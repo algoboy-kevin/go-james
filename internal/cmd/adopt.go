@@ -43,7 +43,7 @@ const adoptName = "adopt"
 const adoptProvider = "aws"
 
 // adoptUsage is the retry text for argument-level refusals.
-const adoptUsage = `james adopt <provider-id> --account default --region <region-id> [--name <name>]`
+const adoptUsage = `james adopt <provider-id> --region <region-id> [--name <name>] [--account <profile>]`
 
 // Stable refusal codes this verb owns. They are additive and never renamed
 // (A9.2); the adapter's codes pass through unchanged.
@@ -131,19 +131,23 @@ func runAdopt(c *cobra.Command, deps AdoptDeps, args []string) error {
 		return &verbError{name: adoptName, err: err}
 	}
 
-	// The account and region gates are the adapter's, so adopt refuses a
-	// missing or secret-shaped name with the same code every other verb does,
+	// The account is resolved once: --account wins, then the store config's aws
+	// entry, then "default". The name gates are the adapter's, so adopt refuses
+	// a missing or secret-shaped name with the same code every other verb does,
 	// before any card is opened or any process exists.
-	if err := adapter.Validate(adapter.ObserveOp, adapter.Options{
-		Account: account, Regions: regions, How: adoptSource(providerID),
-	}); err != nil {
-		return adoptError(err)
-	}
-
 	root, err := storePath(deps.Store)
 	if err != nil {
 		return refuse("store_unusable", err.Error(),
 			"run 'james init' first, or pass an absolute store path")
+	}
+	account, err = resolveAccount(root, account, adoptProvider)
+	if err != nil {
+		return err
+	}
+	if err := adapter.Validate(adapter.ObserveOp, adapter.Options{
+		Account: account, Regions: regions, How: adoptSource(providerID),
+	}); err != nil {
+		return adoptError(err)
 	}
 	machinesDir := filepath.Join(root, ids.MachinesDir)
 	if err := checkMachinesDir(machinesDir); err != nil {
