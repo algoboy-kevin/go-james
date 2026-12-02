@@ -13,7 +13,7 @@ criteria:
     text: "one machine is stored per file"
     state: passed
     evidence_level: unit
-    evidence: "\"if len(plans) != 1 {\" -- internal/cmd/new_test.go:131"
+    evidence: "\"if len(plans) != 1 {\" -- internal/cmd/new_test.go:142"
   - id: "R2.2"
     text: "declared fields are written only through `set`"
     state: passed
@@ -25,3 +25,5 @@ body: |
   A seeded store holds N cards; `set` changes one declared field and no other field; an observed field written by `set` is refused. No run exists yet.
   ## Acceptance evidence (JMS-29, 2026-12-01)
   Functional criteria at HEAD are backed by the named test lines above and green CI on wave 1 commit 5e332b9. Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.
+  ## Re-evidence (JMS-51, 2026-12-02)
+  The assertion moved with the `new` suite during wave 14: `if len(plans) != 1 {` now lives at `internal/cmd/new_test.go:142`, inside the table loop of `TestNewNextFreeId`, which seeds a store and proves one write plan per invocation. Criterion text is unchanged.
