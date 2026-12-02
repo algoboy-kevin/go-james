@@ -48,6 +48,11 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		newStatusVerb(),
 		newValidateVerb(),
 		newVersionCmd(),
+		// adopt is registered with the production reader and the no-clobber
+		// writer: a nil read here would refuse every instance (JMS-54). It is
+		// last so the registrations above keep the line numbers their
+		// requirement evidence cites.
+		NewAdoptVerb(),
 	)
 	root.InitDefaultHelpFlag()
 	root.InitDefaultHelpCmd()

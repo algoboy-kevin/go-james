@@ -22,6 +22,7 @@ import (
 // envelope expectation below; either way it cannot be born outside the
 // contract.
 var nonJSONVerbs = map[string]string{
+	"adopt":      "adoption write verb: --account, --region, --name; text-only, writes one card",
 	"init":       "write verb: --store, --dry-run, --yes",
 	"new":        "write verb: --adapter, --dry-run",
 	"start":      "billed action: --plan, --yes",
