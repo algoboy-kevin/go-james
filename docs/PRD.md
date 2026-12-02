@@ -8,9 +8,9 @@ links: []
 body: ""
 ---
 
-# PRD: james (draft for owner review)
+# PRD: james (accepted for v1.2.0)
 
-Draft written 2026-12-01 from the owner's intake and the charter at `/Users/kevin/Documents/Github/quantlab/products/go-james.md`. Repository: `go-james` (`https://github.com/algoboy-kevin/go-james`); binary: `james`. Target release is **not cut** — no version ruling yet. This file is david's `prd` singleton item; `david init` ran on 2026-12-01 with `--no-agents-md` after wave 1 merged at `5e332b9`, and the numbered requirements moved to item files under `docs/requirements/`.
+Written 2026-12-01 from the owner's intake and the product charter; accepted 2026-12-02 for the v1.2.0 cut. Repository: `go-james` (`https://github.com/algoboy-kevin/go-james`); binary: `james`. This file is david's `prd` singleton item; `david init` ran on 2026-12-01 with `--no-agents-md` after wave 1 merged at `5e332b9`, and the numbered requirements moved to item files under `docs/requirements/`.
 
 ## 1. Summary {#summary}
 
@@ -74,7 +74,7 @@ Rules:
 2. **Derived values** (cost/day, stale/mismatch, progress, and req 22's `liveness`/`freshness`/`service_set`) are computed at read time from a named source; they are never stored as typed truth. The watch section is rendered by `status` and `show`; a denied or unparsable probe prints `UNKNOWN` with a stable code and does not change the card.
 3. **Evidence.** An observed value names the command or API that produced it; "I think" and "probably" are refused.
 4. **IDs are not reused.** A machine that goes away moves to a terminal `destroyed` state with a reason, not a deleted file.
-5. **Links are relative pointers** to key files, never secret contents. A pointer may be store-relative (`keys/tokyo.pem`) or home-relative (`~/.ssh/kevin-tailscale-tokyo.pem`), and it is stored exactly as written. Every pointer the shape rule accepts is a file reference: when it becomes a command argument (the `ssh` and `tunnel` verbs' `-i`) a leading `~` is expanded to the owner's home and a relative path is resolved under the store root (`~/.james`), never the process working directory, so one card names the same file wherever the CLI is run and no resolution is ever stored. There is no provider key name and no key-name lookup. An absolute path is refused, because a card must not encode one machine's layout; a pointer file that is missing at that point is refused then, with `key_pointer_missing`, not when it is set (R23, JMS-64, JMS-65).
+5. **Links are relative pointers** to key files, never secret contents. A pointer may be store-relative (`keys/your-key.pem`) or home-relative (`~/.ssh/<your-key>.pem`), and it is stored exactly as written. Every pointer the shape rule accepts is a file reference: when it becomes a command argument (the `ssh` and `tunnel` verbs' `-i`) a leading `~` is expanded to the owner's home and a relative path is resolved under the store root (`~/.james`), never the process working directory, so one card names the same file wherever the CLI is run and no resolution is ever stored. There is no provider key name and no key-name lookup. An absolute path is refused, because a card must not encode one machine's layout; a pointer file that is missing at that point is refused then, with `key_pointer_missing`, not when it is set (R23, JMS-64, JMS-65).
 6. **The store is local-only.** It is not versioned in the repository; `james export` writes a portable, deterministic tar.gz backup of it, and `import` is not part of this release.
 
 ## 7. States and evidence {#states}
@@ -114,7 +114,7 @@ The `aws` row is real from wave 14: observation and every billed action run the 
 
 ## 10. Command line {#cli}
 
-Proposed surface; see the repository README for the description-and-flag tables. Every verb accepts `-h, --help`; every read verb accepts `--json`.
+Command surface; see the repository README for the description-and-flag tables. Every verb accepts `-h, --help`; every read verb accepts `--json`.
 
 | Command | What it does | Writes |
 |---|---|---|
@@ -145,7 +145,7 @@ The plugin becomes a read-only viewer: it calls `james <verb> --json`, renders t
 
 **Authoritative parity source (design ruling 6, recorded in wave 14).** The installed `~/.hermes/plugins/ops` runtime is authoritative for the old plugin's behaviour; `hermes-ops@771a2a9` is the source reference. Three known differences are recorded rather than silently reconciled:
 
-1. The installed runtime adds `default` to its AWS profile list: `~/.hermes/plugins/ops/cloud.py:24` has `AWS_PROFILES = ("kevin", "default")`; `hermes-ops@771a2a9:cloud.py:24` has `AWS_PROFILES = ("kevin",)`. `james` uses the installed behaviour: `default` is the fallback profile, and since JMS-68 a store config may name any profile once instead of passing `--account` on every call.
+1. The old plugin's installed runtime added `default` to its AWS profile list; the source reference listed only its configured profile. `james` uses the installed behaviour: `default` is the fallback profile, and since JMS-68 a store config may name any profile once instead of passing `--account` on every call.
 2. The source reference has an `adopt` live-describe block the installed runtime lacks: `hermes-ops@771a2a9:cli.py:608` (`_adopt_live`), called at `:694`, with the incarnation start in `hermes-ops@771a2a9:store.py:357-382` (`observe_card(..., started_at=)`). The installed `cli.py` has no `_adopt_live`. `james`'s `adopt` verb (JMS-54) reads one instance directly through the AWS CLI path and carries no such block, so the difference is recorded and not carried.
 3. The source reference parses `key_name` and `purpose` into its instance facts: `hermes-ops@771a2a9:providers.py:38-39` and `hermes-ops@771a2a9:cloud.py:97-98`. The installed `providers.py` carries neither field. `james`'s AWS parser reads neither, matching the installed runtime.
 
@@ -153,7 +153,7 @@ The plugin becomes a read-only viewer: it calls `james <verb> --json`, renders t
 
 ## 12. Agent guidance {#agents}
 
-`david init` ran on 2026-12-01 with `--no-agents-md` (GD-20 owns `AGENTS.md`), so no managed `david` block exists in that file; the guides live in `.david/guides/` and point at the items. The README's proposed tables and this PRD remain the written contract for the CLI.
+`david init` ran on 2026-12-01 with `--no-agents-md` (GD-20 owns `AGENTS.md`), so no managed `david` block exists in that file; the guides live in `.david/guides/` and point at the items. The README's command tables and this PRD remain the written contract for the CLI.
 
 ## 13. Requirements {#requirements}
 
@@ -179,7 +179,7 @@ This section no longer restates a requirement. The table that used to sit here w
 - **Adapters are interchangeable:** a stub third adapter implementing the same contract passes the same test suite as `aws` and `digitalocean`.
 - **Agent discovery:** a fresh agent session given only the repository finds this PRD and the README tables without a hint — **NOT RUN**, not yet measured.
 - **Speed:** Measured 2026-12-01 on an arm64 laptop, 3000-card store, warm cache, `/usr/bin/time -p`: `check` 0.48s, `status` 0.84s, `next` 0.49s. No threshold is declared, so this is a measurement, not a pass.
-- **Live cloud:** **RUN, partial (2026-12-02, JMS-67/JMS-70).** On profile `kevin` / `ap-northeast-1` against `i-080a2beab250eb953`, `sync` detection matched AWS metadata, billed `start` and `stop` applied only with exact plan ids, a wrong plan id left card bytes identical, `james ssh` returned real remote output, and `james tunnel` forwarded local `18080` to the host's `3000` (HTTP 302 to `/login`). The instance was returned to `stopped`. NOT RUN live: `destroy`, `sync --apply`, `check`/`list` AWS reads, catalog URL refresh; these are written down in CHANGELOG and remain open on the board. No number above is invented to close a measure.
+- **Live cloud:** **RUN, partial (2026-12-02, JMS-67/JMS-70).** Against a stopped EC2 instance through a named CLI profile, `sync` detection matched AWS metadata, billed `start` and `stop` applied only with exact plan ids, a wrong plan id left card bytes identical, `james ssh` returned real remote output, and `james tunnel` forwarded a local port to a host service. The instance was returned to `stopped`. NOT RUN live: `destroy`, `sync --apply`, `check`/`list` AWS reads, catalog URL refresh; these are written down in CHANGELOG and remain open on the board. No number above is invented to close a measure.
 - No number above is invented to close a measure.
 
 ## 16. Risks {#risks}
@@ -249,7 +249,7 @@ Ruled by the owner (2026-12-01): repository name `go-james`, public; store at `~
 
 As implemented by `adopt` (JMS-54): the chosen name is slugified into the card id and the file stem, so a card is written as `<slug>.yaml`; `validate` requires `id` to equal the stem, so the filename and the id cannot drift apart, and no filename carries a provider id. `new` keeps taking the human-chosen title positionally — its flag surface is unchanged by this ruling. `adopt` refuses an untagged instance with `untagged_instance`, a name another card uses with `name_taken`, and a provider id a card already carries with `already_adopted` (before the provider is called).
 
-**v1 release note (draft, if the adapters are real — not a cut).** "AWS observation now runs the installed AWS CLI under the named profile `default`; no credential value is stored, printed or passed as a secret; billed actions remain two-step and plan-gated; `destroy` really terminates an instance behind an exact-id plan and `--yes`; SSH and tunnel are available through the same process seam. Any provider refusal is a clear, stable error and leaves the card unchanged." No version number or tag is proposed: D11 is still open.
+**Historical v1 release note (superseded by the published v1.2.0 CHANGELOG).** "AWS observation now runs the installed AWS CLI under a named profile; no credential value is stored, printed or passed as a secret; billed actions remain two-step and plan-gated; `destroy` really terminates an instance behind an exact-id plan and `--yes`; SSH and tunnel are available through the same process seam. Any provider refusal is a clear, stable error and leaves the card unchanged." D11 is now ruled: v1.2.0 is the first tag.
 
 **UNRELEASED — known limitations (JMS-30, 2026-12-01; R19 closed by JMS-34).** The status walk advanced 40 of 59 criteria to `passed` with cited test lines and green wave CI; with the approved spec set S1–S6 (`implemented`) now linked, 18 requirements reached `done` and R19 stayed `in_progress`. R19 closed on 2026-12-01: `internal/release/offline_test.go` now carries both criteria — a static import and `go.mod` guard, plus an offline store round trip over the built binary with no database file, socket or surviving child — taking `passed` to 42 of 59 criteria and `done` to 19 requirements. Five requirements stayed `draft` at that walk (R17, R21–R24). Six delivered features (F1–F5, F7) are `shipped`; F1 is no longer held back by R19. Criteria `not_run` at that walk were R17.1–R17.2 (export, 1.1.0), R21.1–R21.3, R22.1–R22.5, R23.1–R23.3 and R24.1–R24.4 (all 1.1.0 work, not built). Measured acceptance in §15 remains open: one wall-clock measurement is now recorded there, and the agent-trial and live-cloud measures are still not run. No release tag or owner acceptance exists.
 

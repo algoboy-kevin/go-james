@@ -1,6 +1,6 @@
 # go-james
 
-A file-backed product CLI for cloud machines, intended as the backend for a future replacement of the `hermes-ops` plugin — the same shape as `david` behind `hermes-product`.
+A file-backed CLI for cloud machines with a plan-gated action layer and a versioned JSON read surface. The same shape as `david` behind `hermes-product`, but with real provider paths and a shipped store.
 
 Status: **v1.2.0 is the first released cut** — the planned 1.0.0 fleet ledger plus 1.1.0 cutover readiness, with the configurable AWS profile and wired ssh/tunnel runner added before the cut. It is the first tag in this repository; 1.0.0 and 1.1.0 were never tagged. See [CHANGELOG.md](CHANGELOG.md) for what shipped and what is still a known limit.
 
@@ -58,7 +58,7 @@ To stop passing `--account` on every AWS call, set the profile name in `~/.james
 
 Re-run the same `go install ...@v1.2.0` (or `@latest`) command; there is no self-updater and no daemon. To undo: remove the `export PATH` line you added and delete the binary (`rm "$HOME/bin/james"` or the `go install` target). Workspace `schema_version` is versioned separately from the binary.
 
-## Proposed command surface
+## Command surface
 
 The table below is the shipped surface as of v1.2.0; it follows the shape of david's Commands table. Every verb accepts `-h, --help`, and every read verb accepts `--json` (a versioned `{"schema":1,...}` envelope). The invocation notes under the table are part of the contract too.
 
@@ -74,7 +74,7 @@ The table below is the shipped surface as of v1.2.0; it follows the shape of dav
 | `import-ops` | create one card per machine from a frozen ops SQLite store | `--dry-run` |
 | `init` | create the `~/.james/` skeleton and config without overwriting files | `--store`, `--dry-run`, `--yes` |
 | `list` | print one line per machine card | `--adapter`, `--state`, `--json` |
-| `new` | scaffold one machine card with the next free ID | `--adapter`, `--dry-run` |
+| `new` | create a machine card draft with the next free ID | `--adapter`, `--dry-run`, `--region`, `--spec` |
 | `next` | print the next action, why, which files to read and the fixed steps | `--json` |
 | `observe` | record an observed field with a required `--how` text | `--adapter`, `--how`, `--json` |
 | `set` | change a declared field in place, after the state gate passes | `--json` |
@@ -108,7 +108,7 @@ Verified against the shipped binary; exit codes are in ARCHITECTURE A7.
 - `--store` is accepted only by `init`.
 - `check` reports staleness only when a positive `--max-age` is passed, while `status` uses a 24h default.
 - `catalog list` / `show` / `refresh` accept `--json`; `set-price` and `apply` are writes and stay text-only (`set-price --region --hourly [--monthly]`, `apply <spec-id> <card> --region`).
-- `catalog refresh --from` takes a local path only in 1.1.0: a URL source would need the network, which R19 confines to the runner seam.
+- `catalog refresh --from` takes a local path only in v1.2.0: a URL source would need the network, which R19 confines to the runner seam.
 - `export` writes an archive file; it never streams to stdout, so there is no `--json` form.
 - `adopt` takes one provider id. It names the card from the instance's `Name` tag, refuses an untagged instance rather than inventing a name, and refuses a duplicate before spending a provider call.
 - `import-ops` reads the source SQLite store read-only through `sqlite3` behind the runner seam; it copies no credential value and reports dropped values as a count.
@@ -138,8 +138,8 @@ Credentials are named profiles/contexts only; no key, token or password appears 
 ```yaml
 adapters:
   - name: aws
-    account: kevin
-    regions: [ap-northeast-1]
+    account: <your-aws-profile>
+    regions: [<your-region>]
 ```
 
-`kevin` is the profile name from `~/.aws/config`; the value is never a key, token or password. `james validate ~/.james/config.yaml` accepts a profile name and refuses a credential-shaped value (`secret_value_refused`) or a name that cannot be a `--profile` slot (`profile_name_invalid`). `ssh` and `tunnel` take a host, key pointer and user, not an account, so they are unaffected.
+Use the profile name you already have in `~/.aws/config`; it is a name, never a key, token or password. `james validate ~/.james/config.yaml` accepts a valid profile name and refuses a credential-shaped value (`secret_value_refused`) or a name that cannot be a `--profile` slot (`profile_name_invalid`). `ssh` and `tunnel` take a host, key pointer and user, not an account, so they are unaffected.
