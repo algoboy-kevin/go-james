@@ -5,8 +5,9 @@
 // difference is the provider id: the card's observed.provider_id is copied
 // into adapter.Options.InstanceID, so terminate-instances targets exactly the
 // instance the plan named. A refusal returns before the single Sink.Write, so
-// the card bytes are unchanged. This verb is text-only: it emits no
-// output.Field and is deliberately not registered in root.go by this card.
+// the card bytes are unchanged. This verb is text-only and emits no
+// output.Field; it has no --json flag because it is a billed root verb with no
+// wire contract entry (JMS-50).
 package cmd
 
 import (
@@ -21,13 +22,7 @@ import (
 	"github.com/algoboy-kevin/go-james/internal/model"
 )
 
-// destroyJSONFlag is accepted for flag-surface parity. This verb is text
-// only, so the accepted flag never emits an output.Field; the output
-// contract is unchanged.
-const destroyJSONFlag = "json"
-
-// NewDestroyVerb is the production spelling; it is not registered in
-// root.go by this card (the front-door gap is reported in the handoff).
+// NewDestroyVerb is the production spelling registered on the root command.
 func NewDestroyVerb() *cobra.Command { return newDestroyVerbWith(defaultActionDeps()) }
 
 // newDestroyVerbWith builds the destroy command with injected side effects.
@@ -38,7 +33,6 @@ func newDestroyVerbWith(deps ActionDeps) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 	}
 	bindActionFlags(c, true) // --account, --region, --how, --plan, --yes, --reason
-	c.Flags().Bool(destroyJSONFlag, false, "accepted for flag parity; destroy prints text only")
 	c.RunE = func(c *cobra.Command, args []string) error {
 		f := readActionFlags(c, args, true)
 		// A terminate-instances call targets exactly one region and the plan

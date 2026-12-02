@@ -3,12 +3,15 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/algoboy-kevin/go-james/internal/adapter"
+	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/runner"
 )
 
@@ -46,7 +49,25 @@ const (
 	sshCodeFailed            = "ssh_failed"
 	sshCodePermissionDenied  = "ssh_permission_denied"
 	sshCodeHostKeyChanged    = "ssh_host_key_changed"
+	// sshCodeKeyPointerMissing is the use-time pointer rule: a file pointer
+	// that is not on this machine never reaches ssh. It is model's stable
+	// code, spelled once there so `set`, validate and both verbs agree.
+	sshCodeKeyPointerMissing = model.KeyPointerMissingCode
 )
+
+// The one refusal both ssh and tunnel use when a file pointer is not on this
+// machine (model.KeyPointerMissingCode). It runs before the runner, so ssh is
+// never handed an -i that cannot work, and it echoes no value: a refusal never
+// repeats a flag value (R29.3).
+const (
+	sshKeyPointerMissingMessage = "the key pointer names a file that is not on this machine"
+	sshKeyPointerMissingFix     = "check the pointer path: a leading ~ expands to your home directory and a relative path is resolved under the ~/.james store"
+)
+
+// sshCodeKeyPointerNotAPath is the shape rule, the same stable code `set` and
+// validate report: a --key value that R23 refuses never becomes an argv, and
+// is never silently dropped either.
+const sshCodeKeyPointerNotAPath = model.KeyPointerPathCode
 
 // Character sets a target may use. Anything else is refused before an argv is
 // built, so no flag value can smuggle an option or a second argv element into
@@ -57,7 +78,8 @@ const (
 )
 
 // sshOptions is the validated input to one ssh argv. It never holds key
-// contents: KeyPointer is a path or a provider key name only.
+// contents: KeyPointer is the resolved path of the one key file the verb was
+// given, and an empty KeyPointer means no `-i`.
 type sshOptions struct {
 	Host       string
 	User       string
@@ -66,7 +88,6 @@ type sshOptions struct {
 	Command    string
 	HasCommand bool
 	TTY        bool
-	KeyIsFile  bool
 }
 
 // sshArgv builds the exact argv from design.md Decision 7 (T7):
@@ -87,7 +108,7 @@ func sshArgv(o sshOptions) []string {
 		argv = append(argv, "-t")
 	}
 	argv = append(argv, "-p", strconv.Itoa(o.Port))
-	if o.KeyIsFile {
+	if o.KeyPointer != "" {
 		argv = append(argv, "-i", o.KeyPointer)
 	}
 	target := o.Host
@@ -166,21 +187,42 @@ func validUser(user string) bool {
 	return validIn(user, sshUserCharset) && !strings.HasPrefix(user, "-") && len(user) <= 64
 }
 
-// isKeyPointerPath reports whether a key pointer names a file. Only an
-// absolute, home-relative or ./-relative value becomes `-i`, which is exactly
-// the authoritative plugin's rule (sshrun.py:19-21, 103-104): any other value
-// is a provider key NAME that ssh resolves itself and stays out of argv. A
-// token or a key body can therefore never reach argv.
-func isKeyPointerPath(pointer string) bool {
-	switch {
-	case pointer == "":
-		return false
-	case strings.HasPrefix(pointer, "/"),
-		strings.HasPrefix(pointer, "~"),
-		strings.HasPrefix(pointer, "./"):
-		return true
+// keyPointerForArgv turns one --key value into the exact argv element it must
+// become, and asks the one R23 rule whether it may become one at all.
+// `model.IsKeyPointerPath` is that rule: a value it refuses is not a key pointer
+// (the caller refuses it), and a value it accepts is always a file reference.
+// That is the whole invariant — the accepted set and the `-i` set are the same
+// set — so a shape cannot pass the validator and then vanish from the argv.
+//
+// Resolution happens here, at argv-build time. A home-relative pointer expands
+// to the owner's home because exec runs no shell (ssh would otherwise receive a
+// literal `~`); a relative pointer resolves under the store root, never the
+// process working directory, so one card names the same file wherever the CLI
+// is run. Nothing is stored expanded, so the card keeps its portable spelling.
+//
+// present reports whether the resolved file is a regular file on this machine.
+// Existence is checked here, at use, and never in `set`: a pointer may name a
+// key that arrives later or lives on the remote host.
+func keyPointerForArgv(pointer string) (resolved string, accepted, present bool) {
+	if pointer == "" {
+		// No --key: no -i, and nothing to resolve.
+		return "", true, true
 	}
-	return false
+	if !model.IsKeyPointerPath(pointer) {
+		return "", false, false
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = ""
+	}
+	resolved = model.KeyPointerArgv(pointer, home)
+	if resolved == "" {
+		// No home to resolve against. Never fall back to the working
+		// directory: the caller refuses this as a missing pointer.
+		return "", true, false
+	}
+	info, err := os.Stat(resolved)
+	return resolved, true, err == nil && info.Mode().IsRegular()
 }
 
 // sanitizeSSHStderr reduces a child's stderr to one printable, bounded line.
@@ -244,7 +286,7 @@ func newSSHVerbWith(r runner.Runner) *cobra.Command {
 		SilenceUsage:  true,
 	}
 	cmd.Flags().String("user", "", "remote user (default: ssh's own default)")
-	cmd.Flags().String("key", "", "key path or key name; never key contents")
+	cmd.Flags().String("key", "", "key path (~/… or relative to ~/.james); never key contents")
 	cmd.Flags().Int("port", sshDefaultPort, "remote port")
 	cmd.Flags().Bool("print", false, "print the exact argv and run nothing")
 	cmd.Flags().Duration("timeout", sshDefaultTimeout, "whole-call timeout")
@@ -320,24 +362,45 @@ func newSSHVerbWith(r runner.Runner) *cobra.Command {
 				"ssh command cannot contain a NUL byte",
 				"quote the remote command as one shell word and retry")
 		}
-		// A key pointer is a path or a key NAME, never key contents: a
-		// newline means somebody passed key material.
-		if strings.ContainsAny(key, "\x00\n\r") {
+		// A key pointer is a path, never key contents: a newline or NUL
+		// means somebody passed key material, and a credential-shaped value
+		// is refused by the same guard `set` uses (R23.3, R29.3). Neither is
+		// echoed.
+		if strings.ContainsAny(key, "\x00\n\r") || adapter.SecretShaped(key) {
 			return refuse(sshCodeInvalidTarget,
-				"ssh --key takes a key path or key name, never key contents",
-				"pass the path to the private key, or the provider key name")
+				"ssh --key takes a key path, never key contents",
+				"pass the path to the private key, such as ~/.ssh/id_ed25519")
 		}
 
-		opts.KeyIsFile = isKeyPointerPath(key)
+		// The pointer becomes an argv element here, through the one R23
+		// rule: every accepted shape becomes `-i` with the resolved path.
+		// A value that rule refuses is refused here, never dropped, because
+		// an ssh that silently runs without -i is the bug this closes.
+		resolved, keyAccepted, keyPresent := keyPointerForArgv(key)
+		if !keyAccepted {
+			return refuse(sshCodeKeyPointerNotAPath,
+				"ssh --key must be a relative or ~/-relative key path",
+				"pass keys/<name>.pem (resolved under ~/.james) or ~/.ssh/<name>; an absolute path and key contents are refused")
+		}
+		opts.KeyPointer = resolved
 		argv := sshArgv(opts)
 		display := sshDisplayArgv(argv)
 
 		// --print is the non-interactive front door: it shows the exact argv
 		// and never calls the runner, so it works with a nil runner and
-		// without a store.
+		// without a store. It prints the expanded path, because that is what
+		// would run, and it stats nothing: a printed plan is not a run.
 		if printOnly {
 			fmt.Fprintln(c.OutOrStdout(), display)
 			return nil
+		}
+
+		// A run refuses a pointer file that is not there before any process
+		// starts: ssh with a bad -i would fail with a message that blames the
+		// login, not the path.
+		if opts.KeyPointer != "" && !keyPresent {
+			return refuse(sshCodeKeyPointerMissing,
+				sshKeyPointerMissingMessage, sshKeyPointerMissingFix)
 		}
 
 		if r == nil {

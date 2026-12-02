@@ -42,7 +42,7 @@ Status of this document: **draft**. The goals and boundaries below follow owner 
 1. One machine, one file under `~/.james/`, with strict fields and a change log.
 2. One owner per fact: declared fields come from `set`, observed fields from `observe` with a required `--how`; derived values are computed, never typed.
 3. Read-only observation and sync proposals; a fresh sync is skippable via `--max-age`.
-4. Every billed action is a two-step plan with an owner confirmation; a machine that goes away carries a terminal `destroyed` state with a reason. (Amended in wave 14: `destroy` is a real `terminate-instances` call behind an exact-id plan and `--yes`; it is not registered on the root command yet.)
+4. Every billed action is a two-step plan with an owner confirmation; a machine that goes away carries a terminal `destroyed` state with a reason. (Amended in wave 14: `destroy` is a real `terminate-instances` call behind an exact-id plan and `--yes`; JMS-50 registers it on the root command as a text-only verb with no `--json`.)
 5. One adapter contract for every provider; AWS and DigitalOcean are the first implementations, more will be added over time.
 6. Every read verb has `--json`, so the future plugin is a viewer, never a second source of truth.
 7. No secret value in a card, note, flag or `--how` text: only a path or a named credential profile.
@@ -51,9 +51,9 @@ Status of this document: **draft**. The goals and boundaries below follow owner 
 ## 5. Non-goals {#non-goals}
 
 - Not a task tracker. Kanban cards coordinate work; they are not the machine record.
-- Not a deploy tool or a config-management system. (Amended in wave 14: `ssh` and `tunnel` exist as verbs over the one process seam; neither is registered on the root command yet.)
+- Not a deploy tool or a config-management system. (Amended in wave 14: `ssh` and `tunnel` exist as verbs over the one process seam; JMS-50 registers both on the root command.)
 - Not a second viewer with its own store. The ops plugin becomes read-only and owns no facts.
-- No secret storage and no automatic approval of a billed action. (Amended in wave 14: a real `destroy` terminates the planned instance; it is not on the root command yet.)
+- No secret storage and no automatic approval of a billed action. (Amended in wave 14: a real `destroy` terminates the planned instance; JMS-50 makes that verb reachable on the root command.)
 - No cross-machine state column typed by hand; no percentage or cost figure invented from memory.
 - No migration of the existing ops SQLite store until the model is accepted (F6 is proposed, unscoped).
 
@@ -63,19 +63,19 @@ A **store** is a directory at `~/.james/`: config, schemas and one card per mach
 
 | Part | Lives in | Holds |
 |---|---|---|
-| Machine card | `~/.james/machines/<id>-<name>.yaml` (proposed) | identity, provider/adapter, declared facts, observed facts, change log |
+| Machine card | `~/.james/machines/<id>-<name>.yaml` (proposed) | identity, provider/adapter, declared facts, observed facts, optional owner-declared `watch` block, change log |
 | Config | `~/.james/config.yaml` (proposed) | adapters, active credential profiles, cost sources, freshness defaults |
 | Proposal | printed, not stored until applied | proposed field changes with the command that read them |
 | Product documents | `go-james/docs/` | why and what, never the machine facts |
 
 Rules:
 
-1. **Declared vs observed.** `set` writes declared fields; `observe` writes observed fields with `--how`. Neither may write the other's fields.
-2. **Derived values** (cost/day, stale/mismatch, progress) are computed at read time from a named source; they are never stored as typed truth.
+1. **Declared vs observed.** `set` writes declared fields; `observe` writes observed fields with `--how`. Neither may write the other's fields. The four connection fields — `key_pointer`, `login_user`, `port` and `route` — are declared fields written **only** by `set`; a credential value is refused in any of them (req 23, F10). An optional root-level `watch` block declares `paths`, `processes`, `services` and `freshness` for req 22: it is owner intent about what to probe, not an observation (F9).
+2. **Derived values** (cost/day, stale/mismatch, progress, and req 22's `liveness`/`freshness`/`service_set`) are computed at read time from a named source; they are never stored as typed truth. The watch section is rendered by `status` and `show`; a denied or unparsable probe prints `UNKNOWN` with a stable code and does not change the card.
 3. **Evidence.** An observed value names the command or API that produced it; "I think" and "probably" are refused.
 4. **IDs are not reused.** A machine that goes away moves to a terminal `destroyed` state with a reason, not a deleted file.
-5. **Links are relative pointers** to files or named credentials, never secret contents.
-6. **The store is local-only.** It is not versioned in the repository; an export verb may be added later.
+5. **Links are relative pointers** to key files, never secret contents. A pointer may be store-relative (`keys/tokyo.pem`) or home-relative (`~/.ssh/kevin-tailscale-tokyo.pem`), and it is stored exactly as written. Every pointer the shape rule accepts is a file reference: when it becomes a command argument (the `ssh` and `tunnel` verbs' `-i`) a leading `~` is expanded to the owner's home and a relative path is resolved under the store root (`~/.james`), never the process working directory, so one card names the same file wherever the CLI is run and no resolution is ever stored. There is no provider key name and no key-name lookup. An absolute path is refused, because a card must not encode one machine's layout; a pointer file that is missing at that point is refused then, with `key_pointer_missing`, not when it is set (R23, JMS-64, JMS-65).
+6. **The store is local-only.** It is not versioned in the repository; `james export` writes a portable, deterministic tar.gz backup of it, and `import` is not part of this release.
 
 ## 7. States and evidence {#states}
 
@@ -129,11 +129,15 @@ Proposed surface; see the repository README for the description-and-flag tables.
 | `james sync` | compare cards with cloud APIs, print proposals | nothing |
 | `james sync --apply --plan <id> --yes` | apply an exact proposal | cards |
 | `james start <card>`, `james stop <card>` | print a plan; apply with `--plan` + `--yes` | cards, cloud state |
+| `james destroy <card>` | plan a real terminate-instances destroy; apply with `--yes --plan <id> --reason <text>` | cards, cloud state |
+| `james adopt <provider-id>` | create one card from an instance `sync` found but no card owns; refuses an untagged instance or a name another card uses | one card |
+| `james import-ops <path>` | read a frozen `hermes-ops` SQLite store read-only and create one card per machine; refuses an existing card and copies no credential value | one card per machine |
+| `james ssh <host> [command]`, `james tunnel <host> --local <spec>` | explicit access over the one process seam; `--print` previews the exact argv | nothing |
 | `james version` | print the version | nothing |
 
 `show` and `observe` accept a file name, a stem or a card id. Exit codes and `--json` shapes are part of the public surface once 1.0 is cut; before then they are design, not compatibility.
 
-Wave 14 also lands `james destroy <card>`, `james ssh <card>` and `james tunnel <card>` behind the same plan, refusal and process-seam rules. None of the three is registered on the root command yet, so the table above is still the whole surface a build on this branch serves.
+Wave 14 landed `james destroy <card>`, `james ssh <card>` and `james tunnel <card>` behind the same plan, refusal and process-seam rules. JMS-50 registers all three on the root command, so they are part of the surface above. They stay text-only: `destroy` has no `--json` flag, and ssh/tunnel emit no envelope, so none has an output-contract entry. Wave 15 adds `james adopt <provider-id>`, registered on the root command in the same change (JMS-54); it is text-only as well. Wave 15 also adds `james import-ops <path>` (JMS-57): one shot, text-only, no `--json`, with `--dry-run`; it reads a frozen `hermes-ops` SQLite store through the one process seam and writes one card per machine. Wave 15 also adds the `james catalog` group (JMS-60): `list`, `show`, `set-price`, `refresh` and `apply`. `list`, `show` and `refresh` carry `--json` and are on the output contract; `set-price` and `apply` are text-only writes. `refresh --from` accepts a local PATH only — R19 bans network I/O outside the runner seam, so a URL source is refused and no live fetch is claimed. `set-price` writes the user overlay under `~/.james/catalog.json` and never the embedded seed; `apply` enriches one draft without a provider call and refuses to overwrite a declared value. No live AWS or SSH call has been made (JMS-59).
 
 ## 11. The future ops plugin {#plugin}
 
@@ -142,8 +146,10 @@ The plugin becomes a read-only viewer: it calls `james <verb> --json`, renders t
 **Authoritative parity source (design ruling 6, recorded in wave 14).** The installed `~/.hermes/plugins/ops` runtime is authoritative for the old plugin's behaviour; `hermes-ops@771a2a9` is the source reference. Three known differences are recorded rather than silently reconciled:
 
 1. The installed runtime adds `default` to its AWS profile list: `~/.hermes/plugins/ops/cloud.py:24` has `AWS_PROFILES = ("kevin", "default")`; `hermes-ops@771a2a9:cloud.py:24` has `AWS_PROFILES = ("kevin",)`. `james` uses the installed behaviour (the fixed profile `default`).
-2. The source reference has an `adopt` live-describe block the installed runtime lacks: `hermes-ops@771a2a9:cli.py:608` (`_adopt_live`), called at `:694`, with the incarnation start in `hermes-ops@771a2a9:store.py:357-382` (`observe_card(..., started_at=)`). The installed `cli.py` has no `_adopt_live`. `james` has no `adopt` verb (F6 is unscoped), so the difference is recorded and not carried.
+2. The source reference has an `adopt` live-describe block the installed runtime lacks: `hermes-ops@771a2a9:cli.py:608` (`_adopt_live`), called at `:694`, with the incarnation start in `hermes-ops@771a2a9:store.py:357-382` (`observe_card(..., started_at=)`). The installed `cli.py` has no `_adopt_live`. `james`'s `adopt` verb (JMS-54) reads one instance directly through the AWS CLI path and carries no such block, so the difference is recorded and not carried.
 3. The source reference parses `key_name` and `purpose` into its instance facts: `hermes-ops@771a2a9:providers.py:38-39` and `hermes-ops@771a2a9:cloud.py:97-98`. The installed `providers.py` carries neither field. `james`'s AWS parser reads neither, matching the installed runtime.
+
+**Import transport (R24, JMS-57).** The frozen store is read, never converted: `james import-ops <path>` runs the system `sqlite3` through `internal/runner` with `-readonly`, an `immutable=1` file URI, `.mode json` and an explicit column list, so the source's bytes and its journal state are untouched and no `-wal`/`-shm`/`-journal` sidecar appears. This is the allowlist's third program (ARCHITECTURE A12.1) and adds no Go database dependency. The import reads exactly two tables — `card` and the highest-numbered `incarnation` per card — because those are the machine facts `james` owns. The store's `proposal`, `sync_run`, `untracked` and `drift` tables describe the old plugin's queue and derived state; they are not imported, and that is a fourth recorded difference rather than a silent reconciliation: the card model deliberately stores no derived value (PRD §6 rule 2), so importing them would create a second truth. Rates are not imported either (the source stores REAL values, and a card's rate is a decimal string from a named source); a `key_pointer` the R23 pointer shape refuses — an absolute path, say — is dropped and counted, never rewritten, while the store's own `~/.ssh/...` pointer is a storable home-relative pointer and is carried through verbatim (JMS-64). The parts of §11 that describe the plugin as a read-only viewer over `james <verb> --json` remain a future deliverable; only the one-time import has shipped.
 
 ## 12. Agent guidance {#agents}
 
@@ -154,6 +160,8 @@ The plugin becomes a read-only viewer: it calls `james <verb> --json`, renders t
 The 24 requirements are owned by one item file each: `docs/requirements/R1.yaml` through `docs/requirements/R24.yaml`. Each item carries the "shall" in `statement`, its own acceptance criteria (`R1.1`, `R1.2`, …), its priority, its release phase and its state. Criterion states and evidence live in those item files: a 2026-12-01 status walk recorded 40 of 59 criteria as `passed` with cited lines and 19 as `not_run`. This section does not restate them.
 
 This section no longer restates a requirement. The table that used to sit here was removed when the items were created, so this document points at the items instead of copying them.
+
+**Import shipped (JMS-57, 2026-12-02).** R24 closed: `james import-ops <path>` reads a frozen `hermes-ops` SQLite store read-only through the one process seam, writes one card per machine, refuses a card that already exists, drops and counts every credential-shaped value, and lists what it would write under `--dry-run` (`docs/requirements/R24.yaml` now carries R24.1–R24.4 with cited tests). With R21, R22 and R23 already closed, the record is 81 of 81 criteria `passed` and 30 of 30 requirements `done`; F6 is `shipped`. The R19 allowlist amendment that made the read possible (`sqlite3` as the third fixed program, no database dependency) is recorded in `docs/requirements/R19.yaml` and ARCHITECTURE A12.1. No release tag or owner acceptance exists.
 
 ## 14. Compatibility {#compat}
 
@@ -225,16 +233,28 @@ Ruled by the owner (2026-12-01): repository name `go-james`, public; store at `~
 | D5 | Future plugin role | ruled: read-only viewer |
 | D6 | Cloud observation path | ruled 2026-12-01 under owner "amend D6 to AWS CLI via default profile", amended again in wave 14 (JMS-48): AWS observation and every billed AWS action run the installed AWS CLI under the fixed profile `default`; no credential value is stored, printed, logged or passed as a secret; the process seam is one package, `internal/runner`, the only non-test `os/exec` import site in the module |
 | D7 | `david init` timing | ruled: later, explicitly authorized; ran 2026-12-01 after wave 1 merged (`5e332b9`), with `--no-agents-md` |
-| D8 | Machine ID scheme and filenames | open — proposed `<provider>-<account>-<id>` with a slug |
+| D8 | Machine ID scheme and filenames | **ruled 2026-12-02** for `adopt`, and the filename half for every verb — see the D8 ruling below; the `<provider>-<account>-<id>` proposal is withdrawn |
 | D9 | Cost-rate source policy | carry the ops rule: named source only, `?` when unknown |
-| D10 | Destruction semantics | amended in wave 14 (JMS-48): a machine that goes away keeps its id, change log and a terminal `destroyed` state with a reason, and `destroy` is a real `terminate-instances` call behind an exact-id plan, `--yes` and a required `--reason`; the card file is never deleted, and the verb is not registered on the root command yet |
+| D10 | Destruction semantics | amended in wave 14 (JMS-48): a machine that goes away keeps its id, change log and a terminal `destroyed` state with a reason, and `destroy` is a real `terminate-instances` call behind an exact-id plan, `--yes` and a required `--reason`; the card file is never deleted, and JMS-50 registers the verb on the root command |
 | D11 | Release version and first cut line | version plan drafted 2026-12-01: 1.0.0 = fleet ledger + gated actions (reqs 1–20), 1.1.0 = cutover readiness (reqs 17, 21–24); cut, tag and owner acceptance still open |
+
+**D8 ruling (owner, 2026-12-02).** Recorded verbatim as the decision of record:
+
+> A card's name is human-chosen. `new` takes `--name`. `adopt` derives the name from the instance's `Name` tag, slugified (lowercase, non-alphanumerics collapsed to one '-', trimmed); an instance with no `Name` tag — or one whose tag slugifies to empty — is REFUSED with a stable code rather than given an id-derived fallback, because an opaque name is worse than a refusal you can fix in the console. `--name` overrides the derived slug. Two adopted instances that slugify to the same name are a refusal, never a silent suffix.
+>
+> Filenames stay `<name>.yaml` / `<name>.md`. A provider id never appears in a filename: it lives in `observed.provider_id`, so the store stays portable and a card can be renamed without losing the link to the machine it describes.
+
+As implemented by `adopt` (JMS-54): the chosen name is slugified into the card id and the file stem, so a card is written as `<slug>.yaml`; `validate` requires `id` to equal the stem, so the filename and the id cannot drift apart, and no filename carries a provider id. `new` keeps taking the human-chosen title positionally — its flag surface is unchanged by this ruling. `adopt` refuses an untagged instance with `untagged_instance`, a name another card uses with `name_taken`, and a provider id a card already carries with `already_adopted` (before the provider is called).
 
 **v1 release note (draft, if the adapters are real — not a cut).** "AWS observation now runs the installed AWS CLI under the named profile `default`; no credential value is stored, printed or passed as a secret; billed actions remain two-step and plan-gated; `destroy` really terminates an instance behind an exact-id plan and `--yes`; SSH and tunnel are available through the same process seam. Any provider refusal is a clear, stable error and leaves the card unchanged." No version number or tag is proposed: D11 is still open.
 
-**UNRELEASED — known limitations (JMS-30, 2026-12-01; R19 closed by JMS-34).** The status walk advanced 40 of 59 criteria to `passed` with cited test lines and green wave CI; with the approved spec set S1–S6 (`implemented`) now linked, 18 requirements reached `done` and R19 stayed `in_progress`. R19 closed on 2026-12-01: `internal/release/offline_test.go` now carries both criteria — a static import and `go.mod` guard, plus an offline store round trip over the built binary with no database file, socket or surviving child — taking `passed` to 42 of 59 criteria and `done` to 19 requirements. Five requirements stay `draft` (R17, R21–R24). Six delivered features (F1–F5, F7) are `shipped`; F1 is no longer held back by R19. Open criteria stay `not_run`: R17.1–R17.2 (export, 1.1.0), R21.1–R21.3, R22.1–R22.5, R23.1–R23.3 and R24.1–R24.4 (all 1.1.0 work, not built). Measured acceptance in §15 remains open: one wall-clock measurement is now recorded there, and the agent-trial and live-cloud measures are still not run. No release tag or owner acceptance exists.
+**UNRELEASED — known limitations (JMS-30, 2026-12-01; R19 closed by JMS-34).** The status walk advanced 40 of 59 criteria to `passed` with cited test lines and green wave CI; with the approved spec set S1–S6 (`implemented`) now linked, 18 requirements reached `done` and R19 stayed `in_progress`. R19 closed on 2026-12-01: `internal/release/offline_test.go` now carries both criteria — a static import and `go.mod` guard, plus an offline store round trip over the built binary with no database file, socket or surviving child — taking `passed` to 42 of 59 criteria and `done` to 19 requirements. Five requirements stayed `draft` at that walk (R17, R21–R24). Six delivered features (F1–F5, F7) are `shipped`; F1 is no longer held back by R19. Criteria `not_run` at that walk were R17.1–R17.2 (export, 1.1.0), R21.1–R21.3, R22.1–R22.5, R23.1–R23.3 and R24.1–R24.4 (all 1.1.0 work, not built). Measured acceptance in §15 remains open: one wall-clock measurement is now recorded there, and the agent-trial and live-cloud measures are still not run. No release tag or owner acceptance exists.
+
+**R21 closed (JMS-54, 2026-12-02).** `james adopt <provider-id>` landed registered on the root command and reads one instance through the existing AWS CLI read path; R21.1–R21.3 now cite the adopt tests. At this commit `david status` reports 72 of 81 criteria `passed` and 28 of 30 requirements `done`, with two requirements `draft` (R22, R24) and 9 criteria `not_run`; F8 is `shipped`. No live AWS call was made for this evidence: every case injects a fake process seam.
 
 **Docs/CLI alignment (JMS-33, 2026-12-01).** The README status line, the §6 store path, the §10 `new`/`set`/`validate` lines and the ARCHITECTURE A7 exit-code map were corrected to the shipped binary's measured behaviour; measured acceptance stays open.
+
+**Export shipped (JMS-58, 2026-12-02).** R17 closed. `james export [--out <path>] [--dry-run] [--force]` writes one gzip-compressed tar of the fixed `~/.james` store under store-relative names, defaults to `./james-export-<UTC timestamp>.tar.gz`, refuses an existing file without `--force`, and is text-only: no `--json`, no archive on stdout. Determinism is structural — sorted entries, epoch tar mtimes, cleared ownership and a zeroed gzip header — and proved by two runs over one fixture store producing identical bytes (`internal/cmd/export_test.go:178`); a fixture export untarred into a clean directory validates with no findings. This moves the record above from the JMS-30 counts to 69 of 81 criteria `passed`, 27 requirements `done` and F11 `shipped`; three requirements stay `draft` (R21, R22, R24), and `import` is still unbuilt (F6/R24). No release tag or owner acceptance exists.
 
 ## 20. Provenance {#provenance}
 

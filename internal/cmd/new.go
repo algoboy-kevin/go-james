@@ -144,22 +144,26 @@ func newNewVerbWithCatalog(store string, list func(string) ([]string, error), si
 			}
 			if loadErr != nil {
 				return newRefuse(newName, "catalog_file", loadErr.Error(),
-					"run 'james catalog list' to check the offline catalog")
+					"run 'james catalog list --json' to inspect the offline catalog")
 			}
 			entry, ok := cat.Get(specID)
 			if !ok {
 				return newRefuse(newName, "unknown_spec",
 					fmt.Sprintf("unknown spec %q: known specs are %s", specID, strings.Join(cat.KnownIDs(), ", ")),
-					"run 'james catalog list' to choose a known spec")
+					"run 'james catalog list' to choose a known spec, or 'james catalog show <spec-id>' for detail")
 			}
 			enriched, err = catalog.Enrich(map[string]string{}, entry, region)
 			if err != nil {
 				var catalogErr *catalog.Error
 				if errors.As(err, &catalogErr) {
-					return newRefuse(newName, catalogErr.Code, catalogErr.Message, catalogErr.Fix)
+					// The library's generic fix line names an older argv; the
+					// verb owns the current flags and the error's real spec.
+					fix := fmt.Sprintf("run 'james catalog set-price %s --region %s --hourly N' to set a price",
+						specID, region)
+					return newRefuse(newName, catalogErr.Code, catalogErr.Message, fix)
 				}
 				return newRefuse(newName, "catalog_enrich_failed", err.Error(),
-					"run 'james catalog list' to check the offline catalog")
+					"check the spec entry and retry the draft")
 			}
 		}
 		existing, err := list(machinesDir)

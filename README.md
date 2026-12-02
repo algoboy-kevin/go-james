@@ -2,17 +2,22 @@
 
 A file-backed product CLI for cloud machines, intended as the backend for a future replacement of the `hermes-ops` plugin — the same shape as `david` behind `hermes-product`.
 
-Status: the 1.0.0 CLI is built on `development` but **not cut or released** — no tag, no release notes and no owner acceptance yet; see [PRD §19](docs/PRD.md#open) for the known limitations.
+Status: **1.1.0 is the first cut** — the fleet ledger (1.0.0 scope) plus cutover readiness, released as tag `v1.1.0`. No live AWS or SSH call has been made against it yet (JMS-59), so the provider paths are proven only through injected fake runners; see [PRD §19](docs/PRD.md#open) for the remaining limitations and [CHANGELOG.md](CHANGELOG.md) for what moved.
 
 ## Proposed command surface
 
-The table below is the shipped surface as of 1.0.0 on `development`; it follows the shape of david's Commands table. Every verb accepts `-h, --help`, and every read verb accepts `--json` (a versioned `{"schema":1,...}` envelope). The invocation notes under the table are part of the contract too.
+The table below is the shipped surface as of 1.1.0; it follows the shape of david's Commands table. Every verb accepts `-h, --help`, and every read verb accepts `--json` (a versioned `{"schema":1,...}` envelope). The invocation notes under the table are part of the contract too.
 
 | Verb | What it does | Flags |
 |---|---|---|
 | `adapters` | list the available adapters and the flags each accepts | `--json` |
+| `adopt` | create one card from an instance `sync` found but no card owns | `--account`, `--region`, `--name` |
+| `catalog` | the offline instance catalog: `list`, `show`, `set-price`, `refresh`, `apply` | see below |
 | `check` | check machine cards: duplicate IDs, unresolved refs, state gates, evidence and staleness | `--json`, `--max-age`, `--strict` |
+| `destroy` | plan a real `terminate-instances` destroy, or apply its exact plan | `--plan`, `--yes`, `--reason`, `--account`, `--region`, `--how` |
 | `doctor` | report store health and unmanaged Markdown (read-only) | `--json` |
+| `export` | write a portable, deterministic tar.gz backup of the local store | `--out`, `--force`, `--dry-run` |
+| `import-ops` | create one card per machine from a frozen ops SQLite store | `--dry-run` |
 | `init` | create the `~/.james/` skeleton and config without overwriting files | `--store`, `--dry-run`, `--yes` |
 | `list` | print one line per machine card | `--adapter`, `--state`, `--json` |
 | `new` | scaffold one machine card with the next free ID | `--adapter`, `--dry-run` |
@@ -20,9 +25,11 @@ The table below is the shipped surface as of 1.0.0 on `development`; it follows 
 | `observe` | record an observed field with a required `--how` text | `--adapter`, `--how`, `--json` |
 | `set` | change a declared field in place, after the state gate passes | `--json` |
 | `show` | print one card's detail or body | `--body`, `--json`, `--section` |
+| `ssh` | open an explicit ssh session through the system `ssh` binary | `--key`, `--user`, `--port`, `--tty`, `--timeout`, `--print` |
 | `status` | dashboard: counts by state, cost, drift, stale cards and next action | `--adapter`, `--json` |
 | `sync` | compare cards with cloud APIs and print read-only proposals | `--adapter`, `--account`, `--region`, `--max-age`, `--json` |
 | `sync --apply` | apply an exact proposal after owner confirmation | `--plan`, `--yes` |
+| `tunnel` | forward a local port to a host through the system `ssh` binary (`-N -L`) | `--local`, `--remote`, `--key`, `--user`, `--port`, `--timeout`, `--print` |
 | `start` / `stop` | plan a billed action, then apply the printed plan after confirmation | `--plan`, `--yes` |
 | `validate` | check machine cards against their schemas | `--format`, `--json` |
 | `version` | print the version | `--json` |
@@ -46,10 +53,15 @@ Verified against the shipped binary; exit codes are in ARCHITECTURE A7.
 - `validate` needs at least one path.
 - `--store` is accepted only by `init`.
 - `check` reports staleness only when a positive `--max-age` is passed, while `status` uses a 24h default.
+- `catalog list` / `show` / `refresh` accept `--json`; `set-price` and `apply` are writes and stay text-only (`set-price --region --hourly [--monthly]`, `apply <spec-id> <card> --region`).
+- `catalog refresh --from` takes a local path only in 1.1.0: a URL source would need the network, which R19 confines to the runner seam.
+- `export` writes an archive file; it never streams to stdout, so there is no `--json` form.
+- `adopt` takes one provider id. It names the card from the instance's `Name` tag, refuses an untagged instance rather than inventing a name, and refuses a duplicate before spending a provider call.
+- `import-ops` reads the source SQLite store read-only through `sqlite3` behind the runner seam; it copies no credential value and reports dropped values as a count.
 
 ## Adapters
 
-An adapter is one provider implementation. Every adapter exposes the same four operations — `observe` (read-only cloud call), `propose` (differences against the cards), `start` and `stop` (both two-step and plan-gated) — and accepts the same flag names. Adding a provider later means implementing that contract, not inventing a new command tree.
+An adapter is one provider implementation. Every adapter exposes the same operations — `observe` (read-only cloud call), `propose` (differences against the cards), and the two-step, plan-gated `start`, `stop` and `destroy` — and accepts the same flag names. Adding a provider later means implementing that contract, not inventing a new command tree.
 
 | Adapter | What it does | Flags |
 |---|---|---|

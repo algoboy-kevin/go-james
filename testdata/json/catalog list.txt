@@ -1,0 +1,1 @@
+schema=1 command=catalog list ok=true fields=specs,findings

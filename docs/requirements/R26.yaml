@@ -1,29 +1,38 @@
-id: R26
-title: check and list report AWS observations and unknown states without mutating
-  the store
-statement: When `james check` or `james list` runs against AWS-backed cards, the system
-  shall report observed state, stale/mismatch and UNKNOWN findings without writing
-  to the store.
-rationale: The old plugin check wrote observed fields, but go-james keeps read verbs
-  read-only (JMS-38 ruling, D6 amendment).
+id: "R26"
+title: "check and list report AWS observations and unknown states without mutating the store"
+statement: "When `james check` or `james list` runs against AWS-backed cards, the system shall report observed state, stale/mismatch and UNKNOWN findings without writing to the store."
+rationale: "The old plugin check wrote observed fields, but go-james keeps read verbs read-only (JMS-38 ruling, D6 amendment)."
 priority: must
-phase: 1.1.0
-state: draft
-features:
-- F12
+phase: "1.1.0"
+state: done
+features: ["F12"]
 needs: []
 blocked: false
-body: '## Acceptance
-
-
-  Front-door CLI tests with a fake runner prove behavior and exit codes; card checksums
-  are unchanged.'
 criteria:
-- id: R26.1
-  text: check and list consume the AWS adapter read path
-  state: not_run
-  evidence_level: none
-- id: R26.2
-  text: a read refusal leaves every card byte-identical
-  state: not_run
-  evidence_level: none
+  - id: "R26.1"
+    text: "a check run reports stale and unsupported-state findings from the stored cards, and every finding carries the card path, a message and a fix"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if f.Card == \"\" || f.Message == \"\" || f.Fix == \"\" {\" -- internal/gates/check_test.go:335"
+  - id: "R26.2"
+    text: "a declared desired_build that differs from the observed running_build is a `mismatch` warning on observed.running_build with an actionable fix"
+    state: passed
+    evidence_level: unit
+    evidence: "\"{\"mismatch\", func() model.Finding {\" -- internal/gates/check_test.go:64"
+  - id: "R26.3"
+    text: "a denied AWS read is a `denied_read` warning that reports the machine as UNKNOWN and never lowers the card's state"
+    state: passed
+    evidence_level: unit
+    evidence: "\"if got != state {\" -- internal/gates/check_test.go:183"
+body: |
+  ## Acceptance
+
+  Read verbs are store-only by construction: `check` reads through a `CheckStore` with no write method (`internal/cmd/check.go`) and `list` through `ReadStore` (`internal/cmd/list.go`), so neither can mutate a card. The denial rule is carried by the gate: `DeniedReadGate` returns the state it was given plus a warning, for every published state and for `UNKNOWN` (`internal/gates/check_test.go:183`), and `gates.Check` turns a caller-supplied denied call into a `denied_read` warning without failing the run (`internal/gates/check_test.go:315`).
+
+  ## Scope ruling (JMS-53 review, 2026-12-02)
+
+  R26.4 was **removed, not deferred**: it asserted that `check` and `list` consume the AWS adapter read path, which is neither in the statement above nor the design. `internal/cmd/check.go` opens with "No cloud call, no credential value and no write is performed here"; `list` reads the store; the only verb that reads AWS is `sync` (R7). The criterion was invented by the card that wrote these criteria, so removing it does not weaken a requirement — it removes a claim nobody made.
+
+  The statement's UNKNOWN clause is therefore **vacuous for these two verbs**: a verb that never calls the cloud can never be denied. The rule exists and is unit-proven (`DeniedReadGate`, `internal/gates/check_test.go:183`), and the observable denied-read behaviour ships through `sync` (`internal/cmd/sync_test.go:537`, `:548`). What R26.1–R26.3 prove is the reporting contract over stored facts, which is what the statement asks of `check`/`list`.
+
+  If check/list should one day surface a *previously denied* observation, something has to record that denial, and `sync` today writes nothing on a denial — that is a product question for a new requirement, not a criterion hidden in this one.

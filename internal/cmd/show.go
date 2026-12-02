@@ -14,26 +14,34 @@ import (
 	"github.com/algoboy-kevin/go-james/internal/gates"
 	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/output"
+	"github.com/algoboy-kevin/go-james/internal/runner"
+	"github.com/algoboy-kevin/go-james/internal/status"
 )
 
 // NewShowVerb builds the `james show` command: --body, --section, --json and
 // one positional card reference (file name, stem or immutable id).
 func NewShowVerb(deps ReadDeps) *cobra.Command {
+	return NewShowVerbWithRunner(deps, runner.ExecRunner{})
+}
+
+// NewShowVerbWithRunner injects the watch-probe seam for tests. Production
+// callers use NewShowVerb; both share the exact same read and render path.
+func NewShowVerbWithRunner(deps ReadDeps, probeRunner runner.Runner) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "show [card]",
 		Short: "print one card's detail or body",
 		Args:  cobra.MaximumNArgs(1),
 	}
 	cmd.Flags().Bool("body", false, "print the Markdown body")
-	cmd.Flags().String("section", "", "print one section: id, name, adapter, declared, observed, change_log or body")
+	cmd.Flags().String("section", "", "print one section: id, name, adapter, declared, observed, watch, derived, change_log or body")
 	cmd.Flags().Bool("json", false, "print one versioned JSON envelope")
-	cmd.RunE = func(c *cobra.Command, args []string) error { return runShow(c, deps, args) }
+	cmd.RunE = func(c *cobra.Command, args []string) error { return runShow(c, deps, args, probeRunner) }
 	return cmd
 }
 
 func newShowVerb() *cobra.Command { return NewShowVerb(ReadDeps{}) }
 
-func runShow(c *cobra.Command, deps ReadDeps, args []string) error {
+func runShow(c *cobra.Command, deps ReadDeps, args []string, probeRunner runner.Runner) error {
 	asJSON, err := c.Flags().GetBool("json")
 	if err != nil {
 		return err
@@ -61,6 +69,11 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string) error {
 		return &readExit{Code: 2, Message: refusal.Message, Fix: refusal.Fix}
 	}
 
+	resolved, err := resolveDeps(deps)
+	if err != nil {
+		return unreadable("show", err)
+	}
+	deps = resolved
 	cards, findings, err := readStore(deps)
 	if err != nil {
 		return unreadable("show", err)
@@ -83,8 +96,11 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string) error {
 	}
 
 	cost := derivedCost(item.name, item.card)
+	sectionResult := status.Derive(item.card, watchFacts(item.card, probeRunner), deps.Now())
+	sectionResult.Card = item.name
 	if asJSON {
 		ok := len(findings) == 0 && cost.Finding.Code == ""
+		allFindings := append(append([]model.Finding(nil), findings...), sectionResult.Findings...)
 		var refusal any
 		if !ok {
 			f := findings
@@ -98,7 +114,7 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string) error {
 			output.Field{Name: "body", Value: string(item.body)},
 			output.Field{Name: "section", Value: section},
 			output.Field{Name: "cost_per_day", Value: cost.PerDay},
-			output.Field{Name: "findings", Value: findings},
+			output.Field{Name: "findings", Value: allFindings},
 		); err != nil {
 			return err
 		}
@@ -107,12 +123,12 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string) error {
 		case bodyOnly:
 			fmt.Fprint(c.OutOrStdout(), string(item.body))
 		case section != "":
-			text, ok := showSection(item, section)
+			text, ok := showSection(item, section, sectionResult)
 			if !ok {
 				f := output.Finding{
 					Code:    "show_section_unknown",
 					Message: "show does not know section " + section,
-					Fix:     "use id, name, adapter, declared, observed, change_log or body",
+					Fix:     "use id, name, adapter, declared, observed, watch, derived, change_log or body",
 				}
 				return &readExit{Code: 2, Message: f.Message, Fix: f.Fix}
 			}
@@ -121,6 +137,11 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string) error {
 			fmt.Fprintf(c.OutOrStdout(), "id: %s\nname: %s\nadapter: %s\nstate: %s\ncost/day: %s\n",
 				item.card.ID, item.card.Name, item.card.Adapter,
 				item.card.Observed.State, cost.PerDay)
+			fmt.Fprintf(c.OutOrStdout(), "liveness: %s\nfreshness: %s\nservices: %s\n",
+				sectionResult.Liveness, sectionResult.Freshness, strings.Join(sectionResult.Services, ","))
+			for _, f := range sectionResult.Findings {
+				findingText(c.OutOrStdout(), f)
+			}
 		}
 		for _, f := range findings {
 			findingText(c.OutOrStdout(), f)
@@ -134,7 +155,7 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string) error {
 
 // showSection renders one front-matter section through yaml.Marshal, so it
 // cannot drift from the model's field names. No credential value is read.
-func showSection(item listCardRecord, section string) (string, bool) {
+func showSection(item listCardRecord, section string, derived status.DerivedSection) (string, bool) {
 	var value any
 	switch section {
 	case "id":
@@ -147,6 +168,10 @@ func showSection(item listCardRecord, section string) (string, bool) {
 		value = item.card.Declared
 	case "observed":
 		value = item.card.Observed
+	case "watch":
+		value = item.card.Watch
+	case "derived":
+		value = derived
 	case "change_log":
 		value = item.card.ChangeLog
 	case "body":

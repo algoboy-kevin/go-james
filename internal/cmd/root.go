@@ -31,6 +31,7 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		newNewVerb(),
 		newCheckVerb(),
 		newDoctorVerb(),
+		newExportVerb(),
 		newListVerb(),
 		newNextVerb(),
 		// observe is registered with the real store sink: a nil sink here
@@ -39,11 +40,25 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		NewSetVerb(),
 		newShowVerb(),
 		newSyncVerb(),
+		NewDestroyVerb(),
+		NewSSHVerb(),
+		NewTunnelVerb(),
 		newStartVerb(),
 		newStopVerb(),
 		newStatusVerb(),
 		newValidateVerb(),
 		newVersionCmd(),
+		// adopt is registered with the production reader and the no-clobber
+		// writer: a nil read here would refuse every instance (JMS-54).
+		NewAdoptVerb(),
+		// import-ops reads the frozen ops store through the process seam and
+		// writes through the same no-clobber writer (JMS-57). It is appended
+		// after adopt on purpose: every registration above keeps the line
+		// numbers its requirement evidence cites.
+		NewImportOpsVerb(),
+		// The offline catalog group (JMS-60) is appended after import-ops so
+		// every registration above keeps the line numbers its evidence cites.
+		NewCatalogVerb(),
 	)
 	root.InitDefaultHelpFlag()
 	root.InitDefaultHelpCmd()

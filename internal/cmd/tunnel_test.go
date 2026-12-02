@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/runner"
 )
 
@@ -77,6 +79,10 @@ func countTunnelArg(args []string, want string) int {
 // front door: NewTunnelVerb() carries no runner, and the exact argv still
 // prints with nothing spawned.
 func TestNewTunnelVerbPrintWithoutRunner(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	keyArg := filepath.Join(home, model.StoreDirName, "keys", "web-1.pem")
+
 	var out, errOut bytes.Buffer
 	cmd := NewTunnelVerb()
 	cmd.SetOut(&out)
@@ -85,14 +91,14 @@ func TestNewTunnelVerbPrintWithoutRunner(t *testing.T) {
 		"--print",
 		"--local", "15432:127.0.0.1:5432",
 		"--user", "ops",
-		"--key", "/home/tester/.ssh/id_ed25519",
+		"--key", "keys/web-1.pem",
 		"203.0.113.10",
 	})
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("tunnel --print without a runner: %v (stderr %q)", err, errOut.String())
 	}
 	want := "ssh -o ConnectTimeout=10 -o BatchMode=yes -o StrictHostKeyChecking=accept-new " +
-		"-N -L 15432:127.0.0.1:5432 -p 22 -i /home/tester/.ssh/id_ed25519 ops@203.0.113.10\n"
+		"-N -L 15432:127.0.0.1:5432 -p 22 -i " + keyArg + " ops@203.0.113.10\n"
 	if got := out.String(); got != want {
 		t.Fatalf("--print argv =\n  %q\nwant\n  %q", got, want)
 	}
@@ -105,12 +111,13 @@ func TestNewTunnelVerbPrintWithoutRunner(t *testing.T) {
 // design T8 argv exactly once: fixed program literal, -N, exactly one -L whose
 // spec is one element, then -p/-i/target, with no remote command and no shell.
 func TestNewTunnelVerbRunsExactArgv(t *testing.T) {
+	keyPointer, keyPath := fixtureKeyFile(t)
 	fake := &tunnelRecordingRunner{result: runner.Result{RC: 0, Stdout: []byte("forwarding\n")}}
 	out, errOut, err := runTunnel(t, fake,
 		"--local", "15432:127.0.0.1:5432",
 		"--user", "ops",
 		"--port", "2200",
-		"--key", "/home/tester/.ssh/id_ed25519",
+		"--key", keyPointer,
 		"203.0.113.10",
 	)
 	if err != nil {
@@ -133,7 +140,7 @@ func TestNewTunnelVerbRunsExactArgv(t *testing.T) {
 		"-N",
 		"-L", "15432:127.0.0.1:5432",
 		"-p", "2200",
-		"-i", "/home/tester/.ssh/id_ed25519",
+		"-i", keyPath,
 		"ops@203.0.113.10",
 	}
 	if !reflect.DeepEqual(inv.Args, wantArgs) {
@@ -198,35 +205,24 @@ func TestNewTunnelVerbRemoteOverride(t *testing.T) {
 	})
 }
 
-// TestNewTunnelVerbNoSecretInArgv proves R29.3: a key pointer is a path or a key
-// NAME, never key material, and a secret-shaped value never reaches argv or an
-// error. A provider key name stays out of argv entirely (sshrun.py:102-104).
+// TestNewTunnelVerbNoSecretInArgv proves R29.3: a key pointer is a path, never
+// key material, and a credential-shaped value is refused before any argv exists
+// instead of being passed on or silently dropped (JMS-65: there is no key NAME
+// form to fall back to).
 func TestNewTunnelVerbNoSecretInArgv(t *testing.T) {
-	const secret = "«redacted:sk-…»"
+	// Assembled at run time: the test carries no token-shaped literal.
+	secret := "sk-" + strings.Repeat("fixture", 4)
 
-	t.Run("secret-shaped key name stays out of argv", func(t *testing.T) {
+	t.Run("secret-shaped key value is refused and not echoed", func(t *testing.T) {
 		fake := &tunnelRecordingRunner{result: runner.Result{RC: 0}}
 		out, errOut, err := runTunnel(t, fake,
 			"--local", "15432:127.0.0.1:5432",
 			"--key", secret,
 			"203.0.113.10",
 		)
-		if err != nil {
-			t.Fatalf("tunnel run: %v", err)
-		}
-		if len(fake.calls) != 1 {
-			t.Fatalf("runner calls = %d, want 1", len(fake.calls))
-		}
-		inv := fake.calls[0]
-		for _, arg := range append([]string{inv.Program}, inv.Args...) {
-			if strings.Contains(arg, secret) {
-				t.Fatalf("argv leaks the secret: %q", arg)
-			}
-		}
-		for _, arg := range inv.Args {
-			if arg == "-i" {
-				t.Fatalf("argv has -i for a key NAME: %#v", inv.Args)
-			}
+		tunnelRefusal(t, err, tunnelCodeInvalidTarget)
+		if len(fake.calls) != 0 {
+			t.Fatalf("runner calls = %d, want 0: a credential value never becomes an argv", len(fake.calls))
 		}
 		if strings.Contains(out+errOut, secret) {
 			t.Fatalf("output leaks the secret: stdout %q stderr %q", out, errOut)
@@ -254,11 +250,11 @@ func TestNewTunnelVerbNoSecretInArgv(t *testing.T) {
 	})
 
 	t.Run("key path appears once and never in a denial", func(t *testing.T) {
-		const keyPath = "/home/tester/.ssh/id_ed25519"
+		keyPointer, keyPath := fixtureKeyFile(t)
 		fake := &tunnelRecordingRunner{result: runner.Result{
 			RC: 255, Stderr: []byte("Permission denied (publickey).\n"),
 		}}
-		_, errOut, err := runTunnel(t, fake, "--local", "15432:127.0.0.1:5432", "--key", keyPath, "203.0.113.10")
+		_, errOut, err := runTunnel(t, fake, "--local", "15432:127.0.0.1:5432", "--key", keyPointer, "203.0.113.10")
 		tunnelRefusal(t, err, sshCodePermissionDenied)
 		if got := countTunnelArg(fake.calls[0].Args, keyPath); got != 1 {
 			t.Fatalf("key path occurs %d times in argv, want 1: %#v", got, fake.calls[0].Args)
@@ -376,6 +372,149 @@ func TestNewTunnelVerbRefusals(t *testing.T) {
 			t.Fatalf("runner calls = %d, want 0", len(fake.calls))
 		}
 	})
+}
+
+// TestTunnelEveryAcceptedKeyPointerShapeReachesArgv proves JMS-65 on the
+// tunnel side: for every shape `model.IsKeyPointerPath` accepts, the observed
+// argv carries `-i` followed by the resolved path exactly once. It iterates
+// `model.KeyPointerShapes()` — the validator's own accepted-shape table — so a
+// shape added there cannot silently lose its flag. HOME is a temp directory
+// holding one fixture key per shape; the runner is fake and starts no process.
+func TestTunnelEveryAcceptedKeyPointerShapeReachesArgv(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	shapes := model.KeyPointerShapes()
+	writePointerFixtures(t, home, shapes)
+
+	for _, shape := range shapes {
+		t.Run(shape.Name, func(t *testing.T) {
+			fake := &tunnelRecordingRunner{result: runner.Result{RC: 0}}
+			_, errOut, err := runTunnel(t, fake,
+				"--local", "15432:127.0.0.1:5432",
+				"--key", shape.Pointer,
+				"203.0.113.10",
+			)
+			if err != nil {
+				t.Fatalf("tunnel with %s pointer %q: %v (stderr %q)", shape.Name, shape.Pointer, err, errOut)
+			}
+			if len(fake.calls) != 1 {
+				t.Fatalf("runner calls = %d, want 1", len(fake.calls))
+			}
+			argv := append([]string{fake.calls[0].Program}, fake.calls[0].Args...)
+			t.Logf("observed tunnel argv: %s", strings.Join(argv, " "))
+
+			want := shape.Argv(home)
+			if got := countTunnelArg(argv, want); got != 1 {
+				t.Fatalf("resolved path %q appears %d times in argv, want 1: %#v", want, got, argv)
+			}
+			if i := indexOfArg(argv, want); i < 1 || argv[i-1] != "-i" {
+				t.Fatalf("resolved path %q is not preceded by -i: %#v", want, argv)
+			}
+			if got := countTunnelArg(argv, "-i"); got != 1 {
+				t.Fatalf("-i occurs %d times, want exactly 1: %#v", got, argv)
+			}
+			if want != shape.Pointer && countTunnelArg(argv, shape.Pointer) != 0 {
+				t.Fatalf("argv carries the unresolved pointer %q: %#v", shape.Pointer, argv)
+			}
+		})
+	}
+}
+
+// TestTunnelRefusesAKeyValueThatIsNotAPointer proves the tunnel side of the
+// same rule: a value the R23 validator refuses is refused here, before the
+// runner, instead of being silently left without -i.
+func TestTunnelRefusesAKeyValueThatIsNotAPointer(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, pointer := range []string{"/home/ops/.ssh/id_ed25519", "~root/id_rsa", "keys/../../id_rsa"} {
+		t.Run(pointer, func(t *testing.T) {
+			fake := &tunnelRecordingRunner{result: runner.Result{RC: 0}}
+			_, errOut, err := runTunnel(t, fake, "--local", "15432:127.0.0.1:5432", "--key", pointer, "203.0.113.10")
+			tunnelRefusal(t, err, model.KeyPointerPathCode)
+			if len(fake.calls) != 0 {
+				t.Fatalf("runner calls = %d, want 0: a refused pointer never starts ssh", len(fake.calls))
+			}
+			if strings.Contains(errOut, pointer) {
+				t.Fatalf("refusal echoes the pointer: %q", errOut)
+			}
+		})
+	}
+}
+
+// TestTunnelKeyPointerMissingRefusesBeforeRunner proves the tunnel verb refuses
+// every accepted pointer whose file is absent with the same stable code as ssh,
+// before the runner is called, and never echoes the path. It iterates the
+// validator's table, so the refusal is proven for each shape rather than for
+// one hand-picked spelling.
+func TestTunnelKeyPointerMissingRefusesBeforeRunner(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	for _, shape := range model.KeyPointerShapes() {
+		t.Run(shape.Name, func(t *testing.T) {
+			fake := &tunnelRecordingRunner{result: runner.Result{RC: 0}}
+			_, errOut, err := runTunnel(t, fake,
+				"--local", "15432:127.0.0.1:5432",
+				"--key", shape.Pointer,
+				"203.0.113.10",
+			)
+			refusal := tunnelRefusal(t, err, sshCodeKeyPointerMissing)
+			if len(fake.calls) != 0 {
+				t.Fatalf("runner calls = %d, want 0: a missing pointer never starts ssh", len(fake.calls))
+			}
+			if refusal.Fix == "" {
+				t.Fatal("refusal has no fix line")
+			}
+			if strings.Contains(errOut, shape.Pointer) || strings.Contains(errOut, shape.Argv(home)) {
+				t.Fatalf("refusal echoes the pointer: %q", errOut)
+			}
+		})
+	}
+}
+
+// indexOfArg returns the position of want in args, or -1.
+func indexOfArg(args []string, want string) int {
+	for i, arg := range args {
+		if arg == want {
+			return i
+		}
+	}
+	return -1
+}
+
+// fixtureKeyFile writes a throwaway file that stands in for a private key and
+// returns the store-relative pointer a card would hold plus the path the verbs
+// must resolve it to. HOME becomes the temp home that holds it, so the pointer
+// resolves under ~/.james exactly as a real card's does. Nothing reads the file
+// as key material and the fake runner never starts a process.
+func fixtureKeyFile(t *testing.T) (pointer, resolved string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	pointer = "keys/jms-65-key.pem"
+	resolved = filepath.Join(home, model.StoreDirName, "keys", "jms-65-key.pem")
+	if err := os.MkdirAll(filepath.Dir(resolved), 0o700); err != nil {
+		t.Fatalf("create fixture key directory: %v", err)
+	}
+	if err := os.WriteFile(resolved, []byte("not key material: a fixture\n"), 0o600); err != nil {
+		t.Fatalf("write fixture key: %v", err)
+	}
+	return pointer, resolved
+}
+
+// writePointerFixtures creates one throwaway file at every shape's resolved
+// path under home, so a run that resolves the shape finds it. It never writes
+// to the owner's real store.
+func writePointerFixtures(t *testing.T, home string, shapes []model.KeyPointerShape) {
+	t.Helper()
+	for _, shape := range shapes {
+		path := shape.Argv(home)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatalf("create %s fixture directory: %v", shape.Name, err)
+		}
+		if err := os.WriteFile(path, []byte("not key material: a fixture\n"), 0o600); err != nil {
+			t.Fatalf("write %s fixture key: %v", shape.Name, err)
+		}
+	}
 }
 
 // TestNewTunnelVerbTextOnly proves the verb is text-only: it declares no

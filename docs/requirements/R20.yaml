@@ -13,15 +13,17 @@ criteria:
     text: "a new provider is added by implementing the adapter contract"
     state: passed
     evidence_level: unit
-    evidence: "\"{\"stub-third\", func() adapter.Adapter { return newFake(\"stub-third\") }},\" -- internal/adapter/adapter_test.go:188"
+    evidence: "\"{\"stub-third\", func() adapter.Adapter { return newFake(\"stub-third\") }},\" -- internal/adapter/adapter_test.go:198"
   - id: "R20.2"
     text: "the verb surface does not change"
     state: passed
     evidence_level: unit
-    evidence: "\"t.Run(tc.name, func(t *testing.T) { runContractSuite(t, tc.make()) })\" -- internal/adapter/adapter_test.go:190"
+    evidence: "\"t.Run(tc.name, func(t *testing.T) { runContractSuite(t, tc.make()) })\" -- internal/adapter/adapter_test.go:200"
 body: |
   ## Acceptance
 
-  A stub third adapter implementing the same four operations passes the same suite as `aws` and `digitalocean` with no command change. No run exists yet.
+  A stub third adapter implementing the same operations passes the same suite as `aws` and `digitalocean` with no command change. No run exists yet.
   ## Acceptance evidence (JMS-29, 2026-12-01)
   Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-14 #16 (13923ac), JMS-16 #24 (5f21514). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.
+  ## Re-evidence (JMS-51, 2026-12-02)
+  The stub table and its runner moved during wave 14: `stub-third` is now `internal/adapter/adapter_test.go:198` and the shared-suite runner `:200`. The contract has grown to five operations since this criterion was written (`destroy`, `internal/adapter/adapter.go:29`); the criterion text is unchanged because a new provider still needs no new verb and no command change.

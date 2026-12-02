@@ -1,0 +1,641 @@
+// Command james: the offline instance-catalog front door (R30 / JMS-60).
+//
+// The catalog package owns the seed, the overlay, validation, merge and the
+// pure enrichment. This file owns only the CLI: argument/flag parsing, the
+// store paths, the one user-overlay write and the three versioned --json
+// payloads. No verb here starts a process or opens a socket: refresh reads a
+// LOCAL file, because R19 bans network I/O outside the runner seam and no
+// test can exercise a live fetch.
+package cmd
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"math"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"go.yaml.in/yaml/v3"
+
+	"github.com/algoboy-kevin/go-james/internal/catalog"
+	"github.com/algoboy-kevin/go-james/internal/model"
+	"github.com/algoboy-kevin/go-james/internal/output"
+)
+
+const catalogName = "catalog"
+
+// monthlyHours is the only rate consistency rule the overlay needs: a month
+// is 30 days of 24 hours. --monthly is checked, never stored; the catalog
+// schema carries hour and day only.
+const monthlyHours = 24 * 30
+
+// catalogDeps is the seam set that keeps every path inside a temp store. The
+// zero store resolves to ~/.james at run time; the zero seed uses the embedded
+// seed. A nil readStore/writeCard resolves to the real store reader/writer.
+type catalogDeps struct {
+	store     string
+	seedPath  string
+	readStore ReadStore
+	writeCard func(name string, data []byte) error
+	now       func() string
+}
+
+func defaultCatalogDeps() catalogDeps {
+	return catalogDeps{
+		writeCard: func(name string, data []byte) error { return storeWriter{}.Write(name, data) },
+		now:       func() string { return time.Now().UTC().Format(time.RFC3339) },
+	}
+}
+
+// NewCatalogVerb registers the catalog group on the root command. It has no
+// --json of its own: only the three payload verbs under it do.
+func NewCatalogVerb() *cobra.Command {
+	return newCatalogVerb(defaultCatalogDeps())
+}
+
+func newCatalogVerb(d catalogDeps) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   catalogName,
+		Short: "list, inspect and maintain the offline instance catalog",
+	}
+	cmd.AddCommand(
+		newCatalogListVerb(d),
+		newCatalogShowVerb(d),
+		newCatalogSetPriceVerb(d),
+		newCatalogRefreshVerb(d),
+		newCatalogApplyVerb(d),
+	)
+	return cmd
+}
+
+// overlayPath is the one user-writable catalog path: <store>/catalog.json.
+// The embedded seed is never a write target.
+func (d catalogDeps) overlayPath() (string, error) {
+	root := d.store
+	if root == "" {
+		resolved, err := resolveStore("")
+		if err != nil {
+			return "", err
+		}
+		root = resolved
+	}
+	if !filepath.IsAbs(root) {
+		return "", fmt.Errorf("catalog store %q is not an absolute path", root)
+	}
+	return filepath.Join(root, "catalog.json"), nil
+}
+
+func (d catalogDeps) seedBytes() ([]byte, error) {
+	if d.seedPath == "" {
+		return catalog.EmbeddedSeed(), nil
+	}
+	return os.ReadFile(d.seedPath)
+}
+
+func (d catalogDeps) load() (*catalog.Catalog, error) {
+	overlay, err := d.overlayPath()
+	if err != nil {
+		return nil, err
+	}
+	if d.seedPath == "" {
+		return catalog.LoadEmbedded(overlay)
+	}
+	return catalog.Load(d.seedPath, overlay)
+}
+
+func (d catalogDeps) seedCatalog() (*catalog.Catalog, error) {
+	if d.seedPath == "" {
+		return catalog.LoadBytes(catalog.EmbeddedSeed(), nil)
+	}
+	return catalog.Load(d.seedPath, "")
+}
+
+// catalogRefuse is the single refusal shape: one text diagnostic on stderr
+// through reportError, or one refusal envelope on stdout when --json was
+// asked for. The envelope message names the verb so a viewer can route it.
+func catalogRefuse(c *cobra.Command, verb string, asJSON bool, code, message, fix string) error {
+	if asJSON {
+		finding := output.Finding{Code: code, Message: verb + ": " + message, Fix: fix}
+		if err := emitEnvelope(c, verb, false, finding, 1); err != nil {
+			return err
+		}
+		return &verbError{name: verb, err: &exitStatus{code: 1}}
+	}
+	return &verbError{name: verb, err: &refusalError{Code: code, Message: message, Fix: fix}}
+}
+
+func catalogJSON(c *cobra.Command, verb string) (bool, error) {
+	asJSON, err := c.Flags().GetBool("json")
+	if err != nil {
+		return false, &verbError{name: verb, err: err}
+	}
+	return asJSON, nil
+}
+
+// catalogSpecRow is the list/refresh row: the fields R30 asks for plus the
+// entry's provenance. `source` says seed or user overlay, not the rate's
+// provider, so a viewer never mistakes an overlay for a cloud read.
+type catalogSpecRow struct {
+	ID           string  `json:"id"`
+	InstanceType string  `json:"instance_type"`
+	Provider     string  `json:"provider"`
+	Arch         string  `json:"arch"`
+	VCPU         int     `json:"vcpu"`
+	RAMMB        int     `json:"ram_mb"`
+	DiskGB       *int    `json:"disk_gb,omitempty"`
+	PriceHour    float64 `json:"price_hour"`
+	Source       string  `json:"source"`
+}
+
+func catalogRows(cat, seed *catalog.Catalog, region string) []catalogSpecRow {
+	rows := make([]catalogSpecRow, 0, len(cat.Specs))
+	for _, entry := range cat.List("") {
+		price, _ := entry.Price(region)
+		rows = append(rows, catalogSpecRow{
+			ID:           entry.ID,
+			InstanceType: entry.InstanceType,
+			Provider:     entry.Provider,
+			Arch:         entry.Arch,
+			VCPU:         entry.VCPU,
+			RAMMB:        entry.RAMMB,
+			DiskGB:       entry.DiskGB,
+			PriceHour:    price.Hour,
+			Source:       catalogEntrySource(cat, seed, entry.ID),
+		})
+	}
+	return rows
+}
+
+// catalogEntrySource compares a merged entry with the shipped seed rather
+// than trusting the document's overlay bit: an overlay may be present but
+// leave a given spec untouched.
+func catalogEntrySource(cat, seed *catalog.Catalog, id string) string {
+	entry, ok := cat.Get(id)
+	if !ok {
+		return ""
+	}
+	if seed == nil {
+		return "seed"
+	}
+	shipped, ok := seed.Get(id)
+	if !ok || reflect.DeepEqual(entry, shipped) {
+		return "seed"
+	}
+	return "user overlay"
+}
+
+func catalogDisk(entry catalog.Entry) string {
+	if entry.DiskGB == nil {
+		return "unspecified"
+	}
+	return fmt.Sprintf("%d GB", *entry.DiskGB)
+}
+
+// newCatalogListVerb builds `james catalog list [--json] [--region r]`.
+func newCatalogListVerb(d catalogDeps) *cobra.Command {
+	verb := catalogName + " list"
+	cmd := &cobra.Command{Use: "list", Short: "list the offline instance specs", Args: cobra.NoArgs}
+	cmd.Flags().String("region", catalog.DefaultRegion, "region whose price is shown")
+	cmd.Flags().Bool("json", false, "print one versioned JSON envelope")
+	cmd.RunE = func(c *cobra.Command, args []string) error {
+		asJSON, err := catalogJSON(c, verb)
+		if err != nil {
+			return err
+		}
+		region, err := c.Flags().GetString("region")
+		if err != nil {
+			return &verbError{name: verb, err: err}
+		}
+		cat, err := d.load()
+		if err != nil {
+			return catalogRefuse(c, verb, asJSON, "catalog_unreadable", err.Error(),
+				"check the offline catalog file, or run 'james catalog list --json' to inspect the seed")
+		}
+		seed, err := d.seedCatalog()
+		if err != nil {
+			return catalogRefuse(c, verb, asJSON, "catalog_unreadable", err.Error(),
+				"check the shipped seed and run 'james catalog list' again")
+		}
+		rows := catalogRows(cat, seed, region)
+		if asJSON {
+			return emitEnvelope(c, verb, true, nil, ExitOK,
+				output.Field{Name: "specs", Value: rows},
+				output.Field{Name: "findings", Value: []output.Finding{}},
+			)
+		}
+		for _, row := range rows {
+			fmt.Fprintf(c.OutOrStdout(), "%s  %s  %s  %d vCPU / %d MB RAM / %s  %.4f/h  %s\n",
+				row.ID, row.InstanceType, row.Provider, row.VCPU, row.RAMMB,
+				row.Arch, row.PriceHour, row.Source)
+		}
+		return nil
+	}
+	return cmd
+}
+
+// newCatalogShowVerb builds `james catalog show <spec-id> [--json]`.
+func newCatalogShowVerb(d catalogDeps) *cobra.Command {
+	verb := catalogName + " show"
+	cmd := &cobra.Command{Use: "show <spec-id>", Short: "print one offline spec in full", Args: cobra.ExactArgs(1)}
+	cmd.Flags().Bool("json", false, "print one versioned JSON envelope")
+	cmd.RunE = func(c *cobra.Command, args []string) error {
+		asJSON, err := catalogJSON(c, verb)
+		if err != nil {
+			return err
+		}
+		cat, err := d.load()
+		if err != nil {
+			return catalogRefuse(c, verb, asJSON, "catalog_unreadable", err.Error(),
+				"check the offline catalog file and run 'james catalog list' to see the seed")
+		}
+		entry, ok := cat.Get(args[0])
+		if !ok {
+			return catalogRefuse(c, verb, asJSON, "unknown_spec",
+				fmt.Sprintf("unknown spec %q: known specs are %s", args[0], strings.Join(cat.KnownIDs(), ", ")),
+				"run 'james catalog list' to choose a known spec")
+		}
+		seed, err := d.seedCatalog()
+		if err != nil {
+			return catalogRefuse(c, verb, asJSON, "catalog_unreadable", err.Error(),
+				"check the shipped seed and run 'james catalog list' again")
+		}
+		source := catalogEntrySource(cat, seed, entry.ID)
+		if asJSON {
+			return emitEnvelope(c, verb, true, nil, ExitOK,
+				output.Field{Name: "spec", Value: entry},
+				output.Field{Name: "source", Value: source},
+				output.Field{Name: "findings", Value: []output.Finding{}},
+			)
+		}
+		fmt.Fprintf(c.OutOrStdout(), "id: %s\ninstance_type: %s\nprovider: %s\narch: %s\n"+
+			"vcpu: %d\nram_mb: %d\ndisk: %s\nsource: %s\n",
+			entry.ID, entry.InstanceType, entry.Provider, entry.Arch,
+			entry.VCPU, entry.RAMMB, catalogDisk(entry), source)
+		regions := make([]string, 0, len(entry.Prices))
+		for region := range entry.Prices {
+			regions = append(regions, region)
+		}
+		sort.Strings(regions)
+		for _, region := range regions {
+			price := entry.Prices[region]
+			fmt.Fprintf(c.OutOrStdout(), "price %s: %.4f/h (%.4f/day, %s, %s)\n",
+				region, price.Hour, price.Day, price.Source, price.Date)
+		}
+		return nil
+	}
+	return cmd
+}
+
+// catalogOverlayDoc is the on-disk shape of the user overlay. A generated
+// overlay always carries a full spec entry, so the strict decoder can see
+// every required field; absent overlay fields keep the seed's value at merge.
+type catalogOverlayDoc struct {
+	SchemaVersion string                   `json:"schema_version"`
+	Source        string                   `json:"source,omitempty"`
+	RefreshAt     string                   `json:"refresh_at,omitempty"`
+	Overlay       bool                     `json:"overlay,omitempty"`
+	Specs         map[string]catalog.Entry `json:"specs"`
+}
+
+// newCatalogSetPriceVerb builds the text-only overlay write verb. It never
+// edits the embedded seed and never writes a card.
+func newCatalogSetPriceVerb(d catalogDeps) *cobra.Command {
+	verb := catalogName + " set-price"
+	cmd := &cobra.Command{
+		Use:   "set-price <spec-id>",
+		Short: "set one spec's hourly price in the user overlay",
+		Args:  cobra.ExactArgs(1),
+	}
+	cmd.Flags().String("region", catalog.DefaultRegion, "region whose price is set")
+	cmd.Flags().Float64("hourly", 0, "positive hourly rate")
+	cmd.Flags().Float64("monthly", 0, "optional monthly rate; must equal hourly * 720")
+	cmd.RunE = func(c *cobra.Command, args []string) error {
+		region, err := c.Flags().GetString("region")
+		if err != nil {
+			return &verbError{name: verb, err: err}
+		}
+		hourly, err := c.Flags().GetFloat64("hourly")
+		if err != nil {
+			return &verbError{name: verb, err: err}
+		}
+		if math.IsNaN(hourly) || math.IsInf(hourly, 0) || hourly <= 0 {
+			return catalogRefuse(c, verb, false, "price_invalid",
+				fmt.Sprintf("price %v must be a finite positive number", hourly),
+				"pass a positive --hourly value")
+		}
+		if c.Flags().Changed("monthly") {
+			monthly, err := c.Flags().GetFloat64("monthly")
+			if err != nil {
+				return &verbError{name: verb, err: err}
+			}
+			if math.IsNaN(monthly) || math.IsInf(monthly, 0) ||
+				math.Abs(monthly-hourly*monthlyHours) > 0.01 {
+				return catalogRefuse(c, verb, false, "monthly_inconsistent",
+					fmt.Sprintf("monthly %v is not consistent with hourly %v (expected %.2f)", monthly, hourly, hourly*monthlyHours),
+					"omit --monthly; james derives day = hour * 24 and month = hour * 720")
+			}
+		}
+		path, err := d.overlayPath()
+		if err != nil {
+			return catalogRefuse(c, verb, false, "overlay_path_invalid", err.Error(),
+				"run 'james init' first, or pass an absolute store path")
+		}
+		seed, err := d.seedBytes()
+		if err != nil {
+			return catalogRefuse(c, verb, false, "seed_unreadable", err.Error(),
+				"check the shipped catalog seed and run 'james catalog list'")
+		}
+		if err := writeCatalogOverlay(seed, path, args[0], region, hourly); err != nil {
+			var refusal *catalog.Error
+			if errors.As(err, &refusal) {
+				return catalogRefuse(c, verb, false, refusal.Code, refusal.Message, refusal.Fix)
+			}
+			return catalogRefuse(c, verb, false, "overlay_write_failed", err.Error(),
+				"run 'james init' first, then check the store directory is writable")
+		}
+		fmt.Fprintf(c.OutOrStdout(), "set-price: wrote user overlay %s (spec %s, region %s, hourly %.4f)\n",
+			path, args[0], region, hourly)
+		return nil
+	}
+	return cmd
+}
+
+func writeCatalogOverlay(seed []byte, path, specID, region string, hourly float64) error {
+	merged, err := catalog.LoadBytes(seed, nil)
+	if err != nil {
+		return err
+	}
+	entry, ok := merged.Get(specID)
+	if !ok {
+		return &catalog.Error{
+			Code:    "unknown_spec",
+			Message: fmt.Sprintf("unknown spec %q: known specs are %s", specID, strings.Join(merged.KnownIDs(), ", ")),
+			Fix:     "run 'james catalog list' to choose a known spec",
+		}
+	}
+	current, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("read user overlay %q: %w", path, err)
+	}
+	if len(current) != 0 {
+		// Validate the whole document before changing any of it: a malformed
+		// overlay is refused rather than silently rewritten.
+		if _, err := catalog.LoadBytes(seed, current); err != nil {
+			return &catalog.Error{Code: "overlay_invalid", Message: err.Error(),
+				Fix: "fix the user overlay, or move it aside and run 'james catalog list'"}
+		}
+	}
+	doc := catalogOverlayDoc{SchemaVersion: catalog.SchemaVersion, Overlay: true}
+	if len(current) != 0 {
+		if err := json.Unmarshal(current, &doc); err != nil {
+			return &catalog.Error{Code: "overlay_invalid", Message: err.Error(),
+				Fix: "fix the user overlay JSON and run 'james catalog set-price' again"}
+		}
+	}
+	if doc.SchemaVersion != catalog.SchemaVersion {
+		return &catalog.Error{Code: "overlay_invalid",
+			Message: fmt.Sprintf("overlay field \"schema_version\": version %q is not supported", doc.SchemaVersion),
+			Fix:     "use a catalog overlay with schema_version 1.0"}
+	}
+	if doc.Specs == nil {
+		doc.Specs = make(map[string]catalog.Entry)
+	}
+	if doc.Source == "" {
+		doc.Source = "user overlay"
+	}
+
+	currentCat, err := catalog.LoadBytes(seed, current)
+	if err != nil {
+		return err
+	}
+	live, ok := currentCat.Get(specID)
+	if !ok {
+		live = entry
+	}
+	prices := make(map[string]catalog.Price, len(live.Prices)+1)
+	for regionName, price := range live.Prices {
+		prices[regionName] = price
+	}
+	price := prices[region]
+	price.Hour = hourly
+	price.Day = hourly * 24
+	price.Source = "set-price"
+	if price.Date == "" {
+		price.Date = live.Date
+	}
+	prices[region] = price
+	live.Prices = prices
+	doc.Specs[specID] = live
+
+	// Reject an overlay that would not survive strict validation, before the
+	// one write reaches the store.
+	if _, err := catalog.LoadBytes(seed, mustMarshalOverlay(doc)); err != nil {
+		return &catalog.Error{Code: "overlay_invalid", Message: err.Error(),
+			Fix: "check the spec id and rate, then run 'james catalog set-price' again"}
+	}
+	return replaceAtomic(path, mustMarshalOverlay(doc))
+}
+
+func mustMarshalOverlay(doc catalogOverlayDoc) []byte {
+	data, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return nil // every member is a plain value; json.MarshalIndent cannot fail here
+	}
+	return append(data, '\n')
+}
+
+// newCatalogRefreshVerb builds `james catalog refresh --from <path> [--json]`.
+// A URL is refused: R19 bans network access outside the runner seam, and a
+// live fetch cannot be exercised in this release's offline test lane.
+func newCatalogRefreshVerb(d catalogDeps) *cobra.Command {
+	verb := catalogName + " refresh"
+	cmd := &cobra.Command{Use: "refresh", Short: "merge a local catalog file over the embedded seed", Args: cobra.NoArgs}
+	cmd.Flags().String("from", "", "local catalog file to read (URL sources are not supported)")
+	cmd.Flags().Bool("json", false, "print one versioned JSON envelope")
+	cmd.RunE = func(c *cobra.Command, args []string) error {
+		asJSON, err := catalogJSON(c, verb)
+		if err != nil {
+			return err
+		}
+		from, err := c.Flags().GetString("from")
+		if err != nil {
+			return &verbError{name: verb, err: err}
+		}
+		if strings.TrimSpace(from) == "" {
+			return catalogRefuse(c, verb, asJSON, "refresh_source_missing",
+				"catalog refresh needs --from <path>",
+				"pass a local catalog file, for example 'james catalog refresh --from catalog.json'")
+		}
+		if strings.Contains(from, "://") || strings.HasPrefix(from, "http:") || strings.HasPrefix(from, "https:") {
+			return catalogRefuse(c, verb, asJSON, "refresh_source_not_a_path",
+				fmt.Sprintf("refresh source %q is a URL, not a local path", from),
+				"pass a local file path; URL sources are not supported in 1.1.0 (R19 network ban)")
+		}
+		data, err := os.ReadFile(from)
+		if err != nil {
+			return catalogRefuse(c, verb, asJSON, "refresh_source_unreadable", err.Error(),
+				"check the local catalog path and permissions, then run 'james catalog refresh' again")
+		}
+		seed, err := d.seedBytes()
+		if err != nil {
+			return catalogRefuse(c, verb, asJSON, "seed_unreadable", err.Error(),
+				"check the shipped catalog seed and run 'james catalog list'")
+		}
+		cat, err := catalog.LoadBytes(seed, data)
+		if err != nil {
+			return catalogRefuse(c, verb, asJSON, "refresh_source_invalid", err.Error(),
+				"fix the local catalog document (schema_version 1.0) and refresh again")
+		}
+		cat.Source = from
+		base, err := d.seedCatalog()
+		if err != nil {
+			return catalogRefuse(c, verb, asJSON, "catalog_unreadable", err.Error(),
+				"check the shipped seed and run 'james catalog list' again")
+		}
+		rows := catalogRows(cat, base, catalog.DefaultRegion)
+		if asJSON {
+			return emitEnvelope(c, verb, true, nil, ExitOK,
+				output.Field{Name: "specs", Value: rows},
+				output.Field{Name: "source", Value: cat.Source},
+				output.Field{Name: "findings", Value: []output.Finding{}},
+			)
+		}
+		fmt.Fprintf(c.OutOrStdout(), "refresh: read %s; %d specs from a local path; no provider call\n", from, len(rows))
+		return nil
+	}
+	return cmd
+}
+
+// newCatalogApplyVerb builds the text-only enrichment write verb. It fills
+// only empty fields and refuses to overwrite declared owner intent.
+func newCatalogApplyVerb(d catalogDeps) *cobra.Command {
+	verb := catalogName + " apply"
+	cmd := &cobra.Command{
+		Use:   "apply <spec-id> <card>",
+		Short: "enrich one draft card from an offline spec without a provider call",
+		Args:  cobra.ExactArgs(2),
+	}
+	cmd.Flags().String("region", catalog.DefaultRegion, "region whose catalog price is declared")
+	cmd.RunE = func(c *cobra.Command, args []string) error {
+		region, err := c.Flags().GetString("region")
+		if err != nil {
+			return &verbError{name: verb, err: err}
+		}
+		cat, err := d.load()
+		if err != nil {
+			return catalogRefuse(c, verb, false, "catalog_unreadable", err.Error(),
+				"check the offline catalog file and run 'james catalog list'")
+		}
+		entry, ok := cat.Get(args[0])
+		if !ok {
+			return catalogRefuse(c, verb, false, "unknown_spec",
+				fmt.Sprintf("unknown spec %q: known specs are %s", args[0], strings.Join(cat.KnownIDs(), ", ")),
+				"run 'james catalog list' to choose a known spec")
+		}
+		store := d.readStore
+		if store == nil {
+			resolved, err := defaultReadDeps()
+			if err != nil {
+				return catalogRefuse(c, verb, false, "store_unusable", err.Error(),
+					"make the ~/.james store readable and run 'james catalog apply' again")
+			}
+			store = resolved.Store
+		}
+		cards, findings, err := readStore(ReadDeps{Store: store})
+		if err != nil {
+			return catalogRefuse(c, verb, false, "store_unusable", err.Error(),
+				"make the ~/.james store readable and run 'james catalog apply' again")
+		}
+		if len(findings) != 0 {
+			return catalogRefuse(c, verb, false, "card_invalid", findings[0].Message, findings[0].Fix)
+		}
+		item, ok := findCard(cards, args[1])
+		if !ok {
+			return catalogRefuse(c, verb, false, "card_not_found",
+				fmt.Sprintf("card %q is not in the store", args[1]),
+				"run 'james list' to find the card, then run 'james catalog apply <spec-id> <card>'")
+		}
+		enriched, err := catalog.Enrich(map[string]string{}, entry, region)
+		if err != nil {
+			var catalogErr *catalog.Error
+			if errors.As(err, &catalogErr) {
+				fix := fmt.Sprintf("run 'james catalog set-price %s --region %s --hourly N' to set a price",
+					entry.ID, region)
+				return catalogRefuse(c, verb, false, catalogErr.Code, catalogErr.Message, fix)
+			}
+			return catalogRefuse(c, verb, false, "catalog_enrich_failed", err.Error(),
+				"run 'james catalog show "+entry.ID+"' to inspect the spec")
+		}
+		if conflicts := catalogConflicts(item.card); len(conflicts) != 0 {
+			return catalogRefuse(c, verb, false, "catalog_value_declared",
+				"card already declares "+strings.Join(conflicts, ", ")+"; apply never overwrites a declared value",
+				"review those fields with 'james show "+item.name+"', or apply to a fresh draft")
+		}
+		card := item.card
+		card.Observed.Size = enriched["size"]
+		card.Observed.Specs = enriched["specs"]
+		card.Declared.HourlyRate = enriched["hourly_rate"]
+		card.Declared.RateSource = enriched["rate_source"]
+		card.ChangeLog = append(card.ChangeLog, model.Change{
+			Field: "size", Verb: "observe", How: enriched["how"],
+			At: catalogTimestamp(d),
+		})
+		front, err := yaml.Marshal(&card)
+		if err != nil {
+			return catalogRefuse(c, verb, false, "card_render_failed", err.Error(),
+				"check the card model and run 'james catalog apply' again")
+		}
+		data := append([]byte("---\n"), front...)
+		data = append(data, []byte("---\n")...)
+		data = append(data, item.body...)
+		write := d.writeCard
+		if write == nil {
+			write = storeWriter{}.Write
+		}
+		if err := write(item.name, data); err != nil {
+			return catalogRefuse(c, verb, false, "card_write_failed", err.Error(),
+				"check the store is writable and run 'james catalog apply' again")
+		}
+		fmt.Fprintf(c.OutOrStdout(), "apply: enriched %s from catalog spec %s; 1 card written\n", item.name, entry.ID)
+		return nil
+	}
+	return cmd
+}
+
+// catalogTimestamp is injected by tests so a written card never carries the
+// wall clock. The scaffold default rate_source "manual" is not owner intent:
+// apply replaces it with the catalog provenance on an otherwise empty draft.
+func catalogTimestamp(d catalogDeps) string {
+	if d.now == nil {
+		return time.Now().UTC().Format(time.RFC3339)
+	}
+	return d.now()
+}
+
+func catalogConflicts(card model.Card) []string {
+	fields := []string{}
+	if card.Declared.HourlyRate != "" {
+		fields = append(fields, "declared.hourly_rate")
+	}
+	if card.Declared.MonthlyRate != "" {
+		fields = append(fields, "declared.monthly_rate")
+	}
+	if card.Declared.RateSource != "" && card.Declared.RateSource != rateSourceManual {
+		fields = append(fields, "declared.rate_source")
+	}
+	if card.Observed.Size != "" {
+		fields = append(fields, "observed.size")
+	}
+	if card.Observed.Specs != "" {
+		fields = append(fields, "observed.specs")
+	}
+	sort.Strings(fields)
+	return fields
+}

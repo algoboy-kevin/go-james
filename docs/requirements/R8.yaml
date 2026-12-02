@@ -13,7 +13,7 @@ criteria:
     text: "a billed action prints a plan with an id"
     state: passed
     evidence_level: unit
-    evidence: "\"if printed != expected {\" -- internal/cmd/plan_test.go:589"
+    evidence: "\"if printed != expected {\" -- internal/cmd/plan_test.go:605"
   - id: "R8.2"
     text: "applying requires `--yes` and that exact id"
     state: passed

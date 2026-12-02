@@ -494,12 +494,28 @@ func TestNoDeleteDestroyedWithReason(t *testing.T) {
 		t.Fatal(finding)
 	}
 
+	// R16 forbids a delete that removes the card. `destroy` is now a real
+	// terminate behind the plan gate (JMS-50), so the rule is: no delete/rm
+	// at all, and exactly one destroy, text-only, whose apply keeps the card.
 	root := NewRootCmd(io.Discard, io.Discard)
+	seen := map[string]int{}
 	for _, command := range root.Commands() {
-		switch strings.ToLower(command.Name()) {
-		case "delete", "destroy", "rm":
-			t.Fatalf("a delete/destroy verb is registered: %s", command.Name())
+		name := strings.ToLower(command.Name())
+		seen[name]++
+		switch name {
+		case "delete", "rm":
+			t.Fatalf("a delete verb is registered: %s", command.Name())
 		}
+	}
+	if seen["destroy"] != 1 {
+		t.Fatalf("destroy appears %d time(s) on the root; want exactly 1", seen["destroy"])
+	}
+	found, _, err := root.Find([]string{"destroy"})
+	if err != nil || found == nil || found.Name() != "destroy" {
+		t.Fatalf("destroy is not reachable on the root: %v", err)
+	}
+	if found.Flags().Lookup("json") != nil {
+		t.Fatal("destroy carries --json; a billed verb is text-only")
 	}
 }
 
@@ -591,5 +607,173 @@ func TestPlanIDMatchesDerivation(t *testing.T) {
 	}
 	if len(sink.Calls) != 0 || a.writes != 0 {
 		t.Fatal("deriving an id wrote to the sink or billed the adapter")
+	}
+}
+
+// TestExportRegisteredOnRootTextOnly keeps JMS-58's verb inside the root-surface
+// guard this file already applies to destroy: exactly one registration, no
+// delete-shaped neighbour, no --json. It lives at the end of the file on
+// purpose — inserted above, it would shift the line numbers the R8/R16 evidence
+// citations point at.
+func TestExportRegisteredOnRootTextOnly(t *testing.T) {
+	root := NewRootCmd(io.Discard, io.Discard)
+	seen := 0
+	for _, command := range root.Commands() {
+		if command.Name() == "export" {
+			seen++
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("export appears %d time(s) on the root; want exactly 1", seen)
+	}
+	exportCmd, _, err := root.Find([]string{"export"})
+	if err != nil || exportCmd == nil || exportCmd.Name() != "export" {
+		t.Fatalf("export is not reachable on the root: %v", err)
+	}
+	if exportCmd.Flags().Lookup("json") != nil {
+		t.Fatal("export carries --json; a verb that writes a file is text-only")
+	}
+	for _, flag := range []string{"out", "dry-run", "force"} {
+		if exportCmd.Flags().Lookup(flag) == nil {
+			t.Errorf("export on the root has no --%s flag", flag)
+		}
+	}
+}
+
+// TestAdoptRegisteredOnRootTextOnly keeps JMS-54's verb inside the same
+// root-surface guard this file applies to destroy and export: exactly one
+// registration, the three flags the brief names, no --json, and help reachable
+// through NewRootCmd (the front door a user actually runs). It lives at the
+// end of the file on purpose — inserted above, it would shift the line numbers
+// the R8/R16 evidence citations point at.
+func TestAdoptRegisteredOnRootTextOnly(t *testing.T) {
+	var out bytes.Buffer
+	root := NewRootCmd(&out, &out)
+
+	seen := 0
+	for _, command := range root.Commands() {
+		if command.Name() == "adopt" {
+			seen++
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("adopt appears %d time(s) on the root; want exactly 1", seen)
+	}
+	adoptCmd, _, err := root.Find([]string{"adopt"})
+	if err != nil || adoptCmd == nil || adoptCmd.Name() != "adopt" {
+		t.Fatalf("adopt is not reachable on the root: %v", err)
+	}
+	if adoptCmd.Flags().Lookup("json") != nil {
+		t.Fatal("adopt carries --json; the verb is text-only and has no contract entry")
+	}
+	for _, flag := range []string{"account", "region", "name"} {
+		if adoptCmd.Flags().Lookup(flag) == nil {
+			t.Errorf("adopt on the root has no --%s flag", flag)
+		}
+	}
+
+	// The brief's front-door gate: help for the verb works through the root
+	// command, so the verb is not merely a tested function.
+	out.Reset()
+	root.SetArgs([]string{"adopt", "--help"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("james adopt --help through NewRootCmd: %v", err)
+	}
+	help := out.String()
+	if !strings.Contains(help, "adopt <provider-id>") || !strings.Contains(help, "--region") {
+		t.Errorf("adopt help = %q; want the usage line and its flags", help)
+	}
+}
+
+// TestImportOpsRegisteredOnRootTextOnly keeps JMS-57's verb inside the same
+// root-surface guard this file applies to destroy, export and adopt: exactly
+// one registration, the --dry-run flag, no --json, and help reachable through
+// NewRootCmd (the front door a user actually runs). It lives at the end of the
+// file on purpose — inserted above, it would shift the line numbers the
+// R8/R16 evidence citations point at.
+func TestImportOpsRegisteredOnRootTextOnly(t *testing.T) {
+	var out bytes.Buffer
+	root := NewRootCmd(&out, &out)
+
+	seen := 0
+	for _, command := range root.Commands() {
+		if command.Name() == "import-ops" {
+			seen++
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("import-ops appears %d time(s) on the root; want exactly 1", seen)
+	}
+	importCmd, _, err := root.Find([]string{"import-ops"})
+	if err != nil || importCmd == nil || importCmd.Name() != "import-ops" {
+		t.Fatalf("import-ops is not reachable on the root: %v", err)
+	}
+	if importCmd.Flags().Lookup("json") != nil {
+		t.Fatal("import-ops carries --json; the verb is text-only and has no contract entry")
+	}
+	if importCmd.Flags().Lookup("dry-run") == nil {
+		t.Error("import-ops on the root has no --dry-run flag")
+	}
+
+	out.Reset()
+	root.SetArgs([]string{"import-ops", "--help"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("james import-ops --help through NewRootCmd: %v", err)
+	}
+	help := out.String()
+	if !strings.Contains(help, "import-ops <path>") || !strings.Contains(help, "--dry-run") {
+		t.Errorf("import-ops help = %q; want the usage line and its flag", help)
+	}
+}
+
+// TestCatalogRegisteredOnRoot keeps JMS-60's group inside the same root-surface
+// guard this file applies to destroy, export, adopt and import-ops. It is
+// appended at the end so the R8/R16/R24 evidence citations above do not move.
+func TestCatalogRegisteredOnRoot(t *testing.T) {
+	var out bytes.Buffer
+	root := NewRootCmd(&out, &out)
+	seen := 0
+	for _, command := range root.Commands() {
+		if command.Name() == "catalog" {
+			seen++
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("catalog appears %d time(s) on the root; want exactly 1", seen)
+	}
+	group, _, err := root.Find([]string{"catalog"})
+	if err != nil || group == nil || group.Name() != "catalog" {
+		t.Fatalf("catalog is not reachable on the root: %v", err)
+	}
+	if group.Flags().Lookup("json") != nil {
+		t.Fatal("the catalog group carries --json; only list/show/refresh do")
+	}
+	jsonVerbs := map[string]bool{"list": true, "show": true, "refresh": true}
+	for _, name := range []string{"list", "show", "set-price", "refresh", "apply"} {
+		verb, _, findErr := root.Find([]string{"catalog", name})
+		if findErr != nil || verb == nil || verb.Name() != name {
+			t.Fatalf("catalog %s is not reachable: %v", name, findErr)
+		}
+		if hasJSON := verb.Flags().Lookup("json") != nil; hasJSON != jsonVerbs[name] {
+			t.Errorf("catalog %s --json = %v, want %v", name, hasJSON, jsonVerbs[name])
+		}
+	}
+	setPrice, _, _ := root.Find([]string{"catalog", "set-price"})
+	for _, flag := range []string{"region", "hourly", "monthly"} {
+		if setPrice.Flags().Lookup(flag) == nil {
+			t.Errorf("catalog set-price has no --%s flag", flag)
+		}
+	}
+	refresh, _, _ := root.Find([]string{"catalog", "refresh"})
+	if refresh.Flags().Lookup("from") == nil {
+		t.Error("catalog refresh has no --from flag")
+	}
+	out.Reset()
+	root.SetArgs([]string{"catalog", "--help"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("james catalog --help through NewRootCmd: %v", err)
+	}
+	if !strings.Contains(out.String(), "set-price") || !strings.Contains(out.String(), "refresh") {
+		t.Errorf("catalog help = %q; want the subcommand list", out.String())
 	}
 }
