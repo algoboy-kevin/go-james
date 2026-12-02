@@ -13,20 +13,22 @@ criteria:
     text: "every adapter accepts `--account`"
     state: passed
     evidence_level: unit
-    evidence: "\"for _, flag := range []string{adapter.AccountFlag, adapter.RegionFlag, adapter.HowFlag, adapter.PlanFlag, adapter.YesFlag} {\" -- internal/adapter/adapter_test.go:113"
+    evidence: "\"for _, flag := range []string{adapter.AccountFlag, adapter.RegionFlag, adapter.HowFlag, adapter.PlanFlag, adapter.YesFlag} {\" -- internal/adapter/adapter_test.go:123"
   - id: "R11.2"
     text: "`--region` is repeatable on every adapter"
     state: passed
     evidence_level: unit
-    evidence: "\"if !contains(tc.got.Repeatable, adapter.RegionFlag) {\" -- internal/adapter/adapter_test.go:118"
+    evidence: "\"if !contains(tc.got.Repeatable, adapter.RegionFlag) {\" -- internal/adapter/adapter_test.go:128"
   - id: "R11.3"
     text: "no adapter accepts a secret value"
     state: passed
     evidence_level: unit
-    evidence: "\"t.Fatalf(\"Validate(%s) accepted a secret-shaped value\", tc.op)\" -- internal/adapter/adapter_test.go:162"
+    evidence: "\"t.Fatalf(\"Validate(%s) accepted a secret-shaped value\", tc.op)\" -- internal/adapter/adapter_test.go:172"
 body: |
   ## Acceptance
 
   Flag parsing rejects a key, token or password where a profile name is expected, on every adapter. No run exists yet.
   ## Acceptance evidence (JMS-29, 2026-12-01)
   Functional criteria at HEAD are backed by the named test lines above and green CI on JMS-14 #16 (13923ac), JMS-16 #24 (5f21514). Measured acceptance in PRD §15 remains UNKNOWN; no release tag or owner acceptance.
+  ## Re-evidence (JMS-51, 2026-12-02)
+  All three citations moved with the adapter suite during wave 14: the shared flag loop is now `internal/adapter/adapter_test.go:123`, the repeatable-`--region` assertion `:128`, and the secret-shaped refusal `:172`. The flag set is unchanged (five flags, `--region` the only repeatable), so all three criteria texts stand as written.
