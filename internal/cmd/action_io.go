@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/algoboy-kevin/go-james/internal/adapter"
+	"github.com/algoboy-kevin/go-james/internal/runner"
 )
 
 // cardPath resolves one store-relative card name under the store root. A name
@@ -99,12 +100,16 @@ func replaceAtomic(path string, data []byte) error {
 }
 
 // defaultActionDeps is the production wiring of the billed verbs. The clock
-// stamp is supplied here, outside the pure plan-id derivation.
+// stamp is supplied here, outside the pure plan-id derivation. The adapter
+// factory injects the one process seam so a confirmed start/stop issues the
+// real AWS CLI call; in-process fake factories are injected by tests instead.
 func defaultActionDeps() ActionDeps {
 	return ActionDeps{
-		Store:      storeReader{},
-		Sink:       storeWriter{},
-		NewAdapter: adapter.NewAdapter,
-		At:         time.Now().UTC().Format(time.RFC3339),
+		Store: storeReader{},
+		Sink:  storeWriter{},
+		NewAdapter: func(name, account string, regions []string) (adapter.Adapter, error) {
+			return adapter.NewAdapterWithRunner(name, account, regions, runner.ExecRunner{})
+		},
+		At: time.Now().UTC().Format(time.RFC3339),
 	}
 }

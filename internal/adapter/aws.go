@@ -202,17 +202,19 @@ func (a *AWS) Propose(opt Options) ([]Proposal, error) {
 	return out, nil
 }
 
-// Start validates the two-step plan gate and returns the printed plan. It
-// performs no write: the owner must confirm the exact plan with --yes before
-// anything is billed.
+// Start enforces the two-step plan gate, then bills one start through the
+// runner when one is injected. With a nil Runner it only returns the printed
+// plan: the owner must confirm the exact plan with --yes before anything is
+// billed. A provider refusal is a stable Refusal and writes nothing.
 func (a *AWS) Start(opt Options) (Plan, error) {
-	return a.plan(StartOp, opt)
+	return a.lifecycleRun(StartOp, opt)
 }
 
-// Stop validates the two-step plan gate and returns the printed plan. Like
-// Start it performs no write.
+// Stop enforces the two-step plan gate, then bills one stop through the runner
+// when one is injected. Like Start it is plan-only with a nil Runner and
+// refuses with a stable code on a provider denial.
 func (a *AWS) Stop(opt Options) (Plan, error) {
-	return a.plan(StopOp, opt)
+	return a.lifecycleRun(StopOp, opt)
 }
 
 // plan applies the shared plan gate to one billed operation and returns the
