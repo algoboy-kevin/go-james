@@ -10,6 +10,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/algoboy-kevin/go-james/internal/model"
 )
 
 // machineRow is one row of the frozen store as `.mode json` prints it. The
@@ -198,6 +200,14 @@ func TestCardForMapsDeclaredAndObserved(t *testing.T) {
 	}
 	if card.Declared.KeyPointer != "keys/tokyo.pem" || card.Declared.LoginUser != "ubuntu" || card.Declared.Port != 22 {
 		t.Errorf("pointer fields = %+v; want the source's stored pointer, user and port", card.Declared)
+	}
+	// JMS-65: the bare relative pointer the import keeps must be one the
+	// verbs actually pass as -i, resolved under the store root. A shape the
+	// import stores but the argv rule cannot resolve would be data the card
+	// holds and ssh never uses.
+	const home = "/home/owner"
+	if got, want := model.KeyPointerArgv(card.Declared.KeyPointer, home), "/home/owner/.james/keys/tokyo.pem"; got != want {
+		t.Errorf("imported pointer resolves to %q; want the store-root path %q", got, want)
 	}
 	if card.Declared.RateSource != ManualRateSource {
 		t.Errorf("rate_source = %q; want %q when the source records none", card.Declared.RateSource, ManualRateSource)

@@ -268,12 +268,13 @@ func CardFor(m Machine, how string) (Plan, error) {
 	} else {
 		card.Declared.Route = value
 	}
-	// A key pointer is a path or a named key, never key material (R23). A
-	// home-relative `~/…` pointer is storable and is copied verbatim, so the
-	// live store's own spelling survives the import (JMS-64); expansion is a
-	// use-time step, never a stored one. A value the R23 shape refuses is
-	// dropped and counted separately: it is not a credential but it is not a
-	// storable pointer either.
+	// A key pointer is a path, never key material (R23). A home-relative
+	// `~/…` pointer is storable and is copied verbatim, and so is a
+	// store-relative one: the live store's own spelling survives the import
+	// (JMS-64, JMS-65), and how each shape resolves at use belongs to
+	// model.KeyPointerArgv at argv-build time, never to the import. A value
+	// the R23 shape refuses is dropped and counted separately: it is not a
+	// credential but it is not a storable pointer either.
 	if value, dropped := scrub(m.KeyPointer); dropped {
 		plan.DroppedCredentials++
 	} else if value != "" {
