@@ -4,7 +4,7 @@ statement: "When `james start` or `james stop` is confirmed with an exact plan i
 rationale: "Owner expects start/stop on the default profile and requires explicit errors when policy denies the call (JMS-38 ruling)."
 priority: must
 phase: "1.1.0"
-state: draft
+state: done
 features: ["F12"]
 needs: []
 blocked: false
@@ -26,13 +26,18 @@ criteria:
     evidence: "\"if refusal.Code != awscli.CodePermission {\" -- internal/adapter/aws_lifecycle_test.go:165"
   - id: "R27.4"
     text: "a denied start or stop leaves the card byte-identical"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence_level: unit
+    evidence: "\"if !bytes.Equal(before, after) {\" -- internal/cmd/start_test.go:152"
 body: |
   ## Acceptance
 
   `TestLifecycleStartBillsThroughRunner` and `TestLifecycleStopBillsThroughRunner` pin the describe-then-act argv with an injected fake runner; `TestLifecyclePlanGateIntact` proves no argv is built before both gates (`internal/adapter/aws_lifecycle_test.go:135`); `TestLifecyclePermissionDeniedIsStableAndWritesNothing` proves the denial is `provider_permission_denied`, echoes no provider text, does not retry and returns an empty plan (`internal/adapter/aws_lifecycle_test.go:171`). `TestLifecycleDenialsCarryStableCodes` covers the generic, not-found, timeout, spawn and bad-JSON outcomes.
 
-  ## Open criterion (recorded here, not papered over)
+  ## Byte identity for a denied billed start/stop (JMS-61)
 
-  R27.4 is **not_run**. No test at HEAD reads the card bytes after a *denied billed* start/stop. What exists: the adapter test above proves a denial yields no usable plan (`internal/adapter/aws_lifecycle_test.go:171`), and the command writes only after `a.Start`/`a.Stop` succeeds (`internal/cmd/start.go:306`), so the write is unreachable on refusal; the command-level refusal tests assert zero sink writes (`internal/cmd/plan_test.go:561`) and an unchanged state for a denied *read* during the plan step (`internal/cmd/plan_test.go:572`), not for a denied `start-instances`/`stop-instances` call. That is an inference across two units, not a test of the guarantee, so the criterion stays open until a small command-level test feeds a denied billed response and compares the card bytes.
+  R27.4 is `passed`. `TestStartStopProviderRefusalsNoWrite` (`internal/cmd/start_test.go`) drives the real `start` and `stop` command objects against an `adapter.AWS` whose injected runner answers every `describe-instances` with the one-instance payload and refuses the billed call. Four cases cover both verbs: start and stop against `provider_permission_denied`, start against `aws_timeout`, stop against `aws_spawn_failed`.
+
+  Each case prints the plan, captures the card bytes, applies the exact printed plan id with `--yes`, and asserts three things: the apply returns the shared refusal shape with the stable code, the sink recorded zero writes, and the store's bytes are unchanged. It also asserts the refused attempt issued exactly one `start-instances`/`stop-instances` argv with the fixture's instance id and region, so a case cannot pass by refusing before the provider was ever called.
+
+  The sink in this test is the file sink over the fixture's own root, not an in-memory recorder: a stray write would mutate the exact file `store.Read` returns, which is what makes the byte comparison load-bearing. The test was proven discriminating by moving the sink write ahead of the billed call in `internal/cmd/start.go` (the shape of the bug R27.4 forbids): all four subtests went red on the zero-write assertion, and the byte comparison went red on its own with the write-count check disabled. The edit was reverted; no production file is part of this change.
