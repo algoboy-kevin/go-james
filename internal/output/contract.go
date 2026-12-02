@@ -32,6 +32,12 @@ type Contract struct {
 // Field order is read from the output.Field{...} arguments at each
 // emitEnvelope call site in internal/cmd; testdata/json/<verb>.json pins the
 // result so a change cannot pass unnoticed.
+//
+// An entry describes a wire surface, so a verb that is not on the root command
+// has none even when its code exists: destroy is text-only and ssh/tunnel are
+// off the front door (JMS-48), and TestUnregisteredVerbsHaveNoContractEntry
+// pins that. The card that registers one of them adds the entry and a golden
+// in the same change.
 func Registry() Contract {
 	verbs := []Verb{
 		{Name: "adapters", Fields: []string{"providers", "flags"}},

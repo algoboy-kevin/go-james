@@ -1,0 +1,179 @@
+{
+  "schema_version": "1.0",
+  "source": "go-james-seed",
+  "refresh_at": "",
+  "overlay": false,
+  "specs": {
+    "t4g.nano": {
+      "id": "t4g.nano",
+      "instance_type": "t4g.nano",
+      "provider": "aws",
+      "arch": "arm64",
+      "vcpu": 2,
+      "ram_mb": 512,
+      "disk_gb": null,
+      "date": "2026-12-01",
+      "prices": {
+        "us-east-1": {
+          "hour": 0.0068,
+          "day": 0.1632,
+          "stopped_day": null,
+          "source": "synthetic-seed-fixture",
+          "date": "2026-12-01"
+        }
+      }
+    },
+    "t4g.micro": {
+      "id": "t4g.micro",
+      "instance_type": "t4g.micro",
+      "provider": "aws",
+      "arch": "arm64",
+      "vcpu": 2,
+      "ram_mb": 1024,
+      "disk_gb": null,
+      "date": "2026-12-01",
+      "prices": {
+        "us-east-1": {
+          "hour": 0.0136,
+          "day": 0.3264,
+          "stopped_day": null,
+          "source": "synthetic-seed-fixture",
+          "date": "2026-12-01"
+        }
+      }
+    },
+    "t4g.small": {
+      "id": "t4g.small",
+      "instance_type": "t4g.small",
+      "provider": "aws",
+      "arch": "arm64",
+      "vcpu": 2,
+      "ram_mb": 2048,
+      "disk_gb": null,
+      "date": "2026-12-01",
+      "prices": {
+        "us-east-1": {
+          "hour": 0.0272,
+          "day": 0.6528,
+          "stopped_day": null,
+          "source": "synthetic-seed-fixture",
+          "date": "2026-12-01"
+        }
+      }
+    },
+    "t4g.medium": {
+      "id": "t4g.medium",
+      "instance_type": "t4g.medium",
+      "provider": "aws",
+      "arch": "arm64",
+      "vcpu": 2,
+      "ram_mb": 4096,
+      "disk_gb": null,
+      "date": "2026-12-01",
+      "prices": {
+        "us-east-1": {
+          "hour": 0.0544,
+          "day": 1.3056,
+          "stopped_day": null,
+          "source": "synthetic-seed-fixture",
+          "date": "2026-12-01"
+        }
+      }
+    },
+    "m6i.large": {
+      "id": "m6i.large",
+      "instance_type": "m6i.large",
+      "provider": "aws",
+      "arch": "x86_64",
+      "vcpu": 2,
+      "ram_mb": 8192,
+      "disk_gb": null,
+      "date": "2026-12-01",
+      "prices": {
+        "us-east-1": {
+          "hour": 0.096,
+          "day": 2.304,
+          "stopped_day": null,
+          "source": "synthetic-seed-fixture",
+          "date": "2026-12-01"
+        }
+      }
+    },
+    "m6i.xlarge": {
+      "id": "m6i.xlarge",
+      "instance_type": "m6i.xlarge",
+      "provider": "aws",
+      "arch": "x86_64",
+      "vcpu": 4,
+      "ram_mb": 16384,
+      "disk_gb": null,
+      "date": "2026-12-01",
+      "prices": {
+        "us-east-1": {
+          "hour": 0.192,
+          "day": 4.608,
+          "stopped_day": null,
+          "source": "synthetic-seed-fixture",
+          "date": "2026-12-01"
+        }
+      }
+    },
+    "c7g.large": {
+      "id": "c7g.large",
+      "instance_type": "c7g.large",
+      "provider": "aws",
+      "arch": "arm64",
+      "vcpu": 2,
+      "ram_mb": 4096,
+      "disk_gb": null,
+      "date": "2026-12-01",
+      "prices": {
+        "us-east-1": {
+          "hour": 0.072,
+          "day": 1.728,
+          "stopped_day": null,
+          "source": "synthetic-seed-fixture",
+          "date": "2026-12-01"
+        }
+      }
+    },
+    "t3.micro": {
+      "id": "t3.micro",
+      "instance_type": "t3.micro",
+      "provider": "aws",
+      "arch": "x86_64",
+      "vcpu": 2,
+      "ram_mb": 1024,
+      "disk_gb": null,
+      "date": "2026-12-01",
+      "prices": {
+        "us-east-1": {
+          "hour": 0.0104,
+          "day": 0.2496,
+          "stopped_day": null,
+          "source": "synthetic-seed-fixture",
+          "date": "2026-12-01"
+        }
+      }
+    },
+    "m5.large": {
+      "id": "m5.large",
+      "instance_type": "m5.large",
+      "provider": "aws",
+      "arch": "x86_64",
+      "vcpu": 2,
+      "ram_mb": 8192,
+      "disk_gb": null,
+      "date": "2026-12-01",
+      "prices": {
+        "us-east-1": {
+          "hour": 0.096,
+          "day": 2.304,
+          "stopped_day": null,
+          "source": "synthetic-seed-fixture",
+          "date": "2026-12-01"
+        }
+      }
+    }
+  }
+}

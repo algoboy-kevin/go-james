@@ -4,7 +4,7 @@
 // network dependency at rest or language model, so the store is YAML and
 // Markdown on the owner's disk and nothing else.
 //
-// The two tests here are the carrier for R19.1 and R19.2. The guard test reads
+// The tests here are the carrier for R19.1 and R19.2. The guard test reads
 // the module source and go.mod, so a dependency or import that would break the
 // promise fails a test instead of leaking into the binary. The round-trip test
 // builds the real binary and drives the whole verb surface against an empty
@@ -27,6 +27,11 @@ import (
 // modulePath is the module the guard reads in go.mod.
 const modulePath = "github.com/algoboy-kevin/go-james"
 
+// allowedExecImporter is the one non-test file R19.1 allows to import
+// os/exec. Process launch is confined to the runner seam, so the rest of the
+// module receives a runner interface and cannot spawn a child of its own.
+const allowedExecImporter = "internal/runner/runner.go"
+
 // allowedRequires is the ruled dependency set (D3b): cobra plus its two
 // indirect requirements and the YAML library. Anything else is a dependency
 // R19.2 has to justify, and a language-model client would arrive this way.
@@ -38,9 +43,10 @@ var allowedRequires = map[string]bool{
 }
 
 // forbiddenImports are the package prefixes that would give the binary a
-// database, a daemon, a socket or a child process at rest. "net" already
-// covers "net/http" and "net/rpc"; the longer entries stay spelled out so the
-// intent survives a future edit of the prefix check.
+// database, a daemon, a socket or a child process at rest. os/exec is banned
+// everywhere except the single runner file in allowedExecImporter; "net"
+// already covers "net/http" and "net/rpc"; the longer entries stay spelled out
+// so the intent survives a future edit of the prefix check.
 var forbiddenImports = []string{
 	"net",
 	"net/http",
@@ -87,9 +93,16 @@ func TestNoRuntimeNetworkOrDbImports(t *testing.T) {
 				t.Fatalf("%s has an unreadable import %s: %v", rel, spec.Path.Value, err)
 			}
 			for _, banned := range forbiddenImports {
-				if strings.HasPrefix(imported, banned) {
-					t.Errorf("%s imports %q: R19.1 bans a database, daemon or network dependency at rest", rel, imported)
+				if !strings.HasPrefix(imported, banned) {
+					continue
 				}
+				if banned == "os/exec" {
+					if rel != allowedExecImporter {
+						t.Errorf("%s imports %q: R19.1 allows exactly one os/exec importer, %s", rel, imported, allowedExecImporter)
+					}
+					continue
+				}
+				t.Errorf("%s imports %q: R19.1 bans a database, daemon or network dependency at rest", rel, imported)
 			}
 		}
 		return nil
@@ -109,6 +122,61 @@ func TestNoRuntimeNetworkOrDbImports(t *testing.T) {
 		if !allowedRequires[mod] {
 			t.Errorf("go.mod requires %q: R19.2 bans a language model and every dependency beyond the ruled cobra and YAML set", mod)
 		}
+	}
+}
+
+// TestOnlyOneExecImporter proves R19.1's one-package rule on its own, without
+// reusing the guard's boolean: it collects every non-test file that imports
+// os/exec and compares the whole list with the single allowed path. Zero
+// importers, a second importer or a moved runner each fail with the list, so
+// the rule cannot pass because the guard happened to look the other way.
+func TestOnlyOneExecImporter(t *testing.T) {
+	root := repoRoot(t)
+
+	var importers []string
+	fset := token.NewFileSet()
+	walkErr := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			switch entry.Name() {
+			case ".git", "vendor", "node_modules", ".david":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		file, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("%s does not parse: %v", rel, err)
+		}
+		for _, spec := range file.Imports {
+			imported, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				t.Fatalf("%s has an unreadable import %s: %v", rel, spec.Path.Value, err)
+			}
+			if imported == "os/exec" {
+				importers = append(importers, rel)
+				return nil
+			}
+		}
+		return nil
+	})
+	if walkErr != nil {
+		t.Fatalf("walking the module source under %s: %v", root, walkErr)
+	}
+	if len(importers) != 1 {
+		t.Fatalf("R19.1 allows exactly one os/exec importer, %s; found %d: %v", allowedExecImporter, len(importers), importers)
+	}
+	if importers[0] != allowedExecImporter {
+		t.Fatalf("R19.1 allows exactly one os/exec importer, %s; found %s", allowedExecImporter, importers[0])
 	}
 }
 

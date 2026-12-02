@@ -42,7 +42,7 @@ Status of this document: **draft**. The goals and boundaries below follow owner 
 1. One machine, one file under `~/.james/`, with strict fields and a change log.
 2. One owner per fact: declared fields come from `set`, observed fields from `observe` with a required `--how`; derived values are computed, never typed.
 3. Read-only observation and sync proposals; a fresh sync is skippable via `--max-age`.
-4. Every billed action is a two-step plan with an owner confirmation; no destructive verb, only a terminal `destroyed` state with a reason.
+4. Every billed action is a two-step plan with an owner confirmation; a machine that goes away carries a terminal `destroyed` state with a reason. (Amended in wave 14: `destroy` is a real `terminate-instances` call behind an exact-id plan and `--yes`; it is not registered on the root command yet.)
 5. One adapter contract for every provider; AWS and DigitalOcean are the first implementations, more will be added over time.
 6. Every read verb has `--json`, so the future plugin is a viewer, never a second source of truth.
 7. No secret value in a card, note, flag or `--how` text: only a path or a named credential profile.
@@ -51,9 +51,9 @@ Status of this document: **draft**. The goals and boundaries below follow owner 
 ## 5. Non-goals {#non-goals}
 
 - Not a task tracker. Kanban cards coordinate work; they are not the machine record.
-- Not a SSH/tunnel manager, a deploy tool or a config-management system.
+- Not a deploy tool or a config-management system. (Amended in wave 14: `ssh` and `tunnel` exist as verbs over the one process seam; neither is registered on the root command yet.)
 - Not a second viewer with its own store. The ops plugin becomes read-only and owns no facts.
-- No secret storage, no automatic approval of a billed action, no "destroy" verb.
+- No secret storage and no automatic approval of a billed action. (Amended in wave 14: a real `destroy` terminates the planned instance; it is not on the root command yet.)
 - No cross-machine state column typed by hand; no percentage or cost figure invented from memory.
 - No migration of the existing ops SQLite store until the model is accepted (F6 is proposed, unscoped).
 
@@ -91,7 +91,7 @@ Machine card states are proposed as `draft`, `active`, `stopped`, `destroyed`. O
 
 ## 8. Adapters {#adapters}
 
-An adapter is one provider implementation. Every adapter exposes the same four operations — `observe` (read-only cloud call), `propose` (differences against the cards), `start`, `stop` (both plan-gated) — and accepts the same flag names. Adding a provider means implementing that contract, not inventing a new command tree.
+An adapter is one provider implementation. Every adapter exposes the same operations — `observe` (read-only cloud call), `propose` (differences against the cards), `start`, `stop`, and the plan-gated `destroy` — and accepts the same flag names. Adding a provider means implementing that contract, not inventing a new command tree. `ssh` and `tunnel` are not provider operations: they are command-layer verbs over the same process seam (`internal/runner`).
 
 | Adapter | Reads | Flags |
 |---|---|---|
@@ -99,6 +99,8 @@ An adapter is one provider implementation. Every adapter exposes the same four o
 | `digitalocean` | Droplets: state, address, size, region, cost inputs | `--account <context>`, `--region <slug>` (repeatable) |
 
 Credentials are named profiles/contexts only. No key, token or password appears in a flag, note or `--how` text. Later providers join the same table.
+
+The `aws` row is real from wave 14: observation and every billed action run the installed AWS CLI under the fixed profile `default`, through `internal/runner`, the only non-test `os/exec` import site in the module. The `digitalocean` row is still a canned-fact fake (`internal/adapter/digitalocean.go`): no HTTP, no endpoint and no credential, so that row describes the contract it implements, not a live read.
 
 ## 9. The workflow loop {#workflow}
 
@@ -131,9 +133,17 @@ Proposed surface; see the repository README for the description-and-flag tables.
 
 `show` and `observe` accept a file name, a stem or a card id. Exit codes and `--json` shapes are part of the public surface once 1.0 is cut; before then they are design, not compatibility.
 
+Wave 14 also lands `james destroy <card>`, `james ssh <card>` and `james tunnel <card>` behind the same plan, refusal and process-seam rules. None of the three is registered on the root command yet, so the table above is still the whole surface a build on this branch serves.
+
 ## 11. The future ops plugin {#plugin}
 
 The plugin becomes a read-only viewer: it calls `james <verb> --json`, renders the answer and holds no state between reads. If something the page needs is missing from `james`, that is a missing CLI verb, not a computed value in the browser. The plugin's own product documents stay in its repository; `james` owns machine facts only.
+
+**Authoritative parity source (design ruling 6, recorded in wave 14).** The installed `~/.hermes/plugins/ops` runtime is authoritative for the old plugin's behaviour; `hermes-ops@771a2a9` is the source reference. Three known differences are recorded rather than silently reconciled:
+
+1. The installed runtime adds `default` to its AWS profile list: `~/.hermes/plugins/ops/cloud.py:24` has `AWS_PROFILES = ("kevin", "default")`; `hermes-ops@771a2a9:cloud.py:24` has `AWS_PROFILES = ("kevin",)`. `james` uses the installed behaviour (the fixed profile `default`).
+2. The source reference has an `adopt` live-describe block the installed runtime lacks: `hermes-ops@771a2a9:cli.py:608` (`_adopt_live`), called at `:694`, with the incarnation start in `hermes-ops@771a2a9:store.py:357-382` (`observe_card(..., started_at=)`). The installed `cli.py` has no `_adopt_live`. `james` has no `adopt` verb (F6 is unscoped), so the difference is recorded and not carried.
+3. The source reference parses `key_name` and `purpose` into its instance facts: `hermes-ops@771a2a9:providers.py:38-39` and `hermes-ops@771a2a9:cloud.py:97-98`. The installed `providers.py` carries neither field. `james`'s AWS parser reads neither, matching the installed runtime.
 
 ## 12. Agent guidance {#agents}
 
@@ -148,6 +158,8 @@ This section no longer restates a requirement. The table that used to sit here w
 ## 14. Compatibility {#compat}
 
 - Semver starts at 1.0.0. The public surface is the card schema, the verbs, their exit codes and the `--json` shapes. Adding an optional field is minor; removing or renaming one is major.
+- An adapter stays interchangeable behind one contract: `aws` now has a real CLI-backed `observe` plus real `start`, `stop` and `destroy`, and `ssh`/`tunnel` ride the same process seam without a provider-specific command tree. The stub third-adapter gate still applies, and a new provider adds no verb and no card field.
+- A provider or gate refusal is a stable code with fixed text: it never echoes provider output, the argv or a credential value, and it returns before the command's single write, so the card is byte-identical after a refusal.
 - `schema_version` in `~/.james/config.yaml` is an integer; an unsupported store is refused with the version to install.
 - The store is readable without `james`: cards are YAML and Markdown.
 - The repository and the store are separate: a repository checkout contains no machine facts.
@@ -211,12 +223,14 @@ Ruled by the owner (2026-12-01): repository name `go-james`, public; store at `~
 | D3b | CLI framework, YAML library, test harness | ruled 2026-12-01 under owner "do it": cobra v1.10.2 + pflag v1.0.9, go.yaml.in/yaml/v3 v3.0.6, Go `testing` with injected writers; recorded in the charter D3b row and JMS-3's `RULING` comment |
 | D4 | v1 scope | ruled: read model + plan-gated start/stop/sync |
 | D5 | Future plugin role | ruled: read-only viewer |
-| D6 | Cloud observation path | ruled 2026-12-01 under owner "amend D6 to AWS CLI via default profile": read AWS state through `aws --profile default`; earlier direct SDK/API reading is superseded |
+| D6 | Cloud observation path | ruled 2026-12-01 under owner "amend D6 to AWS CLI via default profile", amended again in wave 14 (JMS-48): AWS observation and every billed AWS action run the installed AWS CLI under the fixed profile `default`; no credential value is stored, printed, logged or passed as a secret; the process seam is one package, `internal/runner`, the only non-test `os/exec` import site in the module |
 | D7 | `david init` timing | ruled: later, explicitly authorized; ran 2026-12-01 after wave 1 merged (`5e332b9`), with `--no-agents-md` |
 | D8 | Machine ID scheme and filenames | open — proposed `<provider>-<account>-<id>` with a slug |
 | D9 | Cost-rate source policy | carry the ops rule: named source only, `?` when unknown |
-| D10 | Destruction semantics | carry the ops rule: no delete, `destroyed` with reason; not re-ruled |
+| D10 | Destruction semantics | amended in wave 14 (JMS-48): a machine that goes away keeps its id, change log and a terminal `destroyed` state with a reason, and `destroy` is a real `terminate-instances` call behind an exact-id plan, `--yes` and a required `--reason`; the card file is never deleted, and the verb is not registered on the root command yet |
 | D11 | Release version and first cut line | version plan drafted 2026-12-01: 1.0.0 = fleet ledger + gated actions (reqs 1–20), 1.1.0 = cutover readiness (reqs 17, 21–24); cut, tag and owner acceptance still open |
+
+**v1 release note (draft, if the adapters are real — not a cut).** "AWS observation now runs the installed AWS CLI under the named profile `default`; no credential value is stored, printed or passed as a secret; billed actions remain two-step and plan-gated; `destroy` really terminates an instance behind an exact-id plan and `--yes`; SSH and tunnel are available through the same process seam. Any provider refusal is a clear, stable error and leaves the card unchanged." No version number or tag is proposed: D11 is still open.
 
 **UNRELEASED — known limitations (JMS-30, 2026-12-01; R19 closed by JMS-34).** The status walk advanced 40 of 59 criteria to `passed` with cited test lines and green wave CI; with the approved spec set S1–S6 (`implemented`) now linked, 18 requirements reached `done` and R19 stayed `in_progress`. R19 closed on 2026-12-01: `internal/release/offline_test.go` now carries both criteria — a static import and `go.mod` guard, plus an offline store round trip over the built binary with no database file, socket or surviving child — taking `passed` to 42 of 59 criteria and `done` to 19 requirements. Five requirements stay `draft` (R17, R21–R24). Six delivered features (F1–F5, F7) are `shipped`; F1 is no longer held back by R19. Open criteria stay `not_run`: R17.1–R17.2 (export, 1.1.0), R21.1–R21.3, R22.1–R22.5, R23.1–R23.3 and R24.1–R24.4 (all 1.1.0 work, not built). Measured acceptance in §15 remains open: one wall-clock measurement is now recorded there, and the agent-trial and live-cloud measures are still not run. No release tag or owner acceptance exists.
 

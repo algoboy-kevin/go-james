@@ -560,3 +560,41 @@ func TestContractFieldsMatchSource(t *testing.T) {
 		}
 	}
 }
+
+// TestUnregisteredVerbsHaveNoContractEntry pins the wave-14 decision (JMS-48):
+// destroy, ssh and tunnel are implemented verbs that are deliberately not on
+// the root command, so Registry must not name them. Registry enumerates verbs
+// that carry --json on the ROOT command and emit output.Field values; destroy
+// is text-only (its --json flag is flag-surface parity) and ssh/tunnel are off
+// the front door, so an entry would claim a wire surface that does not exist
+// and TestContractFieldsMatchSource would look for a payload nobody emits.
+// The name list is the three verbs under test, not a second enumeration of the
+// surface. When a later card opens the front door it must add the command and
+// its contract entry together: this case then stops exempting that verb, and
+// TestContractCoversAllJSONVerbs takes over the pairing.
+func TestUnregisteredVerbsHaveNoContractEntry(t *testing.T) {
+	root := cmd.NewRootCmd(io.Discard, io.Discard)
+	registry := output.Registry()
+	for _, name := range []string{"destroy", "ssh", "tunnel"} {
+		onRoot, jsonCapable := false, false
+		for _, verb := range root.Commands() {
+			if verb.Name() == name {
+				onRoot = true
+				jsonCapable = verb.Flags().Lookup("json") != nil
+				break
+			}
+		}
+		if !onRoot {
+			if registry.HasVerb(name) {
+				t.Fatalf("verb %q is in Registry but not on the root command: a verb absent from the front door has no wire surface; add the command and its contract entry together", name)
+			}
+			continue
+		}
+		if !jsonCapable {
+			continue // a text-only verb on the root still has no wire surface
+		}
+		if !registry.HasVerb(name) {
+			t.Fatalf("verb %q carries --json on the root but has no contract entry", name)
+		}
+	}
+}

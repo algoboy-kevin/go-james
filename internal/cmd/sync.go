@@ -22,6 +22,7 @@ import (
 	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/output"
 	"github.com/algoboy-kevin/go-james/internal/propose"
+	"github.com/algoboy-kevin/go-james/internal/runner"
 	"github.com/algoboy-kevin/go-james/internal/status"
 	"github.com/algoboy-kevin/go-james/internal/yamlio"
 )
@@ -37,12 +38,17 @@ type syncStore interface {
 }
 
 // SyncDeps is the command's injected I/O. A nil Store uses the fixed
-// ~/.james store; a nil NewAdapter uses the registered aws provider; a zero
-// Now means time.Now().
+// ~/.james store; a nil NewAdapter uses the registered providers with the
+// process seam (Runner, or the exec runner when that is nil too); a zero Now
+// means time.Now().
 type SyncDeps struct {
 	Store      syncStore
 	Now        time.Time
 	NewAdapter func(name, account string, regions []string) (adapter.Adapter, error)
+	// Runner is the process seam a real AWS read goes through. A nil Runner
+	// uses runner.ExecRunner for the default factory; a test injects a fake
+	// so no process is started. It is ignored when NewAdapter is supplied.
+	Runner runner.Runner
 }
 
 // dirSyncStore is the file-backed store. It reads only under <root>/machines
@@ -178,7 +184,13 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 		deps.Store = dirSyncStore{root: root}
 	}
 	if deps.NewAdapter == nil {
-		deps.NewAdapter = adapter.NewAdapter
+		seam := deps.Runner
+		if seam == nil {
+			seam = runner.ExecRunner{}
+		}
+		deps.NewAdapter = func(name, account string, regions []string) (adapter.Adapter, error) {
+			return adapter.NewAdapterWithRunner(name, account, regions, seam)
+		}
 	}
 	if deps.Now.IsZero() {
 		deps.Now = time.Now()
@@ -270,6 +282,16 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 			continue
 		}
 
+		// A card with no provider id names no instance a read could address.
+		// That is the scaffolded draft (and any card observed before an id
+		// was recorded), so it is never observed: a read must not promote a
+		// draft to active by itself (T3, Decision 5).
+		if strings.TrimSpace(card.Observed.ProviderID) == "" {
+			skipped = append(skipped, fmt.Sprintf("%s: no provider_id, so there is no instance to read (a draft is never observed; record it with 'james observe %s provider_id=<id>')",
+				name, name))
+			continue
+		}
+
 		a, err := build(card.Adapter)
 		if err != nil {
 			if target == "all" {
@@ -280,7 +302,7 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 			return err
 		}
 
-		obs, err := a.Observe(adapter.Options{Account: account, Regions: regions, How: how})
+		obs, err := observeCard(a, card, adapter.Options{Account: account, Regions: regions, How: how})
 		if err != nil {
 			if errors.Is(err, adapter.ErrDeniedRead) {
 				// A denial is UNKNOWN, not absent or stopped: the card's state
@@ -339,6 +361,22 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 	fmt.Fprintf(w, "sync: %d proposal(s), %d read(s) skipped, 0 files written\n",
 		len(proposals), len(skipped))
 	return nil
+}
+
+// instanceObserver is the optional adapter capability one card's read uses.
+// The AWS adapter implements it; an adapter that does not falls back to the
+// four-operation contract's Observe, which has no card to address.
+type instanceObserver interface {
+	ObserveInstance(adapter.Options, string) (adapter.Observation, error)
+}
+
+// observeCard reads the instance one card names. It is the only place the
+// per-card provider id reaches a read, so a card without one never gets here.
+func observeCard(a adapter.Adapter, card model.Card, opt adapter.Options) (adapter.Observation, error) {
+	if scoped, ok := a.(instanceObserver); ok {
+		return scoped.ObserveInstance(opt, card.Observed.ProviderID)
+	}
+	return a.Observe(opt)
 }
 
 // observedValues maps the card's recorded observed facts to the propose.Values

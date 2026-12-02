@@ -52,20 +52,22 @@ const (
 )
 
 // ValidatePlanInputs refuses an unsafe or ambiguous plan before an id is
-// derived. It first restricts the operation to the two billed ones, then
-// reuses Validate with ProposeOp to apply the shared account, region and --how
-// checks without imposing the apply-time --plan/--yes gate (which belongs to
-// the second step, JMS-18). A secret-shaped account, region or source is
-// refused exactly as Validate refuses it; the refused value is never echoed.
+// derived. It first restricts the operation to the billed ones (start, stop
+// and the additive destroy), then reuses Validate with ProposeOp to apply the
+// shared account, region and --how checks without imposing the apply-time
+// --plan/--yes gate (which belongs to the second step, JMS-18). DestroyOp is
+// accepted without changing how a start or stop id is derived. A secret-shaped
+// account, region or source is refused exactly as Validate refuses it; the
+// refused value is never echoed.
 func ValidatePlanInputs(in PlanInputs) error {
 	switch in.Operation {
-	case StartOp, StopOp:
+	case StartOp, StopOp, DestroyOp:
 	default:
 		return Refusal{
 			Code:    UnknownOperationCode,
 			Field:   "operation",
-			Message: "a plan is only for a billed start or stop",
-			Fix:     "use start or stop",
+			Message: "a plan is only for a billed start, stop or destroy",
+			Fix:     "use start, stop or destroy",
 		}
 	}
 	if strings.TrimSpace(in.CardID) == "" {
