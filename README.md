@@ -84,7 +84,7 @@ The table below is the shipped surface as of v1.2.0; it follows the shape of dav
 | `sync` | compare cards with cloud APIs and print read-only proposals | `--adapter`, `--account`, `--region`, `--max-age`, `--json` |
 | `sync --apply` | apply an exact proposal after owner confirmation | `--plan`, `--yes` |
 | `tunnel` | forward a local port to a host through the system `ssh` binary (`-N -L`) | `--local`, `--remote`, `--key`, `--user`, `--port`, `--timeout`, `--print` |
-| `start` / `stop` | plan a billed action, then apply the printed plan after confirmation | `--plan`, `--yes` |
+| `start` / `stop` | plan a billed action, then apply the printed plan after confirmation | `--plan`, `--yes`, `--account`, `--region`, `--how` |
 | `validate` | check machine cards against their schemas | `--format`, `--json` |
 | `version` | print the version | `--json` |
 
@@ -104,6 +104,7 @@ Verified against the shipped binary; exit codes are in ARCHITECTURE A7.
 
 - `new` requires `--adapter`; a missing or unknown adapter is refused.
 - `set` takes a card path; `show` and `observe` are looser and also accept a file name, a stem or a card id.
+- `start` and `stop` take that same card reference, and the documented plan step is `james stop <card> --region <id>`. `--region` is always required for an AWS read; an omitted `--how` on an `aws` card defaults to the `ec2:DescribeInstances` read the plan performs, and a non-aws card still refuses a missing `--how`.
 - `validate` needs at least one path.
 - `--store` is accepted only by `init`.
 - `check` reports staleness only when a positive `--max-age` is passed, while `status` uses a 24h default.

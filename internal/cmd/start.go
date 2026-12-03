@@ -13,6 +13,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"strings"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/fields"
 	"github.com/algoboy-kevin/go-james/internal/gates"
+	"github.com/algoboy-kevin/go-james/internal/ids"
 	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/propose"
 	"github.com/algoboy-kevin/go-james/internal/yamlio"
@@ -58,8 +60,12 @@ func exitCode(err error) int {
 
 // cardReader is the read-only card view. It deliberately has no Write or
 // Remove: a billed action cannot acquire a second, unguarded write path.
+// List exists so a positional reference is resolved against the names the
+// store actually holds, exactly as the read verbs resolve it, and a reference
+// no card owns is refused before any Read (JMS-74).
 type cardReader interface {
 	Read(name string) ([]byte, error)
+	List() ([]string, error)
 }
 
 // writeSink is the one write boundary of an applied plan. A successful apply
@@ -138,7 +144,44 @@ type prepared struct {
 	obs        adapter.Observation
 	proposals  []adapter.Proposal
 	account    string
+	how        string // the source the observation was made with, after the default
 	newAdapter func() (adapter.Adapter, error)
+}
+
+// resolveCardRef maps a positional card reference onto one name the store
+// listed, using the same membership rule as findCard (internal/cmd/list.go):
+// an exact store path, a bare file name, a file stem or the immutable id. The
+// id is the file stem (internal/ids, internal/validate enforces it), so names
+// alone are enough and the user's string is never handed to Read. A non-member
+// is refused with the stable card_not_found code, naming `james list`.
+func resolveCardRef(store cardReader, ref string) (string, error) {
+	want := strings.TrimSpace(ref)
+	names, err := store.List()
+	if err != nil {
+		return "", fmt.Errorf("list cards: %w", err)
+	}
+	path := want
+	if !strings.Contains(path, "/") {
+		path = filepath.ToSlash(filepath.Join(ids.MachinesDir, want))
+	}
+	for _, name := range names {
+		// readStore only decodes .yaml/.yml, so only those names are cards a
+		// read verb could have resolved. Anything else is not a member.
+		switch strings.ToLower(filepath.Ext(name)) {
+		case ".yaml", ".yml":
+		default:
+			continue
+		}
+		if name == path || name == want {
+			return name, nil
+		}
+		if strings.TrimSuffix(filepath.Base(name), filepath.Ext(name)) == want {
+			return name, nil
+		}
+	}
+	return "", refuseText("card_not_found", "card",
+		fmt.Sprintf("card %q is not in the store", want),
+		"run 'james list' to find the card, then pass its name, file name, stem or id")
 }
 
 // prepareAction validates the wiring, reads one card and observes it through
@@ -157,12 +200,16 @@ func prepareAction(deps ActionDeps, f actionFlags) (*prepared, error) {
 	if f.card == "" {
 		return nil, refuseText("card_required", "card", "a billed action names exactly one card", "run 'james <verb> <card>'")
 	}
-	data, err := deps.Store.Read(f.card)
+	name, err := resolveCardRef(deps.Store, f.card)
 	if err != nil {
-		return nil, fmt.Errorf("read card %q: %w", f.card, err)
+		return nil, err
+	}
+	data, err := deps.Store.Read(name)
+	if err != nil {
+		return nil, fmt.Errorf("read card %q: %w", name, err)
 	}
 	var card model.Card
-	body, decodeFindings := yamlio.Decode(f.card, data, &card)
+	body, decodeFindings := yamlio.Decode(name, data, &card)
 	if len(decodeFindings) != 0 {
 		return nil, refuseText("invalid_card", "front_matter", decodeFindings[0].Message, decodeFindings[0].Fix)
 	}
@@ -175,6 +222,13 @@ func prepareAction(deps ActionDeps, f actionFlags) (*prepared, error) {
 		return nil, err
 	}
 	f.account = account
+	// The aws plan is about one describe call, so an owner who typed no --how
+	// still gets a truthful source for the read the plan is about to perform
+	// (the documented `james stop <card> --region <id>` step, JMS-74). Every
+	// other adapter has no single read to name, so the refusal stays.
+	if f.how == "" && card.Adapter == "aws" {
+		f.how = adapter.DescribeCall(account, f.regions)
+	}
 	a, err := factory()
 	if err != nil {
 		return nil, err
@@ -183,7 +237,7 @@ func prepareAction(deps ActionDeps, f actionFlags) (*prepared, error) {
 	obs, err := a.Observe(opt)
 	if err != nil {
 		if errors.Is(err, adapter.ErrDeniedRead) {
-			_, finding := gates.DeniedReadGate(f.card, card.Observed.State, f.how)
+			_, finding := gates.DeniedReadGate(name, card.Observed.State, f.how)
 			return nil, refuse(adapter.Refusal{
 				Code: finding.Code, Field: finding.Field,
 				Message: finding.Message, Fix: finding.Fix,
@@ -205,8 +259,8 @@ func prepareAction(deps ActionDeps, f actionFlags) (*prepared, error) {
 		proposals = append(proposals, adapter.Proposal{Change: change})
 	}
 	return &prepared{
-		name: f.card, card: card, body: body, obs: obs,
-		proposals: proposals, account: account, newAdapter: factory,
+		name: name, card: card, body: body, obs: obs,
+		proposals: proposals, account: account, how: f.how, newAdapter: factory,
 	}, nil
 }
 
@@ -242,6 +296,10 @@ func applyPlan(c *cobra.Command, deps ActionDeps, p *prepared, op string, f acti
 		fmt.Fprintf(c.OutOrStdout(), "%s: 0 files written; apply with --yes --plan %s\n", op, plan.ID)
 		return nil
 	}
+	// The apply step must record and validate the same source the printed plan
+	// was observed with, including the aws default --how prepareAction chose
+	// (the caller's flags are a copy). JMS-74.
+	f.how = p.how
 
 	if finding := gates.PlanRequiredGate(p.name, op, f.yes, f.planID); finding.Code != "" {
 		return refuse(adapter.Refusal{

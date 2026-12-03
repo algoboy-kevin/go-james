@@ -131,6 +131,11 @@ func (s dirStore) Read(name string) ([]byte, error) {
 	return os.ReadFile(filepath.Join(s.root, filepath.FromSlash(name)))
 }
 
+// List is the second half of the widened cardReader the billed verbs use: a
+// store that can only be read must still say which names exist, so a verb can
+// refuse a reference no card owns without reading the reference itself.
+func (s dirStore) List() ([]string, error) { return dirReadStore(s).List() }
+
 type fixture struct {
 	store dirStore
 	root  string

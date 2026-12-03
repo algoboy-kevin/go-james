@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/algoboy-kevin/go-james/internal/adapter"
+	"github.com/algoboy-kevin/go-james/internal/ids"
 	"github.com/algoboy-kevin/go-james/internal/runner"
 )
 
@@ -36,6 +37,28 @@ func (storeReader) Read(name string) ([]byte, error) {
 		return nil, err
 	}
 	return os.ReadFile(path)
+}
+
+// List returns every store-relative name under <root>/machines, in the same
+// shape dirReadStore.List gives the read verbs, so a billed verb resolves a
+// reference against real files instead of trusting it as a path (JMS-74).
+func (storeReader) List() ([]string, error) {
+	root, err := resolveStore("")
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(filepath.Join(root, ids.MachinesDir))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		out = append(out, filepath.ToSlash(filepath.Join(ids.MachinesDir, entry.Name())))
+	}
+	return out, nil
 }
 
 // storeWriter is the one real write side of an applied plan. It replaces an
