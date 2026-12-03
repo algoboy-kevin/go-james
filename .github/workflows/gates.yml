@@ -96,3 +96,42 @@ jobs:
       # detector so a race-only failure cannot hide a plain one.
       - name: make test
         run: make test
+
+  # A wave PR is the only PR that may merge into development. Code gates prove
+  # the tree works; this job proves the registered acceptance criteria for the
+  # target phase all passed. It must not run on a card PR into a wave branch:
+  # those cards are supposed to be incomplete until the wave is whole.
+  acceptance:
+    name: david acceptance gate
+    needs: full
+    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'development' && startsWith(github.event.pull_request.head.ref, 'wave/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: install david
+        run: |
+          go install github.com/algoboy-kevin/go-david/cmd/david@v1.1.0
+          "$(go env GOPATH)/bin/david" version
+
+      - name: phase from wave branch
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          phase="${HEAD_REF##*-v}"
+          if [[ ! "$phase" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "cannot derive a release phase from $HEAD_REF (want wave/N-vX.Y.Z)"
+            exit 1
+          fi
+          echo "phase=$phase" >> "$GITHUB_ENV"
+
+      - name: pre-merge acceptance gate
+        run: python3 scripts/david_gate.py pre-merge --repo . --phase "$phase"
