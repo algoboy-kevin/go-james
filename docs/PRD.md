@@ -107,7 +107,7 @@ The `aws` row is real from wave 14: observation and every billed action run the 
 1. **Once:** `james init` creates the local store and config; it never overwrites an existing card.
 2. **Observe:** `james sync --adapter aws --max-age 24h` reads cloud APIs and prints proposals; nothing is written.
 3. **Decide:** `james status` and `james next` say what is stale, mismatched and unblocked; `james check` reports unsupported states.
-4. **Act:** `james stop <card>` prints a plan; the owner reads it and only then `james stop <card> --yes --plan <id>`.
+4. **Act:** `james stop <card> --region <id>` prints a plan; the owner reads it and only then `james stop <card> --region <id> --yes --plan <id>`. `--account`, `--region` and `--how` are the cloud inputs to both halves: with an `aws` card an omitted `--how` defaults to the `ec2:DescribeInstances` read the plan performs, while `--region` is always required. The card may be named the way the read verbs name it — a store path, a file name, a stem or the immutable id.
 5. **Record:** after the action, `observe` records what was actually seen, with the command that saw it.
 
 `status` and `next` are for deciding, not for reporting progress on a card.
@@ -128,7 +128,7 @@ Command surface; see the repository README for the description-and-flag tables. 
 | `james list`, `show`, `status`, `next`, `adapters` | display and decide | nothing |
 | `james sync` | compare cards with cloud APIs, print proposals | nothing |
 | `james sync --apply --plan <id> --yes` | apply an exact proposal | cards |
-| `james start <card>`, `james stop <card>` | print a plan; apply with `--plan` + `--yes` | cards, cloud state |
+| `james start <card>`, `james stop <card>` | print a plan with `--account`/`--region`/`--how` (for example `james stop <card> --region <id>`); apply that exact plan with `--plan` + `--yes` | cards, cloud state |
 | `james destroy <card>` | plan a real terminate-instances destroy; apply with `--yes --plan <id> --reason <text>` | cards, cloud state |
 | `james adopt <provider-id>` | create one card from an instance `sync` found but no card owns; refuses an untagged instance or a name another card uses | one card |
 | `james import-ops <path>` | read a frozen `hermes-ops` SQLite store read-only and create one card per machine; refuses an existing card and copies no credential value | one card per machine |
