@@ -156,12 +156,14 @@ func NewAdapterWithRunner(name, account string, regions []string, r runner.Runne
 // Contract returns the merged four-operation contract.
 func (a *AWS) Contract() Contract { return Shared() }
 
-// Observe validates the call and returns the facts of the one instance the
-// configured regions hold, with the read that produced them. A missing or
-// secret-shaped --how is refused before any fact is read, so an unverified
-// observation cannot reach a card.
+// Observe validates the call and returns the facts of one instance in the
+// configured regions, with the read that produced them. It honours
+// Options.InstanceID: a card's id is described directly, so the read cannot
+// fall back to the first instance a list returned. A missing or secret-shaped
+// --how is refused before any fact is read, so an unverified observation
+// cannot reach a card.
 func (a *AWS) Observe(opt Options) (Observation, error) {
-	return a.ObserveInstance(opt, "")
+	return a.ObserveInstance(opt, strings.TrimSpace(opt.InstanceID))
 }
 
 // ObserveInstance is Observe for one card's instance. providerID is the

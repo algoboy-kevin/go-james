@@ -21,6 +21,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/algoboy-kevin/go-james/internal/adapter"
+	"github.com/algoboy-kevin/go-james/internal/awscli"
 	"github.com/algoboy-kevin/go-james/internal/fields"
 	"github.com/algoboy-kevin/go-james/internal/gates"
 	"github.com/algoboy-kevin/go-james/internal/ids"
@@ -233,7 +234,10 @@ func prepareAction(deps ActionDeps, f actionFlags) (*prepared, error) {
 	if err != nil {
 		return nil, err
 	}
-	opt := adapter.Options{Account: f.account, Regions: f.regions, How: f.how}
+	opt := adapter.Options{
+		Account: f.account, Regions: f.regions, How: f.how,
+		InstanceID: card.Observed.ProviderID,
+	}
 	obs, err := a.Observe(opt)
 	if err != nil {
 		if errors.Is(err, adapter.ErrDeniedRead) {
@@ -245,6 +249,13 @@ func prepareAction(deps ActionDeps, f actionFlags) (*prepared, error) {
 		}
 		if refusal, ok := err.(adapter.Refusal); ok {
 			return nil, refuse(refusal)
+		}
+		if errors.Is(err, adapter.ErrInstanceNotFound) {
+			// A describe that does not list the card's instance is a stable
+			// refusal, not an unclassified error: no plan can be printed for a
+			// machine the provider does not have.
+			notFound, _ := adapter.RefusalForDenial(awscli.Denial{Code: awscli.CodeNotFound})
+			return nil, refuse(notFound)
 		}
 		return nil, err
 	}
@@ -280,6 +291,7 @@ func planFor(op string, p *prepared, f actionFlags) (adapter.Plan, error) {
 		Regions:     f.regions,
 		Proposals:   p.proposals,
 		Observation: p.obs,
+		InstanceID:  strings.TrimSpace(p.card.Observed.ProviderID),
 	})
 }
 
@@ -291,6 +303,17 @@ type cardMutation func(p *prepared, f actionFlags) ([]byte, error)
 // the plan and writes nothing. Only an exact id plus --yes reaches the sink,
 // and then with exactly one write.
 func applyPlan(c *cobra.Command, deps ActionDeps, p *prepared, op string, f actionFlags, plan adapter.Plan, mutate cardMutation) error {
+	// A billed start or stop must name the card's instance before any argv
+	// exists or any byte is written. Without an id, Observe fell back to the
+	// legacy list-and-first read, which could bill a different machine.
+	if strings.TrimSpace(p.card.Observed.ProviderID) == "" {
+		return refuse(adapter.Refusal{
+			Code:    adapter.ProviderIDRequiredCode,
+			Field:   "observed.provider_id",
+			Message: "a billed start or stop needs the card's exact provider id",
+			Fix:     "observe the card to record observed.provider_id",
+		})
+	}
 	if !f.yes && f.planID == "" {
 		fmt.Fprintf(c.OutOrStdout(), "%s plan %s: %s\n", op, plan.ID, plan.Summary)
 		fmt.Fprintf(c.OutOrStdout(), "%s: 0 files written; apply with --yes --plan %s\n", op, plan.ID)
@@ -352,6 +375,7 @@ func applyPlan(c *cobra.Command, deps ActionDeps, p *prepared, op string, f acti
 	confirmed := adapter.Options{
 		Account: f.account, Regions: f.regions, How: f.how,
 		PlanID: plan.ID, Yes: true,
+		InstanceID: strings.TrimSpace(p.card.Observed.ProviderID),
 	}
 	var applied adapter.Plan
 	if op == adapter.StartOp {
