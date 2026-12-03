@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 
+	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/model"
 )
 
@@ -108,6 +110,64 @@ func TestValidateCatchesMalformedPortAndNonPathKeyPointer(t *testing.T) {
 			}
 			if !found {
 				t.Errorf("findings=%+v, want %s at %s", findings, tc.code, tc.field)
+			}
+		})
+	}
+}
+
+// TestValidateRefusesCredentialShapedKeyPointer proves JMS-66: a hand-edited
+// card whose key_pointer carries a credential value is reported by `validate`
+// with the same stable code `set` refuses it under, while every shape the
+// pointer rule accepts stays clean. The finding text must never echo the
+// value it refuses, because that value may be the credential itself.
+func TestValidateRefusesCredentialShapedKeyPointer(t *testing.T) {
+	cases := []struct {
+		name   string
+		value  string
+		probes []string // substrings that must never reach the finding text
+		clean  bool
+	}{
+		{
+			name:   "pem_body",
+			value:  "-----BEGIN OPENSSH PRIVATE KEY-----\nMIIEpAIBAAKCAQEA7ZEXAMPLE\n-----END OPENSSH PRIVATE KEY-----",
+			probes: []string{"MIIEpAIBAAKCAQEA7ZEXAMPLE", "OPENSSH PRIVATE KEY"},
+		},
+		{name: "aws_access_key", value: "AKIAIOSFODNN7EXAMPLE", probes: []string{"AKIAIOSFODNN7EXAMPLE"}},
+		{name: "password_assignment", value: "password=hunter2-not-a-path", probes: []string{"hunter2-not-a-path"}},
+		{name: "user_at_host", value: "ops@203.0.113.10", probes: []string{"203.0.113.10", "ops@"}},
+		{name: "plain_path_stays_clean", value: "keys/web-1.pem", clean: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			replacement := "key_pointer: " + strconv.Quote(tc.value)
+			path := writeValidateCard(t, "jms-1", "key_pointer: ssh/jms-1", replacement)
+			stdout, stderr, code := runValidate(t, "--json", path)
+			findings := validateFindings(t, stdout)
+			if tc.clean {
+				if code != ExitOK || stderr != "" {
+					t.Fatalf("exit=%d stderr=%q stdout=%q", code, stderr, stdout)
+				}
+				if len(findings) != 0 {
+					t.Errorf("findings=%+v, want none", findings)
+				}
+				return
+			}
+			if code != ExitFindings {
+				t.Fatalf("exit=%d, want %d; stdout=%q", code, ExitFindings, stdout)
+			}
+			found := false
+			for _, f := range findings {
+				if f.Code == adapter.SecretValueCode && f.Field == "declared.key_pointer" {
+					found = true
+				}
+				for _, probe := range tc.probes {
+					if strings.Contains(f.Message, probe) || strings.Contains(f.Fix, probe) {
+						t.Errorf("finding %+v echoes %q", f, probe)
+					}
+				}
+			}
+			if !found {
+				t.Errorf("findings=%+v, want %s at declared.key_pointer", findings, adapter.SecretValueCode)
 			}
 		})
 	}

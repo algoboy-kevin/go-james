@@ -293,3 +293,53 @@ func TestPlanSourceHasNoClockRandomOrIO(t *testing.T) {
 		}
 	}
 }
+
+// TestPlanInstanceIDIsSummaryOnly proves JMS-75's display-only field names
+// the billed instance in the printed plan without entering PlanID's hash.
+// The golden id must stay byte-identical for every PlanInputs, with or without
+// the new field set.
+func TestPlanInstanceIDIsSummaryOnly(t *testing.T) {
+	base, err := adapter.PlanID(planInputs())
+	if err != nil {
+		t.Fatalf("PlanID(base): %v", err)
+	}
+	if base != goldenPlanID {
+		t.Fatalf("base id = %s; want golden %s", base, goldenPlanID)
+	}
+
+	in := planInputs()
+	in.InstanceID = "i-aaaabbbbccccdddd"
+	got, err := adapter.PlanID(in)
+	if err != nil {
+		t.Fatalf("PlanID(with instance): %v", err)
+	}
+	if got != goldenPlanID {
+		t.Fatalf("the summary-only id entered the hash: %s; want %s", got, goldenPlanID)
+	}
+	plan, err := adapter.BuildPlan(in)
+	if err != nil {
+		t.Fatalf("BuildPlan: %v", err)
+	}
+	if plan.ID != goldenPlanID {
+		t.Fatalf("BuildPlan id = %s; want golden %s", plan.ID, goldenPlanID)
+	}
+	if !strings.Contains(plan.Summary, in.InstanceID) {
+		t.Errorf("summary = %q; want it to name %q", plan.Summary, in.InstanceID)
+	}
+
+	other := planInputs()
+	other.InstanceID = "i-1111222233334444"
+	plan2, err := adapter.BuildPlan(other)
+	if err != nil {
+		t.Fatalf("BuildPlan(other): %v", err)
+	}
+	if plan2.ID != plan.ID {
+		t.Error("two display-only ids produced different plan ids")
+	}
+	if plan2.Summary == plan.Summary {
+		t.Error("two different instance ids printed the same summary")
+	}
+	if !strings.Contains(plan2.Summary, other.InstanceID) {
+		t.Errorf("summary = %q; want it to name %q", plan2.Summary, other.InstanceID)
+	}
+}

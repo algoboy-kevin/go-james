@@ -8,7 +8,9 @@ import (
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/model"
+	"github.com/algoboy-kevin/go-james/internal/opsimport"
 	"github.com/algoboy-kevin/go-james/internal/output"
 	"github.com/algoboy-kevin/go-james/internal/validate"
 	"github.com/algoboy-kevin/go-james/internal/yamlio"
@@ -17,12 +19,13 @@ import (
 // validateName is the verb name used in envelopes and diagnostics.
 const validateName = "validate"
 
-// pointerFindings applies the two R23 value rules the embedded schema cannot
-// express in its pattern/enum/required engine: the port range and the
-// relative-pointer shape of key_pointer. The rules themselves live in model,
-// so `set` and `validate` cannot drift. A file that already failed strict
-// decoding is left to validate.File's own finding instead of being judged
-// twice.
+// pointerFindings applies the three R23 value rules the embedded schema cannot
+// express in its pattern/enum/required engine: the port range, the
+// relative-pointer shape of key_pointer and the credential shape of
+// key_pointer. The rules themselves live in model and in the setters' own
+// predicate, so `set` and `validate` cannot drift. A file that already failed
+// strict decoding is left to validate.File's own finding instead of being
+// judged twice.
 func pointerFindings(paths []string) []model.Finding {
 	var out []model.Finding
 	for _, path := range paths {
@@ -59,16 +62,49 @@ func pointerFindings(paths []string) []model.Finding {
 				Fix:     "use a port from 1 to 65535 with 'james set <card> port=<value>'",
 			})
 		}
-		if pointer := card.Declared.KeyPointer; pointer != "" && !model.IsKeyPointerPath(pointer) {
-			out = append(out, model.Finding{
-				Code: model.KeyPointerPathCode, Severity: model.SeverityError, Card: path,
-				Field:   "declared.key_pointer",
-				Message: fmt.Sprintf("%q cannot be a relative key pointer", pointer),
-				Fix:     "use a store-relative path (keys/id_ed25519, resolved under ~/.james) or a home-relative one (~/.ssh/id_ed25519), never an absolute path or key content",
-			})
+		if pointer := card.Declared.KeyPointer; pointer != "" {
+			// Read-side R23.3: the setters' credential predicate decides what
+			// may be stored, so `validate` applies the same one here. A card
+			// that already carries such a value is reported so the owner can
+			// fix it, but it still renders in list/show, which never run this
+			// pass: the finding is actionable, not a read-time hard error.
+			if found := keyPointerCredentialFinding(path, pointer); found != nil {
+				out = append(out, *found)
+			}
+			if !model.IsKeyPointerPath(pointer) {
+				out = append(out, model.Finding{
+					Code: model.KeyPointerPathCode, Severity: model.SeverityError, Card: path,
+					Field: "declared.key_pointer",
+					// Fixed text: this pass can refuse a value that is key
+					// material, so the shape finding never echoes it either.
+					Message: "the key pointer is not a store-relative or home-relative path",
+					Fix:     "use a store-relative path (keys/id_ed25519, resolved under ~/.james) or a home-relative one (~/.ssh/id_ed25519), never an absolute path or key content",
+				})
+			}
 		}
 	}
 	return out
+}
+
+// keyPointerCredentialFinding is the read side of R23.3. It reuses the
+// setters' own credential predicate (credentialRefusal, which wraps
+// adapter.SecretShaped and the inline-key markers) plus the importer's
+// scrubber, because the shared prefix rule returns false for every value
+// containing "=" and so misses an inline "password=" assignment that the
+// importer already drops. Both are existing rules: no second detector is
+// written here, and the finding carries the one stable secret code. The
+// message and fix are fixed text and never echo the value, because the value
+// may be the credential itself.
+func keyPointerCredentialFinding(path, pointer string) *model.Finding {
+	if credentialRefusal("key_pointer", pointer) == nil && !opsimport.CredentialShaped(pointer) {
+		return nil
+	}
+	return &model.Finding{
+		Code: adapter.SecretValueCode, Severity: model.SeverityError, Card: path,
+		Field:   "declared.key_pointer",
+		Message: "a credential value is refused in key_pointer; a card names a key file, never a key, token or password",
+		Fix:     "replace it with a store-relative path (keys/id_ed25519, resolved under ~/.james) or a home-relative one (~/.ssh/id_ed25519)",
+	}
 }
 
 // typedDerivedFindings reports every typed R22 derived value at the document
