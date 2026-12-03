@@ -488,3 +488,58 @@ func TestDestroyRegisteredOnRoot(t *testing.T) {
 		}
 	}
 }
+
+// TestDestroyScopeGateNoCall is JMS-79's destroy half: destroy shares
+// prepareAction, so a scopeless card is refused provider_scope_missing and a
+// flag contradicting the card's scope is refused scope_mismatch — both before
+// the adapter exists, before a plan is printed and before any byte is written.
+// The region flag stays mandatory for destroy at the caller level
+// (destroy.go:41-50), which is why the scopeless case passes one: that guard
+// fires before prepareAction can see the card.
+func TestDestroyScopeGateNoCall(t *testing.T) {
+	cases := []struct {
+		name   string
+		args   []string
+		code   string
+		scoped bool
+	}{
+		{
+			name: "scopeless card",
+			args: []string{"--account", "dev-profile", "--region", "test-region-1", "--how", "fake list instances"},
+			code: "provider_scope_missing",
+		},
+		{
+			name:   "region contradicts the scope",
+			args:   []string{"--account", "dev-profile", "--region", "test-region-2", "--how", "fake list instances"},
+			code:   "scope_mismatch",
+			scoped: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := destroyFixture(t)
+			if !tc.scoped {
+				clearFixtureScope(t, fx)
+			}
+			before, err := fx.store.Read(fx.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sink := &recordingSink{}
+			deps := ActionDeps{
+				Store: fx.store, Sink: sink,
+				NewAdapter: func(name, account string, regions []string) (adapter.Adapter, error) {
+					t.Fatalf("adapter factory called for %q (account %q, regions %q); the scope refusal must precede it", name, account, regions)
+					return nil, err
+				},
+				At: "2026-12-02T12:00:00Z",
+			}
+
+			out, err := runCommand(newDestroyVerbWith(deps), append([]string{fx.name}, tc.args...)...)
+			assertDestroyRefused(t, err, tc.code, sink, fx, before)
+			if planIDPattern.MatchString(out) {
+				t.Fatalf("a refused destroy printed a plan id: %q", out)
+			}
+		})
+	}
+}
