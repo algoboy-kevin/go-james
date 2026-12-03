@@ -97,14 +97,14 @@ jobs:
       - name: make test
         run: make test
 
-  # A wave PR is the only PR that may merge into development. Code gates prove
-  # the tree works; this job proves the registered acceptance criteria for the
-  # target phase all passed. It must not run on a card PR into a wave branch:
-  # those cards are supposed to be incomplete until the wave is whole.
+  # A wave PR into development is a release; this job runs the acceptance
+  # verdict for its phase. The job runs on every PR into development so the
+  # required check always reports: a non-wave head prints why and passes, a card
+  # PR into a wave branch is not this job's business.
   acceptance:
     name: david acceptance gate
     needs: full
-    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'development' && startsWith(github.event.pull_request.head.ref, 'wave/')
+    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'development'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -117,12 +117,28 @@ jobs:
           go-version-file: go.mod
           cache: false
 
+      # The released gate, pinned: this repository consumes david, it does not
+      # vendor it. Bump the version in the same PR that needs a newer verb.
       - name: install david
         run: |
-          go install github.com/algoboy-kevin/go-david/cmd/david@v1.1.0
+          go install github.com/algoboy-kevin/go-david/cmd/david@v1.2.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
           "$(go env GOPATH)/bin/david" version
 
+      - name: verdict only for a wave PR
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          case "$HEAD_REF" in
+            wave/*) echo "wave=$HEAD_REF" >> "$GITHUB_ENV" ;;
+            *)
+              echo "$HEAD_REF is not a wave branch: no release verdict for this PR"
+              echo "wave=" >> "$GITHUB_ENV"
+              ;;
+          esac
+
       - name: phase from wave branch
+        if: env.wave != ''
         env:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
@@ -133,5 +149,6 @@ jobs:
           fi
           echo "phase=$phase" >> "$GITHUB_ENV"
 
-      - name: pre-merge acceptance gate
-        run: python3 scripts/david_gate.py pre-merge --repo . --phase "$phase"
+      - name: david gate
+        if: env.wave != ''
+        run: david gate --phase "$phase"
