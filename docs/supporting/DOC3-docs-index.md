@@ -17,3 +17,4 @@ body: |
   ## Release notes
 
   The 1.0.0 (fleet ledger) and 1.1.0 (cutover readiness) version plan is in `../PRD.md` §18. No release has been cut, no tag exists and no owner acceptance has happened.
+---
