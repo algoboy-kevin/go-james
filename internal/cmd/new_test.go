@@ -669,16 +669,13 @@ func TestNewScopeFlagContracts(t *testing.T) {
 			t.Fatalf("--region help %q does not name %q", usage, want)
 		}
 	}
-	if got, want := accountRequiredCode, adapter.AccountRequiredCode; got != want {
-		t.Fatalf("account refusal code = %q, want the adapter's stable %q", got, want)
-	}
 	if got, want := secretScopeCode, adapter.SecretValueCode; got != want {
 		t.Fatalf("secret refusal code = %q, want the adapter's stable %q", got, want)
 	}
 }
 
 // TestNewRefusesAScopeItCannotName is the no-guess gate: an aws draft with no
-// account, no region, or a credential-shaped account is refused with a stable
+// no region, or a credential-shaped account is refused with a stable
 // code and writes nothing.
 func TestNewRefusesAScopeItCannotName(t *testing.T) {
 	tests := []struct {
@@ -686,7 +683,6 @@ func TestNewRefusesAScopeItCannotName(t *testing.T) {
 		args []string
 		code string
 	}{
-		{"missing account", []string{"--adapter", "aws", "prod web"}, accountRequiredCode},
 		{"empty region", []string{"--adapter", "aws", "--account", "prod-profile", "--region", "", "prod web"}, regionRequiredCode},
 		{"secret-shaped account", []string{"--adapter", "aws", "--account", "AKIAIOSFODNN7EXAMPLE", "prod web"}, secretScopeCode},
 	}
@@ -709,5 +705,27 @@ func TestNewRefusesAScopeItCannotName(t *testing.T) {
 			}
 			assertNoTempFiles(t, store)
 		})
+	}
+}
+
+// TestNewResolvesDefaultAccountIntoScope proves that omitting --account is not
+// a refusal: the documented resolver supplies the account and the card records
+// the resolved value once, so billed verbs never need it retyped.
+func TestNewResolvesDefaultAccountIntoScope(t *testing.T) {
+	store := newTestStore(t)
+	_, err, plans := runNewRaw(t, store, "--adapter", "aws", "prod web")
+	if err != nil {
+		t.Fatalf("new without --account: %v", err)
+	}
+	if len(plans) != 1 {
+		t.Fatalf("write plans = %d, want 1", len(plans))
+	}
+	doc := frontMatter(t, plans[0].Path)
+	scope, ok := doc["scope"].(map[string]any)
+	if !ok {
+		t.Fatalf("card scope = %v, want one scope block", doc["scope"])
+	}
+	if scope["account"] != "default" || scope["region"] == "" {
+		t.Fatalf("scope = %v, want resolved account 'default' and a non-empty region", scope)
 	}
 }

@@ -19,15 +19,12 @@ import (
 // newName is the verb name used in envelopes and diagnostics.
 const newName = "new"
 
-// Stable refusal codes the creation-time scope adds (JMS-78). account_required
-// and secret_value_refused are spelled exactly as internal/adapter spells them
+// secretScopeCode spells the adapter's stable credential refusal code (JMS-85)
 // so one code names one refusal across the CLI; new deliberately does not
-// import the provider package (it has no provider path), and
-// TestNewScopeFlagContracts pins the two spellings together.
+// import the provider package (it has no provider path).
 const (
-	accountRequiredCode = "account_required"
-	regionRequiredCode  = "region_required"
-	secretScopeCode     = "secret_value_refused"
+	regionRequiredCode = "region_required"
+	secretScopeCode    = "secret_value_refused"
 )
 
 // usageNew is the retry text for argument-level refusals.
@@ -132,19 +129,22 @@ func newNewVerbWithCatalog(store string, list func(string) ([]string, error), si
 				fmt.Sprintf("unknown adapter %q: known adapters are %s", adapter, strings.Join(knownAdapters(), ", ")),
 				"use one of: aws, digitalocean")
 		}
-		// JMS-78 (E-2): the account and region become the card's creation-only
-		// scope, so it is gated here — before the store is read, the id is
-		// planned or a byte is written. There is deliberately no config
-		// fallback: a card's scope is the location the owner named, never a
-		// silent default.
-		if code, message, fix := newScopeRefusal(adapter, account, region); code != "" {
-			return newRefuse(newName, code, message, fix)
-		}
-
 		root, err := storePath(store)
 		if err != nil {
 			return newRefuse(newName, "store_unusable", err.Error(),
 				"run 'james init' first, or pass an absolute store path")
+		}
+		// E-2: --account wins, then the store config, then the named default.
+		// The RESOLVED value is persisted in the card's creation-only scope, so
+		// the operator never retypes it on a billed verb. This is a creation
+		// read, not the D-4 fallback that billed verbs are forbidden to use.
+		account, err = resolveAccount(root, account, adapter)
+		if err != nil {
+			return newRefuse(newName, "config_unreadable", err.Error(),
+				"check ~/.james/config.yaml, then run 'james new' again")
+		}
+		if code, message, fix := newScopeRefusal(adapter, account, region); code != "" {
+			return newRefuse(newName, code, message, fix)
 		}
 		machinesDir := filepath.Join(root, ids.MachinesDir)
 		if err := checkMachinesDir(machinesDir); err != nil {
@@ -241,30 +241,22 @@ func newNewVerbWithCatalog(store string, list func(string) ([]string, error), si
 	return cmd
 }
 
-// newScopeRefusal is the creation-time scope gate. It is pure and runs before
-// any I/O, so a refusal cannot leave a byte behind. An aws card must name both
-// scope members (a card that cannot say where it lives is UNKNOWN, never
-// defaulted; v1.3.0 W-1), and a credential-shaped value is refused for every
-// adapter because the scope is written to the card.
+// newScopeRefusal is the creation-time scope gate. It is pure and runs after
+// the account is resolved, so a refusal cannot leave a byte behind. The one
+// rule that matters here: never write a credential-shaped value into a card.
+// An empty member yields a nil scope through scopeFor (UNKNOWN, never guessed).
 func newScopeRefusal(adapterName, account, region string) (code, message, fix string) {
-	if adapterName == "aws" {
-		if account == "" {
-			return accountRequiredCode,
-				"new needs the account (AWS CLI profile) the card's scope records",
-				"pass --account <profile>; a card's scope is never defaulted"
-		}
-		if region == "" {
-			return regionRequiredCode,
-				"new needs the region the card's scope records",
-				"pass --region <region-id>; a card's scope is never defaulted"
-		}
+	if strings.TrimSpace(region) == "" {
+		return regionRequiredCode,
+			"new needs the region the card's scope records",
+			"pass --region <region-id> or use the catalog default"
 	}
-	if model.SecretShaped(account) {
+	if model.CredentialShaped(account) {
 		return secretScopeCode,
 			"a credential value is refused as the card's scope account",
 			"pass a named profile or context, never a key, token or password"
 	}
-	if model.SecretShaped(region) {
+	if model.CredentialShaped(region) {
 		return secretScopeCode,
 			"a credential value is refused as the card's scope region",
 			"pass a region id such as us-east-1, never a key, token or password"
