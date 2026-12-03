@@ -10,7 +10,6 @@ import (
 
 	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/model"
-	"github.com/algoboy-kevin/go-james/internal/opsimport"
 	"github.com/algoboy-kevin/go-james/internal/output"
 	"github.com/algoboy-kevin/go-james/internal/validate"
 	"github.com/algoboy-kevin/go-james/internal/yamlio"
@@ -86,17 +85,14 @@ func pointerFindings(paths []string) []model.Finding {
 	return out
 }
 
-// keyPointerCredentialFinding is the read side of R23.3. It reuses the
-// setters' own credential predicate (credentialRefusal, which wraps
-// adapter.SecretShaped and the inline-key markers) plus the importer's
-// scrubber, because the shared prefix rule returns false for every value
-// containing "=" and so misses an inline "password=" assignment that the
-// importer already drops. Both are existing rules: no second detector is
-// written here, and the finding carries the one stable secret code. The
-// message and fix are fixed text and never echo the value, because the value
-// may be the credential itself.
+// keyPointerCredentialFinding is the read side of R23.3. It uses the one
+// composed predicate in internal/model (key material, inline assignments and
+// provider tokens, all warned through the loader too), so a value `set`
+// refuses is exactly the value this pass reports. The message and fix are
+// fixed text and never echo the value, because the value may be the credential
+// itself.
 func keyPointerCredentialFinding(path, pointer string) *model.Finding {
-	if credentialRefusal("key_pointer", pointer) == nil && !opsimport.CredentialShaped(pointer) {
+	if !model.CredentialShaped(pointer) {
 		return nil
 	}
 	return &model.Finding{

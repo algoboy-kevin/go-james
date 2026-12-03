@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/model"
 )
 
@@ -172,30 +171,14 @@ func StateFor(state string) string {
 	}
 }
 
-// CredentialShaped reports whether a value must not reach a card. It reuses
-// the adapter's existing secret rule and adds the markers that rule only
-// checks at the start of a value, so a PEM block or an inline assignment
-// buried in a note is dropped too. It is a pattern check, never a value.
+// CredentialShaped reports whether a value must not reach a card: key
+// material, an inline assignment, a provider token or an inline "user@host"
+// login. The composed rule lives in internal/model so this scrubber and the
+// `set`/`validate` refusal cannot drift; the wrapper keeps the name the
+// importer's callers and tests already use. It is a pattern check, never a
+// value.
 func CredentialShaped(value string) bool {
-	v := strings.TrimSpace(value)
-	if v == "" {
-		return false
-	}
-	if adapter.SecretShaped(v) {
-		return true
-	}
-	lower := strings.ToLower(v)
-	for _, marker := range []string{
-		"-----begin", "private key", "secret_access_key", "access_key_id",
-		"akia", "asia", "ghp_", "gho_", "github_pat_", "sk-live-", "xoxb-", "xoxp-",
-		"api_key=", "apikey=", "api-key=", "password=", "passwd=",
-		"token=", "authorization: bearer",
-	} {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	return false
+	return model.CredentialShaped(value)
 }
 
 // scrub returns the value when it is safe to copy, or "" and dropped=true.

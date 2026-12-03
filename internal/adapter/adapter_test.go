@@ -321,6 +321,10 @@ func TestContractHasNoIOImports(t *testing.T) {
 	}
 	allowed := map[string]bool{
 		`"strings"`: true,
+		// internal/model is the stdlib-only leaf that holds the shared
+		// credential predicate (JMS-85): it has no I/O, clock or cloud SDK,
+		// so delegating the shape rule to it keeps this file side-effect free.
+		`"github.com/algoboy-kevin/go-james/internal/model"`:   true,
 		`"github.com/algoboy-kevin/go-james/internal/propose"`: true,
 	}
 	for _, spec := range f.Imports {
