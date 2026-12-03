@@ -34,10 +34,11 @@ type Contract struct {
 // result so a change cannot pass unnoticed.
 //
 // An entry describes a wire surface, so a verb that is not on the root command
-// has none even when its code exists: destroy is text-only and ssh/tunnel are
-// off the front door (JMS-48), and TestUnregisteredVerbsHaveNoContractEntry
-// pins that. The card that registers one of them adds the entry and a golden
-// in the same change.
+// has none even when its code exists. JMS-80 opened the billed plan surface:
+// plan, destroy, ssh and tunnel all carry --json on the root now, so each has
+// an entry and a golden (the wave-14 exemptions in
+// TestUnregisteredVerbsHaveNoContractEntry were lifted by that card). A verb
+// added later without an entry still fails TestContractCoversAllJSONVerbs.
 func Registry() Contract {
 	verbs := []Verb{
 		{Name: "adapters", Fields: []string{"providers", "flags"}},
@@ -45,6 +46,10 @@ func Registry() Contract {
 		{Name: "catalog refresh", Fields: []string{"specs", "source", "findings"}},
 		{Name: "catalog show", Fields: []string{"spec", "source", "findings"}},
 		{Name: "check", Fields: []string{"findings"}},
+		{Name: "destroy", Fields: []string{
+			"plan_id", "verb", "card", "adapter", "account", "regions",
+			"instance_id", "changes", "summary",
+		}},
 		{Name: "doctor", Fields: []string{
 			"store_ok", "card_count", "unmanaged_count", "schema_version",
 			"unmanaged", "duplicate_ids", "findings", "health_findings",
@@ -52,8 +57,13 @@ func Registry() Contract {
 		{Name: "list", Fields: []string{"cards", "findings"}},
 		{Name: "next", Fields: []string{"action"}},
 		{Name: "observe", Fields: []string{"card", "field", "how"}},
+		{Name: "plan", Fields: []string{
+			"plan_id", "verb", "card", "adapter", "account", "regions",
+			"instance_id", "changes", "summary",
+		}},
 		{Name: "set", Fields: []string{"card", "field", "value"}},
 		{Name: "show", Fields: []string{"card", "body", "section", "cost_per_day", "findings"}},
+		{Name: "ssh", Fields: []string{"argv", "host", "port", "user", "key_path"}},
 		{Name: "status", Fields: []string{
 			"total", "counts", "costs", "stale", "mismatches",
 			"findings", "derived_findings", "next",
@@ -62,6 +72,7 @@ func Registry() Contract {
 			"adapter", "account", "regions", "max_age",
 			"proposals", "skipped", "findings",
 		}},
+		{Name: "tunnel", Fields: []string{"argv", "host", "port", "user", "key_path", "forward"}},
 		{Name: "validate", Fields: []string{"findings"}},
 		{Name: "version", Fields: []string{"version"}},
 	}

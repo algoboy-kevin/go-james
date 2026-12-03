@@ -388,6 +388,73 @@ func destroyFixture(t *testing.T) fixture {
 	return fx
 }
 
+// --- JMS-80: the billed plan envelope. ---
+
+// TestDestroyPlanJSONEnvelope is the destroy half of W-2: --json on the plan
+// step prints one versioned envelope with the byte-identical plan id the text
+// step prints, writes nothing and never reaches the billed adapter. A --json
+// apply is refused before any card read or provider call, because the wire
+// surface covers the printed plan, not the applied write.
+func TestDestroyPlanJSONEnvelope(t *testing.T) {
+	fx := destroyFixture(t)
+	before, err := fx.store.Read(fx.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &testAdapter{facts: testFacts()}
+	sink := &recordingSink{}
+	deps := depsFor(fx, sink, a)
+	filesBefore := countFiles(t, fx.root)
+
+	textOut, err := runCommand(newDestroyVerbWith(deps), baseArgs(fx.name)...)
+	if err != nil {
+		t.Fatalf("text destroy plan: %v", err)
+	}
+	textID := planIDFrom(t, textOut)
+
+	out, err := runCommand(newDestroyVerbWith(deps), append(baseArgs(fx.name), "--json")...)
+	if err != nil {
+		t.Fatalf("destroy --json: %v", err)
+	}
+	env := decodePlanEnvelope(t, out)
+	if env.Command != adapter.DestroyOp {
+		t.Fatalf("command = %q; want %q", env.Command, adapter.DestroyOp)
+	}
+	if env.PlanID != textID {
+		t.Fatalf("plan_id = %s; want the text step's %s", env.PlanID, textID)
+	}
+	if env.Verb != adapter.DestroyOp {
+		t.Fatalf("verb = %q; want %q", env.Verb, adapter.DestroyOp)
+	}
+	if env.Card != "jms-1" || env.Adapter != "fake" || env.Account != scopedAccount {
+		t.Fatalf("card/adapter/account = %q/%q/%q; want jms-1/fake/%s", env.Card, env.Adapter, env.Account, scopedAccount)
+	}
+	if len(env.Regions) != 1 || env.Regions[0] != scopedRegion {
+		t.Fatalf("regions = %v; want [%s]", env.Regions, scopedRegion)
+	}
+	if env.InstanceID != "i-0123456789abcdef0" {
+		t.Fatalf("instance_id = %q; want i-0123456789abcdef0", env.InstanceID)
+	}
+	if len(env.Changes) == 0 {
+		t.Fatal("changes is empty; the observed facts differ from the card")
+	}
+	if !strings.HasPrefix(env.Summary, "destroy plan for card jms-1") {
+		t.Fatalf("summary = %q; want the plan's own summary", env.Summary)
+	}
+	if len(sink.Calls) != 0 || a.writes != 0 {
+		t.Fatalf("plan envelope wrote %d file(s) and billed %d time(s); want 0,0", len(sink.Calls), a.writes)
+	}
+	if got := countFiles(t, fx.root); got != filesBefore {
+		t.Fatalf("plan envelope changed file count %d -> %d", filesBefore, got)
+	}
+
+	_, err = runCommand(newDestroyVerbWith(deps), append(baseArgs(fx.name), "--json", "--yes", "--plan", textID)...)
+	assertDestroyRefused(t, err, destroyJSONApplyCode, sink, fx, before)
+	if a.writes != 0 {
+		t.Fatalf("a refused --json apply billed destroy %d time(s); want 0", a.writes)
+	}
+}
+
 // TestDestroyRegionGuardNoPlan proves a destroy never prints a plan for a
 // target it could not apply: terminate-instances names exactly one region, and
 // the plan id commits to that region set.

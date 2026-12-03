@@ -1,0 +1,1 @@
+schema=1 command=destroy ok=true fields=plan_id,verb,card,adapter,account,regions,instance_id,changes,summary

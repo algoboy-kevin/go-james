@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -464,5 +465,76 @@ func TestSSHArgvNeverSplitsACommand(t *testing.T) {
 	}
 	if argv[0] != "ssh" {
 		t.Fatalf("argv[0] = %q, want the fixed literal", argv[0])
+	}
+}
+
+// --- JMS-80: the print envelope. ---
+
+// TestSSHPrintJSONEnvelope proves `ssh --print --json` prints one versioned
+// envelope naming the exact argv and the resolved target, leaks no key
+// contents, and starts no process even with a runner wired.
+func TestSSHPrintJSONEnvelope(t *testing.T) {
+	_, keyPath := fixtureKeyFile(t)
+	fake := &sshRecordingRunner{}
+	out, errOut, err := runSSH(t, fake,
+		"--print", "--json",
+		"--user", "ops",
+		"--port", "2222",
+		"--key", "keys/jms-65-key.pem",
+		"203.0.113.10",
+		"echo hi",
+	)
+	if err != nil {
+		t.Fatalf("ssh --print --json: %v (stderr %q)", err, errOut)
+	}
+	if len(fake.calls) != 0 {
+		t.Fatalf("--json --print ran %d process(es); want 0", len(fake.calls))
+	}
+	trimmed := strings.TrimSuffix(out, "\n")
+	if strings.Contains(trimmed, "\n") {
+		t.Fatalf("--json printed more than one line: %q", out)
+	}
+	var env struct {
+		Schema  int      `json:"schema"`
+		Command string   `json:"command"`
+		OK      bool     `json:"ok"`
+		Argv    []string `json:"argv"`
+		Host    string   `json:"host"`
+		Port    int      `json:"port"`
+		User    string   `json:"user"`
+		KeyPath string   `json:"key_path"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &env); err != nil {
+		t.Fatalf("decode envelope %q: %v", trimmed, err)
+	}
+	if env.Schema != 1 || env.Command != "ssh" || !env.OK {
+		t.Fatalf("header = (%d, %q, %v); want (1, ssh, true)", env.Schema, env.Command, env.OK)
+	}
+	wantArgv := sshArgv(sshOptions{
+		Host: "203.0.113.10", User: "ops", Port: 2222,
+		KeyPointer: keyPath, Command: "echo hi", HasCommand: true,
+	})
+	if !reflect.DeepEqual(env.Argv, wantArgv) {
+		t.Fatalf("argv = %#v; want %#v", env.Argv, wantArgv)
+	}
+	if env.Host != "203.0.113.10" || env.Port != 2222 || env.User != "ops" {
+		t.Fatalf("target = %s/%d/%s; want 203.0.113.10/2222/ops", env.Host, env.Port, env.User)
+	}
+	if env.KeyPath != keyPath {
+		t.Fatalf("key_path = %q; want the resolved %q", env.KeyPath, keyPath)
+	}
+	if strings.Contains(out, "not key material") {
+		t.Fatalf("envelope leaked key file contents: %q", out)
+	}
+}
+
+// TestSSHJSONRequiresPrint proves --json never becomes a reason to start a
+// process: without --print it is refused with a stable code first.
+func TestSSHJSONRequiresPrint(t *testing.T) {
+	fake := &sshRecordingRunner{}
+	_, _, err := runSSH(t, fake, "--json", "203.0.113.10")
+	sshRefusal(t, err, "json_requires_print")
+	if len(fake.calls) != 0 {
+		t.Fatalf("a refused --json run started %d process(es); want 0", len(fake.calls))
 	}
 }

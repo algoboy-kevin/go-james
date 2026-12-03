@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/algoboy-kevin/go-james/internal/adapter"
+	"github.com/algoboy-kevin/go-james/internal/output"
 	"github.com/algoboy-kevin/go-james/internal/runner"
 )
 
@@ -89,6 +90,20 @@ func tunnelArgv(o tunnelOptions) []string {
 		target = o.User + "@" + o.Host
 	}
 	return append(argv, target)
+}
+
+// tunnelEnvelopeFields is the --print --json payload: the exact argv, the
+// resolved target and the validated -L spec. key_path is the resolved path,
+// never key contents; an empty value is the "no -i" state.
+func tunnelEnvelopeFields(o tunnelOptions, argv []string) []output.Field {
+	return []output.Field{
+		output.Field{Name: "argv", Value: append([]string{}, argv...)},
+		output.Field{Name: "host", Value: o.Host},
+		output.Field{Name: "port", Value: o.Port},
+		output.Field{Name: "user", Value: o.User},
+		output.Field{Name: "key_path", Value: o.KeyPointer},
+		output.Field{Name: "forward", Value: o.Forward},
+	}
 }
 
 // tunnelPortInRange reads one decimal port and reports whether it is inside
@@ -178,6 +193,7 @@ func newTunnelVerbWith(r runner.Runner) *cobra.Command {
 	cmd.Flags().String("key", "", "key path (~/… or relative to ~/.james); never key contents")
 	cmd.Flags().Int("port", sshDefaultPort, "ssh port on the remote host")
 	cmd.Flags().Bool("print", false, "print the exact argv and run nothing")
+	cmd.Flags().Bool("json", false, "print one versioned JSON envelope instead of the argv line; requires --print")
 	cmd.Flags().Duration("timeout", sshDefaultTimeout, "whole-call timeout")
 
 	cmd.RunE = func(c *cobra.Command, args []string) error {
@@ -205,6 +221,10 @@ func newTunnelVerbWith(r runner.Runner) *cobra.Command {
 		if err != nil {
 			return &verbError{name: tunnelName, err: err}
 		}
+		jsonOut, err := c.Flags().GetBool("json")
+		if err != nil {
+			return &verbError{name: tunnelName, err: err}
+		}
 		timeout, err := c.Flags().GetDuration("timeout")
 		if err != nil {
 			return &verbError{name: tunnelName, err: err}
@@ -214,6 +234,15 @@ func newTunnelVerbWith(r runner.Runner) *cobra.Command {
 		// so a refused run never looks like a successful run.
 		refuse := func(code, message, fix string) error {
 			return &verbError{name: tunnelName, err: &refusalError{Code: code, Message: message, Fix: fix}}
+		}
+
+		// A JSON envelope exists only for the invocation --print shows. A
+		// --json run refuses here, before any argv is built or key is
+		// stat'ed, so the flag can never turn into a process start.
+		if jsonOut && !printOnly {
+			return refuse(sshCodeJSONRequiresPrint,
+				"--json prints the resolved invocation; it does not run ssh",
+				"add --print to print the envelope, or drop --json to run the tunnel")
 		}
 
 		// The missing forward is refused before anything is built or run: a
@@ -286,6 +315,9 @@ func newTunnelVerbWith(r runner.Runner) *cobra.Command {
 		// and never calls the runner, so it works with a nil runner and
 		// without a store. It prints the expanded path and stats nothing.
 		if printOnly {
+			if jsonOut {
+				return emitEnvelope(c, tunnelName, true, nil, ExitOK, tunnelEnvelopeFields(opts, argv)...)
+			}
 			fmt.Fprintln(c.OutOrStdout(), display)
 			return nil
 		}

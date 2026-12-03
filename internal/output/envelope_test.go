@@ -21,15 +21,26 @@ import (
 // commands). A new root command must be classified here or be given an
 // envelope expectation below; either way it cannot be born outside the
 // contract.
+// seamJSONVerbs are JSON-capable verbs whose envelope needs an injected
+// provider/runner seam: the root command builds production deps, so a fixture
+// store alone cannot run them here. Their envelope shape, exit code and
+// zero-write behaviour are proven hermetically by the named cmd tests
+// (TestPlanVerbPrintsEnvelope, TestDestroyPlanJSONEnvelope,
+// TestSSHPrintJSONEnvelope, TestTunnelPrintJSONEnvelope). This test still
+// checks their flag, registry entry and golden file.
+var seamJSONVerbs = map[string]string{
+	"destroy": "billed plan: injected adapter and scoped fixture",
+	"plan":    "billed plan: injected adapter and scoped fixture",
+	"ssh":     "process seam: injected runner, --print required",
+	"tunnel":  "process seam: injected runner, --print required",
+}
+
 var nonJSONVerbs = map[string]string{
 	"adopt":      "adoption write verb: --account, --region, --name; text-only, writes one card",
 	"init":       "write verb: --store, --dry-run, --yes",
 	"new":        "write verb: --adapter, --dry-run",
 	"start":      "billed action: --plan, --yes",
 	"stop":       "billed action: --plan, --yes",
-	"destroy":    "billed action: --plan, --yes, --reason; text-only, no envelope",
-	"ssh":        "process-seam verb: --user, --key, --port, --print, --timeout, --tty; text-only",
-	"tunnel":     "process-seam verb: --local and the ssh flags; text-only",
 	"export":     "backup verb: --out, --dry-run, --force; text-only, writes a file, never stdout",
 	"import-ops": "import verb: --dry-run; text-only, writes one card per machine", "catalog": "catalog command group: five verbs, no --json on the group", "catalog set-price": "overlay write verb: --region, --hourly, --monthly; text-only", "catalog apply": "card write verb: enrich one draft; text-only",
 	"help":       "cobra-provided help",
@@ -131,6 +142,25 @@ func TestJsonEnvelopeAllVerbs(t *testing.T) {
 			if reason, classified := nonJSONVerbs[name]; classified {
 				if found.Flags().Lookup("json") != nil {
 					t.Errorf("verb %s has --json but is classified as %s", name, reason)
+				}
+				return
+			}
+			if reason, seam := seamJSONVerbs[name]; seam {
+				if found.Flags().Lookup("json") == nil {
+					t.Errorf("verb %s has no --json flag", name)
+				}
+				registered := false
+				for _, entry := range output.Registry().Verbs {
+					if entry.Name == name {
+						registered = true
+					}
+				}
+				if !registered {
+					t.Errorf("verb %s (%s) is missing from the output registry", name, reason)
+				}
+				golden := filepath.Join("..", "..", "testdata", "json", name+".json")
+				if _, err := os.Stat(golden); err != nil {
+					t.Errorf("verb %s golden %s: %v", name, golden, err)
 				}
 				return
 			}
