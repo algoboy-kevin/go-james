@@ -28,7 +28,7 @@ criteria:
     text: "destroy refuses before printing a plan when it has no region or more than one region, so the plan id commits to one region"
     state: passed
     evidence_level: unit
-    evidence: '"assertDestroyRefused(t, err, tc.code, sink, fx, before)" -- internal/cmd/destroy_test.go:416'
+    evidence: '"assertDestroyRefused(t, err, tc.code, sink, fx, before)" -- internal/cmd/destroy_test.go:483'
 body: |
   ## Acceptance
 

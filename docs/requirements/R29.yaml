@@ -13,17 +13,17 @@ criteria:
     text: "ssh hands the runner the exact ssh argv once, returns the child's own output, and never introduces a shell or splits the remote command"
     state: passed
     evidence_level: unit
-    evidence: "\"if !reflect.DeepEqual(inv.Args, wantArgs) {\" -- internal/cmd/ssh_test.go:137"
+    evidence: '"if !reflect.DeepEqual(inv.Args, wantArgs) {" -- internal/cmd/ssh_test.go:138'
   - id: "R29.2"
     text: "tunnel builds `ssh -N -L <spec>` through the same seam with exactly one -N and one -L, no remote command and no shell"
     state: passed
     evidence_level: unit
-    evidence: "\"if !reflect.DeepEqual(inv.Args, wantArgs) {\" -- internal/cmd/tunnel_test.go:146"
+    evidence: '"if !reflect.DeepEqual(inv.Args, wantArgs) {" -- internal/cmd/tunnel_test.go:147'
   - id: "R29.3"
     text: "no key material or secret-shaped value reaches argv, stdout or stderr; a key file is passed only as a path and key contents are refused without an echo"
     state: passed
     evidence_level: unit
-    evidence: "\"if strings.Contains(out+errOut, secret) {\" -- internal/cmd/ssh_test.go:191"
+    evidence: '"if strings.Contains(out+errOut, secret) {" -- internal/cmd/ssh_test.go:192'
   - id: "R29.4"
     text: "the shipped binary registers the production runner for ssh: the front-door verb returns the child's own output and hands ssh the exact argv once, with no injected runner"
     state: passed
