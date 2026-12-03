@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -388,5 +389,208 @@ func TestAdoptRefusesAScopeItCannotName(t *testing.T) {
 				t.Errorf("machines files = %v; a refused adopt writes nothing", files)
 			}
 		})
+	}
+}
+
+// --- JMS-87: one-time scope initialization on a legacy scopeless card ------
+
+// legacyScopeFront is a v1.2.1-shaped card: it carries no scope block, which
+// is exactly the card D-4's provider_scope_missing refusal strands.
+const legacyScopeFront = `id: legacy-box
+name: Legacy Box
+adapter: ec2
+declared:
+  purpose: legacy
+  notes: ""
+  keep: false
+  key_pointer: ssh/legacy-box
+  login_user: ubuntu
+  port: 22
+  route: direct
+  hourly_rate: "0.00"
+  monthly_rate: "0.00"
+  rate_source: manual
+  desired_build: ""
+observed:
+  state: active
+  address: 203.0.113.30
+  size: t3.micro
+  specs: ""
+  running_build: ""
+  provider_id: i-0123456789abcdef0
+change_log:
+  - field: state
+    verb: observe
+    how: probe
+`
+
+// legacyScopeBody proves the write re-renders front matter only: the Markdown
+// part of the card is carried through untouched.
+const legacyScopeBody = "# legacy body\nhands off\n"
+
+// adoptLegacyCard seeds one scopeless legacy card into a fresh store.
+func adoptLegacyCard(t *testing.T) (root, machines, path string) {
+	t.Helper()
+	root, machines = adoptRoot(t)
+	path = filepath.Join(machines, "legacy-box.yaml")
+	if err := os.WriteFile(path, []byte("---\n"+legacyScopeFront+"---\n"+legacyScopeBody), 0o600); err != nil {
+		t.Fatalf("seed legacy card: %v", err)
+	}
+	return root, machines, path
+}
+
+// TestAdoptExistingInitializesScopeOnce is JMS-87's proof: --existing sets the
+// card's scope once, appends exactly one change entry, and leaves every other
+// card field — declared, observed, identity, body — byte-for-byte as it was.
+func TestAdoptExistingInitializesScopeOnce(t *testing.T) {
+	root, machines, path := adoptLegacyCard(t)
+	before := adoptDecode(t, path)
+	if before.Scope != nil {
+		t.Fatal("fixture already carries a scope; the card must be legacy-scopeless")
+	}
+	fake := &adoptRunner{stdout: adoptDescribe(adoptCLIID, "Legacy Box", "running", "t3.micro", "203.0.113.30")}
+
+	out, err := adoptRun(AdoptDeps{Store: root, Runner: fake},
+		adoptCLIID, "--existing", "legacy-box", "--account", "prod-profile", "--region", "eu-west-1")
+	if err != nil {
+		t.Fatalf("adopt --existing: %v", err)
+	}
+
+	// The provider id is still the object of exactly one read.
+	if len(fake.calls) != 1 {
+		t.Fatalf("provider calls = %d; want exactly one", len(fake.calls))
+	}
+	usedArgv := fake.calls[0].Program + " " + strings.Join(fake.calls[0].Args, " ")
+
+	if files := adoptFiles(t, machines); len(files) != 1 || files[0] != "legacy-box.yaml" {
+		t.Fatalf("machines files = %v; existing mode must write no second card", files)
+	}
+	after := adoptDecode(t, path)
+	if after.Scope == nil {
+		t.Fatal("card has no scope after --existing initialization")
+	}
+	if after.Scope.Account != "prod-profile" || after.Scope.Region != "eu-west-1" {
+		t.Errorf("scope = %+v; want the resolved account and the one region", *after.Scope)
+	}
+
+	if after.ID != before.ID || after.Name != before.Name || after.Adapter != before.Adapter {
+		t.Errorf("identity changed: (%q, %q, %q) -> (%q, %q, %q)",
+			before.ID, before.Name, before.Adapter, after.ID, after.Name, after.Adapter)
+	}
+	if !reflect.DeepEqual(after.Declared, before.Declared) {
+		t.Errorf("declared changed: %+v -> %+v", before.Declared, after.Declared)
+	}
+	if !reflect.DeepEqual(after.Observed, before.Observed) {
+		t.Errorf("observed changed: %+v -> %+v", before.Observed, after.Observed)
+	}
+	if len(after.ChangeLog) != len(before.ChangeLog)+1 {
+		t.Fatalf("change log has %d entries; want exactly one more than %d", len(after.ChangeLog), len(before.ChangeLog))
+	}
+	added := after.ChangeLog[len(after.ChangeLog)-1]
+	if added.Field != "scope" || added.Verb != "adopt" || added.How != usedArgv {
+		t.Errorf("added change = %+v; want field scope, verb adopt and the read's exact argv %q", added, usedArgv)
+	}
+	kept := after.ChangeLog[:len(after.ChangeLog)-1]
+	if !reflect.DeepEqual(kept, before.ChangeLog) {
+		t.Errorf("older change entries were rewritten: %+v -> %+v", before.ChangeLog, kept)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read card: %v", err)
+	}
+	if !strings.HasSuffix(string(data), legacyScopeBody) {
+		t.Errorf("card body changed; want it carried through untouched:\n%s", data)
+	}
+	if !strings.Contains(out, "legacy-box") || !strings.Contains(out, "prod-profile") {
+		t.Errorf("stdout = %q; want one line naming the card and the scope", out)
+	}
+}
+
+// TestAdoptExistingSecondRunRefused proves the initialization is one-time:
+// a card that already carries a scope is refused with zero provider calls and
+// a byte-identical store.
+func TestAdoptExistingSecondRunRefused(t *testing.T) {
+	root, _, _ := adoptLegacyCard(t)
+	args := []string{adoptCLIID, "--existing", "legacy-box", "--account", "prod-profile", "--region", "eu-west-1"}
+	first := &adoptRunner{stdout: adoptDescribe(adoptCLIID, "Legacy Box", "running", "t3.micro", "203.0.113.30")}
+	if _, err := adoptRun(AdoptDeps{Store: root, Runner: first}, args...); err != nil {
+		t.Fatalf("first initialization: %v", err)
+	}
+	before := adoptSnapshot(t, root)
+
+	second := &adoptRunner{stdout: first.stdout}
+	_, err := adoptRun(AdoptDeps{Store: root, Runner: second}, args...)
+	if code := adoptRefusalCode(t, err); code != adoptScopeSetCode {
+		t.Fatalf("second run refused with %q; want %q", code, adoptScopeSetCode)
+	}
+	if len(second.calls) != 0 {
+		t.Errorf("second run made %d provider call(s); scope_already_set is decided before the read", len(second.calls))
+	}
+	after := adoptSnapshot(t, root)
+	if len(after) != len(before) {
+		t.Fatalf("store files %d -> %d after a refused second run", len(before), len(after))
+	}
+	for name, sum := range before {
+		if after[name] != sum {
+			t.Errorf("card %s changed after the refused second run", name)
+		}
+	}
+}
+
+// TestAdoptExistingProviderIDMismatchRefused proves the identity check: the
+// positional provider id must be the one the card observed, and a mismatch is
+// refused before any provider call or write.
+func TestAdoptExistingProviderIDMismatchRefused(t *testing.T) {
+	root, _, path := adoptLegacyCard(t)
+	before := adoptSnapshot(t, root)
+	otherID := "i-0fedcba9876543210"
+	fake := &adoptRunner{stdout: adoptDescribe(otherID, "Other Box", "running", "t3.micro", "203.0.113.31")}
+
+	_, err := adoptRun(AdoptDeps{Store: root, Runner: fake},
+		otherID, "--existing", "legacy-box", "--account", "prod-profile", "--region", "eu-west-1")
+	if code := adoptRefusalCode(t, err); code != adoptProviderMismatchCode {
+		t.Fatalf("refusal = %q; want %q", code, adoptProviderMismatchCode)
+	}
+	if len(fake.calls) != 0 {
+		t.Errorf("provider calls = %d; the identity check happens before the read", len(fake.calls))
+	}
+	after := adoptSnapshot(t, root)
+	if len(after) != len(before) {
+		t.Fatalf("store files %d -> %d after a refused mismatch", len(before), len(after))
+	}
+	for name, sum := range before {
+		if after[name] != sum {
+			t.Errorf("card %s changed after the refused mismatch", name)
+		}
+	}
+	if card := adoptDecode(t, path); card.Scope != nil {
+		t.Errorf("card gained a scope %+v after a refused mismatch", *card.Scope)
+	}
+}
+
+// TestAdoptExistingCardNotFoundRefused proves a missing --existing target is
+// refused before any provider call or write.
+func TestAdoptExistingCardNotFoundRefused(t *testing.T) {
+	root, _, _ := adoptLegacyCard(t)
+	before := adoptSnapshot(t, root)
+	fake := &adoptRunner{stdout: adoptDescribe(adoptCLIID, "Legacy Box", "running", "t3.micro", "203.0.113.30")}
+
+	_, err := adoptRun(AdoptDeps{Store: root, Runner: fake},
+		adoptCLIID, "--existing", "no-such-card", "--account", "prod-profile", "--region", "eu-west-1")
+	if code := adoptRefusalCode(t, err); code != adoptExistingMissingCode {
+		t.Fatalf("refusal = %q; want %q", code, adoptExistingMissingCode)
+	}
+	if len(fake.calls) != 0 {
+		t.Errorf("provider calls = %d; a missing card is refused before the read", len(fake.calls))
+	}
+	after := adoptSnapshot(t, root)
+	if len(after) != len(before) {
+		t.Fatalf("store files %d -> %d after a refused missing card", len(before), len(after))
+	}
+	for name, sum := range before {
+		if after[name] != sum {
+			t.Errorf("card %s changed after the refused missing card", name)
+		}
 	}
 }
