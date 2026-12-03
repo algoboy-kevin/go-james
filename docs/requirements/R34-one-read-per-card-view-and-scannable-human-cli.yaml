@@ -1,0 +1,43 @@
+id: R34
+title: "one-read per-card view and scannable human CLI"
+statement: "The system shall answer one card state, cost and attention in a single read, and the human CLI shall offer composable filters, a scannable list row, a show summary head and status --card without inventing values."
+rationale: "Issues #77 and #80; spec W-3 requires id, name, adapter, scope, state, cost, stale, mismatches, findings, next and last observed per row."
+priority: must
+phase: "1.3.0"
+state: in_progress
+features: ["F13"]
+needs: []
+blocked: false
+criteria:
+  - id: "R34.1"
+    text: "status --by-card --json returns one row per card with name, mismatches, per-card next and last_observed_at"
+    state: failed
+    evidence_level: none
+    evidence: "statusByCardRow at internal/cmd/status.go:246-256 has card/path/adapter/account/region/state/per_day/stale/findings; next is envelope-level only"
+  - id: "R34.2"
+    text: "list filters compose and --json returns the same rows as the text surface"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestListScopeFilters(t *testing.T) {" -- internal/cmd/list_test.go:146'
+  - id: "R34.3"
+    text: "show --json decodes with lower-case keys and the text head names address, next and last observed"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestShowJSONCardUsesLowerCaseKeys(t *testing.T) {" -- internal/cmd/show_test.go:172'
+  - id: "R34.4"
+    text: "status --card filters to one card in text and JSON and refuses an unknown id before probing"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestStatusCardFiltersToOneRow(t *testing.T) {" -- internal/cmd/status_test.go:214'
+body: |
+  ## Statement
+
+  The system shall answer one card state, cost and attention in a single read, and the human CLI shall offer composable filters, a scannable list row, a show summary head and status --card without inventing values.
+
+  ## Rationale
+
+  Issues #77 and #80; spec W-3 requires id, name, adapter, scope, state, cost, stale, mismatches, findings, next and last observed per row.
+
+  ## Acceptance
+
+  R34.1 is whole-wave review finding 2: statusByCardRow at internal/cmd/status.go:246-256 has nine fields; next is envelope-level only. JMS-81 PR #97.

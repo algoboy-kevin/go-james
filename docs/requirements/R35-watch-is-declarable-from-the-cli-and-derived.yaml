@@ -1,0 +1,33 @@
+id: R35
+title: "watch is declarable from the CLI and derived values visible in JSON"
+statement: "The system shall let an owner set and clear watch configuration from the CLI with pointer-field validation, and show/status JSON shall expose the derived liveness, freshness and service values alongside derived_findings."
+rationale: "Issue #81 watch half and spec W-4 (E-3); comments stay parked with no owner ask."
+priority: must
+phase: "1.3.0"
+state: in_progress
+features: ["F13"]
+needs: []
+blocked: false
+criteria:
+  - id: "R35.1"
+    text: "set watch.* declares and clears watch configuration with a change-log entry"
+    state: failed
+    evidence_level: none
+    evidence: "no watch field in the A4 field table and no watch verb at 14db75d; JMS-63 is still ready"
+  - id: "R35.2"
+    text: "show and status JSON expose a top-level derived member while keeping derived_findings"
+    state: failed
+    evidence_level: none
+    evidence: "internal/output/contract.go:57-79 registers no derived member on show or status; only text --section derived exists"
+body: |
+  ## Statement
+
+  The system shall let an owner set and clear watch configuration from the CLI with pointer-field validation, and show/status JSON shall expose the derived liveness, freshness and service values alongside derived_findings.
+
+  ## Rationale
+
+  Issue #81 watch half and spec W-4 (E-3); comments stay parked with no owner ask.
+
+  ## Acceptance
+
+  R35 is whole-wave review finding 3: no watch field in the A4 table or watch verb; JMS-63 still ready; no derived envelope member in internal/output/contract.go:57-79.

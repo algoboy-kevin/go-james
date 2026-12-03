@@ -1,0 +1,38 @@
+id: R33
+title: "machine-readable plans and billed JSON envelopes"
+statement: "The system shall expose james plan <verb> <card> --json and --json on destroy and ssh/tunnel print, carrying the named plan facts in a versioned envelope while keeping the plan id byte-identical."
+rationale: "Issue #76 and spec W-2; binding correction: bare apply with no card is non-invertible and stays out."
+priority: must
+phase: "1.3.0"
+state: in_progress
+features: ["F13"]
+needs: []
+blocked: false
+criteria:
+  - id: "R33.1"
+    text: "plan --json emits a versioned envelope whose plan_id equals the human plan step and writes nothing"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestPlanVerbPrintsEnvelope(t *testing.T) {" -- internal/cmd/plan_test.go:1019'
+  - id: "R33.2"
+    text: "destroy and ssh/tunnel print --json surfaces are registered in the output contract and goldens"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestDestroyPlanJSONEnvelope(t *testing.T) {" -- internal/cmd/destroy_test.go:398'
+  - id: "R33.3"
+    text: "the plan envelope carries scope, cost delta and expiry, and plan generation performs no provider call"
+    state: failed
+    evidence_level: none
+    evidence: "planEnvelopeFields at internal/cmd/plan.go:71-81 omits scope, cost_delta and expires_at; prepareAction at plan.go:112 performs one provider read"
+body: |
+  ## Statement
+
+  The system shall expose james plan <verb> <card> --json and --json on destroy and ssh/tunnel print, carrying the named plan facts in a versioned envelope while keeping the plan id byte-identical.
+
+  ## Rationale
+
+  Issue #76 and spec W-2; binding correction: bare apply with no card is non-invertible and stays out.
+
+  ## Acceptance
+
+  R33.3 is whole-wave review finding 4: planEnvelopeFields at internal/cmd/plan.go:71-81 omits scope/cost_delta/expires_at; prepareAction at plan.go:112 performs one provider read.
