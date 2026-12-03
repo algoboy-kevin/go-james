@@ -22,6 +22,11 @@ import (
 // setName is the verb name used in envelopes and diagnostics.
 const setName = "set"
 
+// scopeImmutableCode refuses every scope assignment: scope is written once by
+// the verb that created the card and never rewritten (v1.3.0 W-1, E-2; JMS-78).
+// A legacy card's scope is initialized by `adopt`, never by `set` (JMS-87).
+const scopeImmutableCode = "scope_immutable"
+
 // NewSetVerb builds the set command. The ownership gate is internal/fields:
 // this file never restates which verb owns a field, and a refusal happens
 // before the card is read, so a refused write cannot touch the filesystem.
@@ -73,6 +78,17 @@ func NewSetVerb() *cobra.Command {
 		if model.IsR22Derived(name) {
 			refusal := model.R22DerivedFinding(path, name, name)
 			return refuse(refusal.Code, refusal.Message, refusal.Fix)
+		}
+
+		// scope is creation-time only (v1.3.0 W-1, E-2): the block is written
+		// once by the verb that created the card and never rewritten, so every
+		// scope assignment is refused here — before the card is read, so the
+		// refusal cannot touch a byte. CheckWrite stays the ownership gate for
+		// every other name, including the unknown-field rule.
+		if name == "scope" || strings.HasPrefix(name, "scope.") {
+			return refuse(scopeImmutableCode,
+				fmt.Sprintf("%s is written once when the card is created and is immutable; a card's scope is never rewritten", name),
+				"create a new card with the account and region it lives in; fix a card once, at creation")
 		}
 
 		// The gate comes first: fields.CheckWrite is the single source of

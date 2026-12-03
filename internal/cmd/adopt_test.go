@@ -319,3 +319,74 @@ func TestAdoptDeniedReadWritesNothing(t *testing.T) {
 		t.Errorf("machines files = %v; a denied read writes nothing", files)
 	}
 }
+
+// --- JMS-78: the adopted card records the scope its one read used ----------
+
+// adoptArgvValue returns the value that follows flag in a recorded argv, so a
+// case can assert the card against the read it actually ran.
+func adoptArgvValue(t *testing.T, args []string, flag string) string {
+	t.Helper()
+	for i, arg := range args {
+		if arg == flag && i+1 < len(args) {
+			return args[i+1]
+		}
+	}
+	t.Fatalf("recorded argv %v does not carry %s", args, flag)
+	return ""
+}
+
+// TestAdoptWritesTheScopeTheReadUsed is JMS-78's adopt proof: the card's scope
+// is the account and region the one read ran with, taken from the argv the
+// process seam recorded, never from a literal in this test.
+func TestAdoptWritesTheScopeTheReadUsed(t *testing.T) {
+	root, machines := adoptRoot(t)
+	fake := &adoptRunner{stdout: adoptDescribe(adoptCLIID, "Scope Probe", "running", "t3.micro", "203.0.113.21")}
+	if _, err := adoptRun(AdoptDeps{Store: root, Runner: fake}, adoptCLIID,
+		"--account", "prod-profile", "--region", "eu-west-1"); err != nil {
+		t.Fatalf("adopt: %v", err)
+	}
+	if len(fake.calls) != 1 {
+		t.Fatalf("provider calls = %d; want exactly one", len(fake.calls))
+	}
+	usedAccount := adoptArgvValue(t, fake.calls[0].Args, "--profile")
+	usedRegion := adoptArgvValue(t, fake.calls[0].Args, "--region")
+
+	card := adoptDecode(t, filepath.Join(machines, "scope-probe.yaml"))
+	if card.Scope == nil {
+		t.Fatal("adopted card has no scope; the read's account and region are written once")
+	}
+	if card.Scope.Account != usedAccount || card.Scope.Region != usedRegion {
+		t.Fatalf("scope = %+v; want the read's (account %q, region %q)", *card.Scope, usedAccount, usedRegion)
+	}
+}
+
+// TestAdoptRefusesAScopeItCannotName proves the no-guess rule: a read that
+// names no single region is refused before the provider is called. A missing
+// region keeps the adapter's existing refusal; several regions are this verb's
+// refusal, because recording the first would be a guess.
+func TestAdoptRefusesAScopeItCannotName(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		code string
+	}{
+		{"no region", []string{adoptCLIID, "--account", "default"}, adoptScopeCode},
+		{"two regions", []string{adoptCLIID, "--account", "default", "--region", "us-east-1", "--region", "eu-west-1"}, adoptScopeCode},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root, machines := adoptRoot(t)
+			fake := &adoptRunner{stdout: adoptDescribe(adoptCLIID, "GMS Storage 1", "running", "t3.micro", "203.0.113.22")}
+			_, err := adoptRun(AdoptDeps{Store: root, Runner: fake}, tc.args...)
+			if code := adoptRefusalCode(t, err); code != tc.code {
+				t.Fatalf("refusal = %q; want %q", code, tc.code)
+			}
+			if len(fake.calls) != 0 {
+				t.Errorf("provider calls = %d; an unresolvable scope is refused before the read", len(fake.calls))
+			}
+			if files := adoptFiles(t, machines); len(files) != 0 {
+				t.Errorf("machines files = %v; a refused adopt writes nothing", files)
+			}
+		})
+	}
+}

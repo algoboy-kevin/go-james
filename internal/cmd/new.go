@@ -19,6 +19,17 @@ import (
 // newName is the verb name used in envelopes and diagnostics.
 const newName = "new"
 
+// Stable refusal codes the creation-time scope adds (JMS-78). account_required
+// and secret_value_refused are spelled exactly as internal/adapter spells them
+// so one code names one refusal across the CLI; new deliberately does not
+// import the provider package (it has no provider path), and
+// TestNewScopeFlagContracts pins the two spellings together.
+const (
+	accountRequiredCode = "account_required"
+	regionRequiredCode  = "region_required"
+	secretScopeCode     = "secret_value_refused"
+)
+
 // usageNew is the retry text for argument-level refusals.
 const usageNew = `james new --adapter <name> <title>`
 
@@ -81,7 +92,8 @@ func newNewVerbWithCatalog(store string, list func(string) ([]string, error), si
 	}
 	cmd.Flags().String("adapter", "", "adapter name")
 	cmd.Flags().String("spec", "", "offline catalog spec id used to enrich the draft")
-	cmd.Flags().String("region", catalog.DefaultRegion, "region whose catalog price is declared on the draft")
+	cmd.Flags().String("account", "", "named credential profile the card's scope records (never a key, token or password)")
+	cmd.Flags().String("region", catalog.DefaultRegion, "region that sets BOTH the catalog price on the draft AND the card's lifecycle scope")
 	cmd.Flags().Bool("dry-run", false, "preview writes without writing")
 	cmd.RunE = func(c *cobra.Command, args []string) error {
 		adapter, err := c.Flags().GetString("adapter")
@@ -100,6 +112,12 @@ func newNewVerbWithCatalog(store string, list func(string) ([]string, error), si
 		if err != nil {
 			return &verbError{name: newName, err: err}
 		}
+		account, err := c.Flags().GetString("account")
+		if err != nil {
+			return &verbError{name: newName, err: err}
+		}
+		region = strings.TrimSpace(region)
+		account = strings.TrimSpace(account)
 		if len(args) != 1 {
 			return newRefuse(newName, "usage",
 				"new needs exactly one title", usageNew)
@@ -113,6 +131,14 @@ func newNewVerbWithCatalog(store string, list func(string) ([]string, error), si
 			return newRefuse(newName, "unknown_adapter",
 				fmt.Sprintf("unknown adapter %q: known adapters are %s", adapter, strings.Join(knownAdapters(), ", ")),
 				"use one of: aws, digitalocean")
+		}
+		// JMS-78 (E-2): the account and region become the card's creation-only
+		// scope, so it is gated here — before the store is read, the id is
+		// planned or a byte is written. There is deliberately no config
+		// fallback: a card's scope is the location the owner named, never a
+		// silent default.
+		if code, message, fix := newScopeRefusal(adapter, account, region); code != "" {
+			return newRefuse(newName, code, message, fix)
 		}
 
 		root, err := storePath(store)
@@ -191,7 +217,7 @@ func newNewVerbWithCatalog(store string, list func(string) ([]string, error), si
 				"check the card path and permissions, then run 'james new' again")
 		}
 
-		data, err := renderCard(plan, title, enriched)
+		data, err := renderCard(plan, title, enriched, scopeFor(account, region))
 		if err != nil {
 			return newRefuse(newName, "render_failed", err.Error(),
 				"try a different title and run 'james new' again")
@@ -213,6 +239,48 @@ func newNewVerbWithCatalog(store string, list func(string) ([]string, error), si
 		return nil
 	}
 	return cmd
+}
+
+// newScopeRefusal is the creation-time scope gate. It is pure and runs before
+// any I/O, so a refusal cannot leave a byte behind. An aws card must name both
+// scope members (a card that cannot say where it lives is UNKNOWN, never
+// defaulted; v1.3.0 W-1), and a credential-shaped value is refused for every
+// adapter because the scope is written to the card.
+func newScopeRefusal(adapterName, account, region string) (code, message, fix string) {
+	if adapterName == "aws" {
+		if account == "" {
+			return accountRequiredCode,
+				"new needs the account (AWS CLI profile) the card's scope records",
+				"pass --account <profile>; a card's scope is never defaulted"
+		}
+		if region == "" {
+			return regionRequiredCode,
+				"new needs the region the card's scope records",
+				"pass --region <region-id>; a card's scope is never defaulted"
+		}
+	}
+	if model.SecretShaped(account) {
+		return secretScopeCode,
+			"a credential value is refused as the card's scope account",
+			"pass a named profile or context, never a key, token or password"
+	}
+	if model.SecretShaped(region) {
+		return secretScopeCode,
+			"a credential value is refused as the card's scope region",
+			"pass a region id such as us-east-1, never a key, token or password"
+	}
+	return "", "", ""
+}
+
+// scopeFor builds the creation-only scope block. Both members must be real
+// values: model.Card omits a half-written scope, and a card that cannot say
+// where it lives must not pretend, so the pointer is nil rather than partial
+// (v1.3.0 W-1).
+func scopeFor(account, region string) *model.Scope {
+	if account == "" || region == "" {
+		return nil
+	}
+	return &model.Scope{Account: account, Region: region}
 }
 
 // knownAdapters is the adapter set the verb accepts. A8's internal/adapter
@@ -295,14 +363,16 @@ const rateSourceManual = "manual"
 // owner. With no enriched map (the default), declared and observed stay empty
 // and the change log starts empty — the original behaviour. A catalog spec
 // fills only the fields the catalog owns; every fact still comes from local
-// data, so this function performs no I/O.
-func renderCard(plan ids.Result, title string, enriched map[string]string) ([]byte, error) {
+// data, so this function performs no I/O. scope is the creation-time scope
+// block (nil when the draft has no location to record).
+func renderCard(plan ids.Result, title string, enriched map[string]string, scope *model.Scope) ([]byte, error) {
 	card := model.Card{
 		ID:        plan.ID,
 		Name:      title,
 		Adapter:   plan.Adapter,
 		Declared:  model.DeclaredFields{RateSource: rateSourceManual},
 		Observed:  model.ObservedFields{},
+		Scope:     scope,
 		ChangeLog: []model.Change{},
 	}
 	if len(enriched) != 0 {

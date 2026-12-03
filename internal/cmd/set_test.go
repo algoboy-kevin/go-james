@@ -567,3 +567,57 @@ func TestR23KeyPointerDoesNotRequireAnExistingFile(t *testing.T) {
 		t.Errorf("key_pointer=%q, want %q", got, value)
 	}
 }
+
+// --- JMS-78: a card's scope is immutable through `set` --------------------
+
+// TestSetRefusesScopeImmutable is JMS-78's write gate: scope is written once by
+// the verb that created the card, so every scope assignment is refused with a
+// stable code before the card is read, and the file stays byte-identical.
+func TestSetRefusesScopeImmutable(t *testing.T) {
+	assignments := []string{"scope.account=other", "scope.region=eu-west-1", "scope=other"}
+	for _, assignment := range assignments {
+		t.Run(assignment, func(t *testing.T) {
+			path, original := newFixture(t)
+			stdout, stderr, code := runSet(t, path, assignment, "--json")
+			if code != ExitFindings {
+				t.Fatalf("exit=%d, want %d; stdout=%q stderr=%q", code, ExitFindings, stdout, stderr)
+			}
+			if stderr != "" {
+				t.Errorf("refusal wrote to stderr: %q", stderr)
+			}
+			h, payload := envelope(t, stdout)
+			if h.Command != setName || h.OK {
+				t.Fatalf("header=%+v, want command=set ok=false", h)
+			}
+			f := findingOf(t, payload["error"])
+			if f.Code != scopeImmutableCode {
+				t.Fatalf("code=%q, want %q", f.Code, scopeImmutableCode)
+			}
+			if !strings.Contains(f.Message, "scope") || f.Fix == "" {
+				t.Errorf("finding %+v; want a scope message and a retry line", f)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(got, original) {
+				t.Errorf("refused scope write changed the card: err=%v equal=%v", err, bytes.Equal(got, original))
+			}
+			entries, err := os.ReadDir(filepath.Dir(path))
+			if err != nil || len(entries) != 1 {
+				t.Errorf("refusal left %d entries (err=%v), want 1", len(entries), err)
+			}
+		})
+	}
+}
+
+// TestSetScopeRefusalRunsBeforeTheRead keeps the gate where the ownership gate
+// is: a scope assignment on an absent card is refused as a scope write, never
+// as an unreadable card, so the refusal never depends on a file existing.
+func TestSetScopeRefusalRunsBeforeTheRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "absent.yaml")
+	_, stderr, code := runSet(t, path, "scope.account=other")
+	if code != ExitFindings {
+		t.Fatalf("exit=%d, want %d", code, ExitFindings)
+	}
+	if !strings.Contains(stderr, "scope") || strings.Contains(stderr, "absent.yaml") {
+		t.Errorf("stderr=%q; want a scope refusal that never opens the missing card", stderr)
+	}
+}

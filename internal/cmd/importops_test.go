@@ -452,3 +452,39 @@ func fileSHA256(t *testing.T, path string) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
+
+// --- JMS-78: import-ops deliberately writes no scope ----------------------
+
+// TestImportOpsWritesNoScope pins E-2's third arm: the frozen ops store holds
+// no account or region column, so an imported card carries no scope block at
+// all. Inventing one would store a lie, and a later card must not "helpfully"
+// add one. The latest-incarnation provider id mapping still holds.
+func TestImportOpsWritesNoScope(t *testing.T) {
+	source := importOpsSourceFile(t)
+	root, machines := importOpsRoot(t)
+	query := importOpsSource(t, opsimport.SchemaVersion,
+		importOpsRow("GMS Storage 1", "running", "storage", "", "", "203.0.113.54", "i-0123456789abcdef0"),
+	)
+	if _, err := importOpsRun(ImportOpsDeps{Store: root, Query: query}, source); err != nil {
+		t.Fatalf("import-ops: %v", err)
+	}
+	files := adoptFiles(t, machines)
+	if len(files) != 1 {
+		t.Fatalf("machines files = %v; want the one card", files)
+	}
+	path := filepath.Join(machines, files[0])
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	if bytes.Contains(data, []byte("scope:")) {
+		t.Fatalf("imported card carries a scope block the frozen source cannot support:\n%s", data)
+	}
+	card := adoptDecode(t, path)
+	if card.Scope != nil {
+		t.Errorf("imported card scope = %+v; want nil: the source has no account or region", card.Scope)
+	}
+	if card.Observed.ProviderID != "i-0123456789abcdef0" {
+		t.Errorf("provider_id = %q; want the latest incarnation id", card.Observed.ProviderID)
+	}
+}
