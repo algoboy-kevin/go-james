@@ -594,3 +594,27 @@ func TestAdoptExistingCardNotFoundRefused(t *testing.T) {
 		}
 	}
 }
+
+// TestAdoptExistingRefusesNameOverride is a parent review fix: an ignored
+// --name flag was a silent no-op, so existing mode now refuses it before any
+// provider call or write.
+func TestAdoptExistingRefusesNameOverride(t *testing.T) {
+	root, _, _ := adoptLegacyCard(t)
+	before := adoptSnapshot(t, root)
+	fake := &adoptRunner{stdout: adoptDescribe(adoptCLIID, "Legacy Box", "running", "t3.micro", "203.0.113.30")}
+	_, err := adoptRun(AdoptDeps{Store: root, Runner: fake},
+		adoptCLIID, "--existing", "legacy-box", "--name", "renamed",
+		"--account", "prod-profile", "--region", "eu-west-1")
+	if code := adoptRefusalCode(t, err); code != adoptNameWithExistingCode {
+		t.Fatalf("refusal code = %q; want %q", code, adoptNameWithExistingCode)
+	}
+	if len(fake.calls) != 0 {
+		t.Errorf("refused run made %d provider call(s); want zero", len(fake.calls))
+	}
+	after := adoptSnapshot(t, root)
+	for name, sum := range before {
+		if after[name] != sum {
+			t.Errorf("card %s changed after a refused name override", name)
+		}
+	}
+}

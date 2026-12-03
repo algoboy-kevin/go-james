@@ -81,6 +81,9 @@ const (
 	// adoptProviderMismatchCode refuses an --existing card whose observed
 	// provider id is not the positional provider id.
 	adoptProviderMismatchCode = "provider_id_mismatch"
+	// adoptNameWithExistingCode refuses a name override on an existing card:
+	// initialization never renames one.
+	adoptNameWithExistingCode = "name_with_existing"
 )
 
 // adoptFacts is one read of exactly one instance: the card facts the AWS read
@@ -155,6 +158,11 @@ func runAdopt(c *cobra.Command, deps AdoptDeps, args []string) error {
 	existing, err := c.Flags().GetString(adoptExistingFlag)
 	if err != nil {
 		return &verbError{name: adoptName, err: err}
+	}
+	if strings.TrimSpace(existing) != "" && strings.TrimSpace(override) != "" {
+		return refuse(adoptNameWithExistingCode,
+			"--name cannot be combined with --existing; a legacy card keeps its name",
+			"run 'james adopt --existing' without --name, or create a new card to rename it")
 	}
 
 	// The account is resolved once: --account wins, then the store config's aws
