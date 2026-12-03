@@ -318,24 +318,10 @@ func showKnownValue(value string) string {
 // entry with a parseable RFC3339 `at` counts, and the newest wins. An empty
 // result is UNKNOWN, never a guess.
 func showLastObserved(card model.Card) string {
-	var latest time.Time
-	stamp := ""
-	for _, change := range card.ChangeLog {
-		if change.Verb != "observe" || strings.TrimSpace(change.At) == "" {
-			continue
-		}
-		at, err := time.Parse(time.RFC3339, strings.TrimSpace(change.At))
-		if err != nil {
-			continue
-		}
-		if stamp == "" || at.After(latest) {
-			latest, stamp = at, strings.TrimSpace(change.At)
-		}
+	if stamp := status.LastObservation(card); stamp != "" {
+		return stamp
 	}
-	if stamp == "" {
-		return "unknown"
-	}
-	return stamp
+	return "unknown"
 }
 
 // showSection renders one front-matter section through yaml.Marshal, so it
