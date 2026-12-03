@@ -12,6 +12,7 @@ import (
 
 	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/model"
+	"github.com/algoboy-kevin/go-james/internal/output"
 	"github.com/algoboy-kevin/go-james/internal/runner"
 )
 
@@ -49,6 +50,10 @@ const (
 	sshCodeFailed            = "ssh_failed"
 	sshCodePermissionDenied  = "ssh_permission_denied"
 	sshCodeHostKeyChanged    = "ssh_host_key_changed"
+	// sshCodeJSONRequiresPrint refuses --json on a run: the envelope describes
+	// the invocation --print would show, and a JSON request must never become
+	// a reason to start a process (JMS-80).
+	sshCodeJSONRequiresPrint = "json_requires_print"
 	// sshCodeKeyPointerMissing is the use-time pointer rule: a file pointer
 	// that is not on this machine never reaches ssh. It is model's stable
 	// code, spelled once there so `set`, validate and both verbs agree.
@@ -131,6 +136,19 @@ func sshDisplayArgv(argv []string) string {
 		quoted[i] = shellQuote(arg)
 	}
 	return strings.Join(quoted, " ")
+}
+
+// sshEnvelopeFields is the --print --json payload: the exact argv plus the
+// resolved target. key_path is the resolved path, never key contents; an empty
+// value is the card's "no -i" state.
+func sshEnvelopeFields(o sshOptions, argv []string) []output.Field {
+	return []output.Field{
+		output.Field{Name: "argv", Value: append([]string{}, argv...)},
+		output.Field{Name: "host", Value: o.Host},
+		output.Field{Name: "port", Value: o.Port},
+		output.Field{Name: "user", Value: o.User},
+		output.Field{Name: "key_path", Value: o.KeyPointer},
+	}
 }
 
 // shellQuote wraps an argument in single quotes unless every byte is safe to
@@ -297,6 +315,7 @@ func newSSHVerbWith(r runner.Runner) *cobra.Command {
 	cmd.Flags().String("key", "", "key path (~/… or relative to ~/.james); never key contents")
 	cmd.Flags().Int("port", sshDefaultPort, "remote port")
 	cmd.Flags().Bool("print", false, "print the exact argv and run nothing")
+	cmd.Flags().Bool("json", false, "print one versioned JSON envelope instead of the argv line; requires --print")
 	cmd.Flags().Duration("timeout", sshDefaultTimeout, "whole-call timeout")
 	cmd.Flags().BoolP("tty", "t", false, "request a TTY (-t); never set by default")
 
@@ -317,6 +336,10 @@ func newSSHVerbWith(r runner.Runner) *cobra.Command {
 		if err != nil {
 			return &verbError{name: sshName, err: err}
 		}
+		jsonOut, err := c.Flags().GetBool("json")
+		if err != nil {
+			return &verbError{name: sshName, err: err}
+		}
 		tty, err := c.Flags().GetBool("tty")
 		if err != nil {
 			return &verbError{name: sshName, err: err}
@@ -330,6 +353,15 @@ func newSSHVerbWith(r runner.Runner) *cobra.Command {
 		// refused run never looks like a successful run.
 		refuse := func(code, message, fix string) error {
 			return &verbError{name: sshName, err: &refusalError{Code: code, Message: message, Fix: fix}}
+		}
+
+		// A JSON envelope exists only for the invocation --print shows. A
+		// --json run refuses here, before any argv is built or key is
+		// stat'ed, so the flag can never turn into a process start.
+		if jsonOut && !printOnly {
+			return refuse(sshCodeJSONRequiresPrint,
+				"--json prints the resolved invocation; it does not run ssh",
+				"add --print to print the envelope, or drop --json to run ssh")
 		}
 
 		// Refusal text never echoes a flag value: a user-supplied token in
@@ -399,6 +431,9 @@ func newSSHVerbWith(r runner.Runner) *cobra.Command {
 		// without a store. It prints the expanded path, because that is what
 		// would run, and it stats nothing: a printed plan is not a run.
 		if printOnly {
+			if jsonOut {
+				return emitEnvelope(c, sshName, true, nil, ExitOK, sshEnvelopeFields(opts, argv)...)
+			}
 			fmt.Fprintln(c.OutOrStdout(), display)
 			return nil
 		}

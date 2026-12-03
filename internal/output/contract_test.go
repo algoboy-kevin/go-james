@@ -128,6 +128,16 @@ type sampleUnmanaged struct {
 	FrontMatter string `json:"front_matter"`
 }
 
+// samplePlanChange mirrors internal/cmd.planChangeRow's JSON shape: the plan
+// envelope carries proposed changes as a local projection, never the
+// untagged propose.Change.
+type samplePlanChange struct {
+	Field string `json:"field"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+	How   string `json:"how"`
+}
+
 // sampleNextAction mirrors next.Action's JSON shape.
 type sampleNextAction struct {
 	Code   string   `json:"code"`
@@ -265,6 +275,20 @@ func contractSamples() []sampleCase {
 			payload: []output.Field{{Name: "findings", Value: []output.Finding{sampleFinding()}}},
 		},
 		{
+			verb: "destroy", ok: true,
+			payload: []output.Field{
+				{Name: "plan_id", Value: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+				{Name: "verb", Value: "destroy"},
+				{Name: "card", Value: "fixture"},
+				{Name: "adapter", Value: "aws"},
+				{Name: "account", Value: "fixture-profile"},
+				{Name: "regions", Value: []string{"us-east-1"}},
+				{Name: "instance_id", Value: "i-fixture"},
+				{Name: "changes", Value: []samplePlanChange{{Field: "state", From: "active", To: "stopped", How: "fixture"}}},
+				{Name: "summary", Value: "destroy plan for card fixture on adapter aws account fixture-profile regions us-east-1 instance i-fixture"},
+			},
+		},
+		{
 			verb: "doctor", ok: true,
 			payload: []output.Field{
 				{Name: "store_ok", Value: true},
@@ -297,6 +321,20 @@ func contractSamples() []sampleCase {
 			},
 		},
 		{
+			verb: "plan", ok: true,
+			payload: []output.Field{
+				{Name: "plan_id", Value: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+				{Name: "verb", Value: "stop"},
+				{Name: "card", Value: "fixture"},
+				{Name: "adapter", Value: "aws"},
+				{Name: "account", Value: "fixture-profile"},
+				{Name: "regions", Value: []string{"us-east-1"}},
+				{Name: "instance_id", Value: "i-fixture"},
+				{Name: "changes", Value: []samplePlanChange{{Field: "state", From: "active", To: "stopped", How: "fixture"}}},
+				{Name: "summary", Value: "stop plan for card fixture on adapter aws account fixture-profile regions us-east-1 instance i-fixture"},
+			},
+		},
+		{
 			verb: "set", ok: true,
 			payload: []output.Field{
 				{Name: "card", Value: "fixture"},
@@ -312,6 +350,16 @@ func contractSamples() []sampleCase {
 				{Name: "section", Value: ""},
 				{Name: "cost_per_day", Value: "2.40"},
 				{Name: "findings", Value: []output.Finding{}},
+			},
+		},
+		{
+			verb: "ssh", ok: true,
+			payload: []output.Field{
+				{Name: "argv", Value: []string{"ssh", "-o", "ConnectTimeout=10", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-p", "22", "-i", "fixture-key-path", "fixture@203.0.113.10"}},
+				{Name: "host", Value: "203.0.113.10"},
+				{Name: "port", Value: 22},
+				{Name: "user", Value: "fixture"},
+				{Name: "key_path", Value: "fixture-key-path"},
 			},
 		},
 		{
@@ -337,6 +385,17 @@ func contractSamples() []sampleCase {
 				{Name: "proposals", Value: []sampleSyncProposal{{Card: "fixture", Field: "state", From: "stopped", To: "active", How: "fixture"}}},
 				{Name: "skipped", Value: []string{}},
 				{Name: "findings", Value: []output.Finding{}},
+			},
+		},
+		{
+			verb: "tunnel", ok: true,
+			payload: []output.Field{
+				{Name: "argv", Value: []string{"ssh", "-o", "ConnectTimeout=10", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-N", "-L", "15432:127.0.0.1:5432", "-p", "22", "-i", "fixture-key-path", "fixture@203.0.113.10"}},
+				{Name: "host", Value: "203.0.113.10"},
+				{Name: "port", Value: 22},
+				{Name: "user", Value: "fixture"},
+				{Name: "key_path", Value: "fixture-key-path"},
+				{Name: "forward", Value: "15432:127.0.0.1:5432"},
 			},
 		},
 		{
@@ -624,17 +683,13 @@ func TestContractFieldsMatchSource(t *testing.T) {
 	}
 }
 
-// TestUnregisteredVerbsHaveNoContractEntry pins the wave-14 decision (JMS-48):
-// destroy, ssh and tunnel are implemented verbs that are deliberately not on
-// the root command, so Registry must not name them. Registry enumerates verbs
-// that carry --json on the ROOT command and emit output.Field values; destroy
-// is text-only (its --json flag is flag-surface parity) and ssh/tunnel are off
-// the front door, so an entry would claim a wire surface that does not exist
-// and TestContractFieldsMatchSource would look for a payload nobody emits.
-// The name list is the three verbs under test, not a second enumeration of the
-// surface. When a later card opens the front door it must add the command and
-// its contract entry together: this case then stops exempting that verb, and
-// TestContractCoversAllJSONVerbs takes over the pairing.
+// TestUnregisteredVerbsHaveNoContractEntry keeps the pairing guard for the
+// three verbs wave 14 exempted. JMS-80 lifted that exemption: destroy, ssh and
+// tunnel carry --json on the root and emit output.Field payloads, so each must
+// now have a Registry entry. The body keeps both directions — an entry for a
+// verb absent from the root is still refused, and a JSON-capable verb on the
+// root demands an entry — while TestContractCoversAllJSONVerbs re-enumerates
+// the whole surface.
 func TestUnregisteredVerbsHaveNoContractEntry(t *testing.T) {
 	root := cmd.NewRootCmd(io.Discard, io.Discard)
 	registry := output.Registry()

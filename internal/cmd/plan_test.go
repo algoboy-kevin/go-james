@@ -9,6 +9,7 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -571,7 +572,10 @@ func TestNoDeleteDestroyedWithReason(t *testing.T) {
 
 	// R16 forbids a delete that removes the card. `destroy` is now a real
 	// terminate behind the plan gate (JMS-50), so the rule is: no delete/rm
-	// at all, and exactly one destroy, text-only, whose apply keeps the card.
+	// at all, and exactly one destroy whose apply keeps the card. This case
+	// deliberately reverses its original text-only expectation (JMS-80): a
+	// billed verb now carries --json, paired with a contract entry and
+	// goldens, instead of refusing the flag.
 	root := NewRootCmd(io.Discard, io.Discard)
 	seen := map[string]int{}
 	for _, command := range root.Commands() {
@@ -589,8 +593,8 @@ func TestNoDeleteDestroyedWithReason(t *testing.T) {
 	if err != nil || found == nil || found.Name() != "destroy" {
 		t.Fatalf("destroy is not reachable on the root: %v", err)
 	}
-	if found.Flags().Lookup("json") != nil {
-		t.Fatal("destroy carries --json; a billed verb is text-only")
+	if found.Flags().Lookup("json") == nil {
+		t.Fatal("destroy has no --json flag; JMS-80 opened the billed plan surface, so the old text-only gate no longer holds")
 	}
 }
 
@@ -969,6 +973,176 @@ func TestScopeMismatchRefused(t *testing.T) {
 				t.Fatal("refusal changed the card bytes")
 			}
 		})
+	}
+}
+
+// --- JMS-80: the machine-readable plan surface. ---
+
+// planEnvelope is the wire shape `plan --json` and `destroy --json` print. It
+// is decoded field by field so a renamed member fails here, not in a viewer.
+type planEnvelope struct {
+	Schema     int             `json:"schema"`
+	Command    string          `json:"command"`
+	OK         bool            `json:"ok"`
+	PlanID     string          `json:"plan_id"`
+	Verb       string          `json:"verb"`
+	Card       string          `json:"card"`
+	Adapter    string          `json:"adapter"`
+	Account    string          `json:"account"`
+	Regions    []string        `json:"regions"`
+	InstanceID string          `json:"instance_id"`
+	Changes    []planChangeRow `json:"changes"`
+	Summary    string          `json:"summary"`
+}
+
+// decodePlanEnvelope asserts out is exactly one envelope line and decodes it.
+func decodePlanEnvelope(t *testing.T, out string) planEnvelope {
+	t.Helper()
+	trimmed := strings.TrimSuffix(out, "\n")
+	if strings.Contains(trimmed, "\n") {
+		t.Fatalf("output is not exactly one line: %q", out)
+	}
+	var env planEnvelope
+	if err := json.Unmarshal([]byte(trimmed), &env); err != nil {
+		t.Fatalf("decode plan envelope %q: %v", trimmed, err)
+	}
+	if env.Schema != 1 || env.Command == "" || !env.OK {
+		t.Fatalf("header = (schema %d, command %q, ok %v); want (1, non-empty, true)", env.Schema, env.Command, env.OK)
+	}
+	return env
+}
+
+// TestPlanVerbPrintsEnvelope is W-2's core acceptance: `plan <verb> <card>
+// --json` prints one versioned envelope whose plan id is byte-identical to the
+// id the existing human plan step prints, with one provider read and zero
+// writes on each surface.
+func TestPlanVerbPrintsEnvelope(t *testing.T) {
+	cases := []struct {
+		name string
+		op   string
+		from string
+		verb func(ActionDeps) *cobra.Command
+	}{
+		{"start", adapter.StartOp, "stopped", NewStartVerb},
+		{"stop", adapter.StopOp, "active", NewStopVerb},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newActionFixture(t, tc.from)
+			a := &testAdapter{facts: testFacts()}
+			sink := &recordingSink{}
+			deps := depsFor(fx, sink, a)
+			filesBefore := countFiles(t, fx.root)
+
+			// The existing human plan step: its printed id is the reference.
+			humanOut, err := runCommand(tc.verb(deps), baseArgs(fx.name)...)
+			if err != nil {
+				t.Fatalf("human %s plan: %v", tc.op, err)
+			}
+			humanID := planIDFrom(t, humanOut)
+
+			args := append([]string{tc.op}, append(baseArgs(fx.name), "--json")...)
+			out, err := runCommand(newPlanVerbWith(deps), args...)
+			if err != nil {
+				t.Fatalf("plan %s --json: %v", tc.op, err)
+			}
+			env := decodePlanEnvelope(t, out)
+			if env.Command != "plan" {
+				t.Fatalf("command = %q; want plan", env.Command)
+			}
+			if env.PlanID != humanID {
+				t.Fatalf("plan_id = %s; want the human step's %s", env.PlanID, humanID)
+			}
+			if !planIDPattern.MatchString("plan " + env.PlanID) {
+				t.Fatalf("plan_id %q is not a 64-hex id", env.PlanID)
+			}
+			if env.Verb != tc.op {
+				t.Fatalf("verb = %q; want %q", env.Verb, tc.op)
+			}
+			if env.Card != "jms-1" || env.Adapter != "fake" {
+				t.Fatalf("card/adapter = %q/%q; want jms-1/fake", env.Card, env.Adapter)
+			}
+			if env.Account != scopedAccount {
+				t.Fatalf("account = %q; want the card's scope %q", env.Account, scopedAccount)
+			}
+			if len(env.Regions) != 1 || env.Regions[0] != scopedRegion {
+				t.Fatalf("regions = %v; want [%s]", env.Regions, scopedRegion)
+			}
+			if env.InstanceID != "i-test-1" {
+				t.Fatalf("instance_id = %q; want i-test-1", env.InstanceID)
+			}
+			if len(env.Changes) == 0 {
+				t.Fatal("changes is empty; the observed facts differ from the card")
+			}
+			for _, change := range env.Changes {
+				if change.Field == "" || change.How == "" {
+					t.Fatalf("change %+v has no field or no how", change)
+				}
+			}
+			if !strings.HasPrefix(env.Summary, tc.op+" plan for card jms-1") {
+				t.Fatalf("summary = %q; want the plan's own summary", env.Summary)
+			}
+
+			// The printed plan is exactly the text step's plan id, and the
+			// plan verb can print it as text too.
+			planTextOut, err := runCommand(newPlanVerbWith(deps), append([]string{tc.op}, baseArgs(fx.name)...)...)
+			if err != nil {
+				t.Fatalf("plan %s (text): %v", tc.op, err)
+			}
+			if textID := planIDFrom(t, planTextOut); textID != humanID {
+				t.Fatalf("plan text id = %s; want %s", textID, humanID)
+			}
+			if !strings.Contains(planTextOut, "0 files written") {
+				t.Fatalf("plan text does not report zero writes: %q", planTextOut)
+			}
+
+			if len(sink.Calls) != 0 || a.writes != 0 {
+				t.Fatalf("plan surfaces wrote %d file(s) and billed %d time(s); want 0,0", len(sink.Calls), a.writes)
+			}
+			if a.reads != 3 {
+				t.Fatalf("provider reads = %d; want exactly one per plan step (3)", a.reads)
+			}
+			if got := countFiles(t, fx.root); got != filesBefore {
+				t.Fatalf("plan surfaces changed file count %d -> %d", filesBefore, got)
+			}
+		})
+	}
+}
+
+// TestPlanVerbUnknownRefused proves an unknown verb is refused with a stable
+// code before any card read or provider call, and prints no id.
+func TestPlanVerbUnknownRefused(t *testing.T) {
+	fx := newActionFixture(t, "active")
+	before, err := fx.store.Read(fx.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink := &recordingSink{}
+	deps := noFactoryDeps(t, fx, sink)
+
+	out, err := runCommand(newPlanVerbWith(deps), "deploy", fx.name, "--json")
+	if err == nil {
+		t.Fatalf("an unknown plan verb was accepted: %q", out)
+	}
+	var refusal *actionRefusal
+	if !errors.As(err, &refusal) {
+		t.Fatalf("error %T = %v; want the shared refusal shape", err, err)
+	}
+	if refusal.refusal.Code != adapter.UnknownOperationCode {
+		t.Fatalf("refusal code = %q; want %q", refusal.refusal.Code, adapter.UnknownOperationCode)
+	}
+	if planIDPattern.MatchString(out) || strings.Contains(out, `"plan_id"`) {
+		t.Fatalf("a refused plan printed an id: %q", out)
+	}
+	if len(sink.Calls) != 0 {
+		t.Fatalf("refusal wrote %d time(s); want 0", len(sink.Calls))
+	}
+	after, err := fx.store.Read(fx.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("refusal changed the card bytes")
 	}
 }
 
