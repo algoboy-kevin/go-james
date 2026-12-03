@@ -20,10 +20,10 @@ criteria:
     evidence_level: unit
     evidence: "\"if reachedSink {\" -- internal/cmd/set_test.go:390"
   - id: "R23.3"
-    text: "a credential value is refused in any of them"
+    text: "a credential value is refused in any of them: by `set` at write time, and by `validate` on a card that already carries one"
     state: passed
     evidence_level: unit
-    evidence: "\"if f.Code != adapter.SecretValueCode {\" -- internal/cmd/set_test.go:458"
+    evidence: '"if f.Code == adapter.SecretValueCode && f.Field == "declared.key_pointer" {" -- internal/cmd/validate_test.go:160'
 body: |
   ## Acceptance
 
@@ -51,3 +51,14 @@ body: |
   - **Resolution rule.** A relative pointer resolves under the store root (`~/.james`), never the process working directory, so one card names the same file from any directory; `~/…` expands to the owner's home. Both happen only at argv-build time.
   - **Missing file.** A pointer whose resolved file is absent is still refused with `key_pointer_missing` before the runner, and the test proves runner calls = 0 for every accepted shape.
   - **Proven by the table.** `model.KeyPointerShapes()` is the validator's own accepted-shape table; the `ssh` and `tunnel` tests iterate it, so a shape added to the validator without an `-i` proof fails the suite.
+
+  ## Amendment (JMS-66): the credential rule is read-side too
+
+  R23.3 used to hold only on the write side: `set` refused a credential-shaped pointer, but a card hand-edited to carry one passed `validate` with no findings, so the tool told the owner the card was clean while `ssh`/`tunnel` refused the value at use. Both refusals now exist and the criterion names both.
+
+  - **Write side, unchanged.** `set` refuses a credential-shaped value in every connection field with the stable `secret_value_refused` code, and `set`'s accepted values are untouched by this amendment.
+  - **Read side, added.** `validate` applies the same predicate to `declared.key_pointer` — the setters' own rule (`adapter.SecretShaped` plus the inline-key markers plus `@`) and the importer's scrubber, which is the existing rule that catches an inline `password=` assignment the shared prefix rule returns false for. No second detector is written; both are existing rules, and the finding carries the same `secret_value_refused` code at `declared.key_pointer`.
+  - **Never echoed.** The credential finding's message and fix are fixed text, and the shape finding (`key_pointer_not_a_path`) no longer quotes the value either, because the value this pass judges may be key material. The test asserts no finding text contains the offending value for a PEM body, an `AKIA…` key, a `password=` assignment or a `user@host` string.
+  - **Accepted shapes stay clean.** `keys/web-1.pem`, `./keys/web-1.pem` and `~/.ssh/web-1.pem` validate with no findings, and `key_pointer_not_a_path` still carries every pure shape error (absolute path, `~user`, traversal, whitespace, `@`, PEM/inline-key markers).
+  - **Actionable, not a read-time error.** The pass runs only in `validate`; `list` and `show` still render a card that already carries such a value, so the owner can see what to fix. Nothing is rewritten and no value reaches an argv.
+  - **Evidence level.** `unit`: the table test is the proof; no shipped-store scan, no measured acceptance in PRD §15.
