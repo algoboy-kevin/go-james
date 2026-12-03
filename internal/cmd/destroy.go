@@ -71,6 +71,10 @@ func applyDestroy(c *cobra.Command, deps ActionDeps, p *prepared, f actionFlags,
 		fmt.Fprintf(c.OutOrStdout(), "%s: 0 files written; apply with --yes --plan %s\n", adapter.DestroyOp, plan.ID)
 		return nil
 	}
+	// The apply step must record and validate the same source the printed plan
+	// was observed with, including the aws default --how prepareAction chose
+	// (the caller's flags are a copy). Mirrors applyPlan; JMS-74.
+	f.how = p.how
 
 	if finding := gates.PlanRequiredGate(p.name, adapter.DestroyOp, f.yes, f.planID); finding.Code != "" {
 		return refuse(adapter.Refusal{

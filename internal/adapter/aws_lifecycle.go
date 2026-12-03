@@ -66,10 +66,12 @@ func lifecycleRefusal(code string) Refusal {
 }
 
 // lifecycleTarget resolves the one instance a billed action acts on and the
-// region that listed it. The Adapter contract carries no provider id, so the
-// lifecycle reads the same single-instance describe the plan step observed.
-// The region that found the instance is returned so start/stop target the
-// same region instead of assuming the first one.
+// region that holds it. When Options.InstanceID names the card's instance the
+// describe targets exactly that id and the billed argv carries that same id;
+// a cardless legacy call still describes the region and resolves its only
+// instance, and refuses when several are listed. The region that found the
+// instance is returned so start/stop target the same region instead of
+// assuming the first one.
 func (a *AWS) lifecycleTarget(opt Options) (id, region string, err error) {
 	if !awscli.ValidProfile(strings.TrimSpace(a.Account)) {
 		return "", "", lifecycleRefusal(ProfileNameInvalidCode)
@@ -81,8 +83,9 @@ func (a *AWS) lifecycleTarget(opt Options) (id, region string, err error) {
 	if len(regions) == 0 {
 		return "", "", lifecycleRefusal(RegionRequiredCode)
 	}
+	want := strings.TrimSpace(opt.InstanceID)
 	for _, r := range regions {
-		facts, _, found, ferr := a.regionFacts(r, "")
+		facts, _, found, ferr := a.regionFacts(r, want)
 		if ferr != nil {
 			switch {
 			case errors.Is(ferr, ErrDeniedRead):
@@ -102,6 +105,12 @@ func (a *AWS) lifecycleTarget(opt Options) (id, region string, err error) {
 		}
 		if !found {
 			continue
+		}
+		if want != "" {
+			// The card named its instance: describe proved it exists here,
+			// and the billed argv must carry that same id. Never substitute
+			// another id from the payload or the region's only instance.
+			return want, r, nil
 		}
 		candidate := strings.TrimSpace(facts["provider_id"])
 		if candidate == "" {

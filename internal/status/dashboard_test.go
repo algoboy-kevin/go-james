@@ -2,10 +2,12 @@ package status_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -134,6 +136,51 @@ func assertIdentical(t *testing.T, dir string, before map[string][]byte) {
 	}
 }
 
+// TestPricedCostRowOmitsFinding is JMS-73: a priced row's JSON carries no
+// finding member, while an unpriced card still reports its full finding and
+// still appears in the dashboard findings array.
+func TestPricedCostRowOmitsFinding(t *testing.T) {
+	cards := []status.Card{
+		{Path: "machines/priced.yaml", Card: model.Card{Declared: model.DeclaredFields{RateSource: "manual", HourlyRate: "0.10"}}},
+		{Path: "machines/unpriced.yaml", Card: model.Card{}},
+	}
+	dash := status.Build(status.Input{Cards: cards})
+	if len(dash.Costs) != 2 {
+		t.Fatalf("costs = %+v, want two rows", dash.Costs)
+	}
+	priced, unpriced := dash.Costs[0], dash.Costs[1]
+	if priced.Card != "machines/priced.yaml" || priced.PerDay != "2.40" {
+		t.Fatalf("priced row = %+v", priced)
+	}
+	if priced.Finding != nil {
+		t.Fatalf("priced row finding = %+v, want nil", priced.Finding)
+	}
+	if unpriced.Finding == nil || unpriced.Finding.Code != status.RateSourceCode {
+		t.Fatalf("unpriced row finding = %+v, want %q", unpriced.Finding, status.RateSourceCode)
+	}
+	if unpriced.Finding.Card != "machines/unpriced.yaml" {
+		t.Fatalf("unpriced finding card = %q, want the store path", unpriced.Finding.Card)
+	}
+	if len(dash.Findings) != 1 || dash.Findings[0].Card != "machines/unpriced.yaml" {
+		t.Fatalf("dashboard findings = %+v, want the one unpriced finding", dash.Findings)
+	}
+
+	raw, err := json.Marshal(priced)
+	if err != nil {
+		t.Fatalf("marshal priced row: %v", err)
+	}
+	if want := `{"card":"machines/priced.yaml","per_day":"2.40"}`; string(raw) != want {
+		t.Fatalf("priced row JSON = %s, want %s", raw, want)
+	}
+	rows, err := json.Marshal(dash.Costs)
+	if err != nil {
+		t.Fatalf("marshal costs: %v", err)
+	}
+	if got := strings.Count(string(rows), `"finding"`); got != 1 {
+		t.Fatalf("costs JSON has %d finding members, want exactly the unpriced one: %s", got, rows)
+	}
+}
+
 // TestDashboardFromSeededStore proves counts by state, a stale list derived
 // from status.Stale, mismatches and one next action from the same seeded temp
 // store. The whole pass is read-only.
@@ -195,7 +242,7 @@ func TestDashboardFromSeededStore(t *testing.T) {
 			costA = row.PerDay
 		case "machines/c.yaml":
 			costC = row.PerDay
-			if row.Finding.Code != status.RateSourceCode {
+			if row.Finding == nil || row.Finding.Code != status.RateSourceCode {
 				t.Fatalf("unpriced card finding = %+v, want %q", row.Finding, status.RateSourceCode)
 			}
 		}

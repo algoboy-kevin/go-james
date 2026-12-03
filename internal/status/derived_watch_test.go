@@ -141,3 +141,36 @@ func hasCode(findings []model.Finding, code string) bool {
 	}
 	return false
 }
+
+// TestWithCardStampsStorePath is JMS-73: a derived finding built by the pure
+// rules carries no card path, so the render boundary stamps one on a copy and
+// never mutates the slice it was handed.
+func TestWithCardStampsStorePath(t *testing.T) {
+	card := model.Card{Observed: model.ObservedFields{State: "stopped"}}
+	section := status.Derive(card, status.WatchFacts{}, time.Unix(1_700_003_600, 0))
+	if len(section.Findings) == 0 {
+		t.Fatal("precondition: a no-watch card must derive findings")
+	}
+	for _, f := range section.Findings {
+		if f.Card != "" {
+			t.Fatalf("precondition: Derive must leave the card empty, got %+v", f)
+		}
+	}
+	stamped := status.WithCard("machines/web-1.yaml", section.Findings)
+	if len(stamped) != len(section.Findings) {
+		t.Fatalf("WithCard dropped findings: %d, want %d", len(stamped), len(section.Findings))
+	}
+	for _, f := range stamped {
+		if f.Card != "machines/web-1.yaml" {
+			t.Fatalf("stamped finding card = %q, want the store path", f.Card)
+		}
+	}
+	for _, f := range section.Findings {
+		if f.Card != "" {
+			t.Fatalf("WithCard mutated its input: %+v", f)
+		}
+	}
+	if got := status.WithCard("machines/x.yaml", nil); got != nil {
+		t.Fatalf("WithCard(nil) = %v, want nil", got)
+	}
+}

@@ -76,6 +76,7 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 	for _, item := range selected {
 		section := status.Derive(item.Card, watchFacts(item.Card, probeRunner), now)
 		section.Card = item.Path
+		section.Findings = status.WithCard(item.Path, section.Findings)
 		derived = append(derived, section)
 	}
 	checked := gates.Check(gates.Options{

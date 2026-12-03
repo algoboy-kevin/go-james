@@ -32,8 +32,8 @@ Everything else is **code**, even when it is Markdown or JSON: `go.mod`, `go.sum
 1. The task card names the goal, the files the task may change (its write roots), the gates to run and the acceptance conditions. Read the card with `hermes kanban --board go-james show <id>`; the card body is the brief and wins over your instinct about what else needs fixing. Change only those files.
 2. Work on the task branch. Record the baseline of each gate before editing.
 3. Run the gates (below) and keep their real output — quote it, do not summarise it.
-4. Open a pull request into `development`. Title: `type(scope): summary (JMS-<n>)`. Body: the card key, the gates run with their results, and what the change does **not** prove.
-5. After review and green gates the PR is **squash-merged**, so `development` has one commit per task.
+4. Open a pull request into the wave branch the task belongs to (`wave/<N>-<slug>`). Title: `type(scope): summary (JMS-<n>)`. Body: the card key, the gates run with their results, and what the change does **not** prove.
+5. After review and green gates the PR is **squash-merged into the wave branch**, so the wave carries one commit per task and `development` receives one merge commit per wave.
 6. The card closes with the merge commit.
 
 Types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `build`, `ci`.
@@ -89,4 +89,11 @@ After the owner authorizes `david init` on this repository, also `david validate
 1. All gates green on `development`, plus a fresh `david validate` and `david check` once `david init` exists.
 2. One pull request `development` → `main`; its body is the release notes, the gate output and the list of what was not verified.
 3. Merge with `--no-ff` so the release is one visible merge, tag `vX.Y.Z` on `main`, then merge `main` back into `development`.
-4. A fix to a released version is a patch: branch from the tag, PR to `main`, tag `vX.Y.(Z+1)`, merge back into `development`. Known limitations are written into the release notes, never silently dropped.
+4. A fix to a released version is a patch, and it follows the wave model rather than the tag:
+   1. cut `wave/<N>-<slug>` from `development`;
+   2. every task branches `jms/JMS-<n>-<slug>` from the wave branch and opens its PR **into the wave branch**;
+   3. after every task PR is merged and the full suite is green on the wave, one PR `wave/<N>` → `development`;
+   4. the release PR `development` → `main` is what publishes; `vX.Y.Z` is tagged on that merge commit, never on `development`;
+   5. merge `main` back into `development`.
+
+   Known limitations are written into the release notes, never silently dropped.

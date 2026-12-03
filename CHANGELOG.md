@@ -4,6 +4,58 @@ All notable changes to `go-james`. Versions follow semantic versioning; the
 version a binary reports comes from the build (`-ldflags -X` or the module
 version), never from a constant in the source.
 
+## v1.2.1 — patch (2026-12-03)
+
+Fixes only; no requirement statement was weakened. R27/R28 are clarified (a billed action targets the
+card's instance), R23.3 now names the read side as well, and the read-model criteria keep their
+existing evidence with re-pointed citations.
+
+**Gates at the cut.** `development` at `f76e756` (wave 18 merged, PR #88): `gofmt -l .` empty,
+`go vet ./...` and `go build ./...` pass, `go test -p 1 -count=1 ./...` green in every package except
+the pre-existing `internal/awscli` case listed under Known limits, `go test -race` green in
+`adapter`/`cmd`/`validate`/`status`/`output`, `david validate` 52 files / 0 problems, `david check`
+0 errors / 7 warnings. Both required CI checks passed on the wave PR (#88) before it merged.
+
+One reviewed end-to-end read on the owner's real store, no billed call: `james start <card>
+--region ap-northeast-1` prints a plan naming `instance i-080a2beab250eb953`; v1.2.0 could not resolve
+the card name at all, and the plan it eventually printed named no instance.
+
+### Fixes
+
+- **A billed start or stop now targets the card's own instance**, and the printed plan names the
+  instance id. Fixes a released defect where a region holding one instance was billed whatever card
+  was named. (JMS-75) Commit: `add1be9`.
+- **Billed verbs accept the card reference every read verb accepts** (`id`, stem, file name or
+  `machines/<file>.yaml`); a reference outside the store is refused before any read. (JMS-74) Commit: `e48c375`.
+- **The documented plan step runs.** `--how` defaults to the describe the plan actually performs
+  (aws adapter only) and the required `--region` is documented; PRD §9 step 4, the §10 table and
+  README match the binary. (JMS-74) Commit: `e48c375`.
+- **Read-model:** derived findings carry their card path on `show` and `status`; a priced
+  `status --json` cost row no longer carries an all-empty `finding` object. (JMS-73) Commit: `56b58c4`.
+- **`validate` applies the credential-shape rule to `key_pointer`** (deferred at the v1.2.0 cut). (JMS-66) Commit: `e8c8cc9`.
+- **`david validate` returns to 0 problems:** `docs/features/F9.md` and
+  `docs/supporting/DOC3-docs-index.md` close their front-matter fences. (JMS-71) Commit: `0ed2e5f`.
+- **CONTRIBUTING's patch-branch rule states the wave model** instead of branching from the tag. (JMS-72) Commit: `74a3be8`.
+
+### In scope
+
+Nothing else. The nine enhancement issues filed 2026-12-03 are 1.3.0 scope and are not part of this patch.
+
+### Known limits
+
+- No live `start`/`stop`/`destroy` has been applied on a throwaway instance; the plan gate was
+  exercised read-only (JMS-59, owner-run).
+- The bad-JSON billed-response decision is still open (JMS-62).
+- `internal/awscli TestParseDescribePluginFixture` fails on any host where the `hermes-ops` plugin
+  payload is readable: it parses that live payload and then asserts an instance id hardcoded from the
+  inline copy. CI is green only because the path is absent there. Pre-existing at `6e88f5e`; needs its
+  own card.
+- `set` still accepts a `password=`-shaped `key_pointer` that `validate` now reports, because the
+  shared prefix rule returns false for any value containing `=`. One predicate on both sides is 1.3.0
+  work (recorded in R23's body).
+- The 5 `evidence_level_low` warnings (R4.2, R8.1, R13.1, R13.3, R28.1) and the accepted
+  `agents_block_missing` warning are unchanged by this patch.
+
 ## v1.2.0 — first release (2026-12-02)
 
 `v1.2.0` is the **first tag** in this repository. It contains the planned 1.0.0

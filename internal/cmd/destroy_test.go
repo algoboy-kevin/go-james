@@ -210,6 +210,43 @@ func TestDestroyPlanGateAndSingleWrite(t *testing.T) {
 	}
 }
 
+// TestDestroyPlanDefaultsHowAndApplyRecordsIt is JMS-74's destroy half: an
+// aws card planned with no --how takes the describe the plan performs, and the
+// applied change-log entry carries that source instead of an empty one (an
+// observe entry with no how would make the written card invalid).
+func TestDestroyPlanDefaultsHowAndApplyRecordsIt(t *testing.T) {
+	fx := destroyFixture(t)
+	fx.card.Adapter = "aws"
+	writeCardFile(t, filepath.Join(fx.root, filepath.FromSlash(fx.name)), fx.card, "owner note\n")
+
+	r := okDestroyRunner()
+	a := &destroyCmdAdapter{AWS: adapter.NewAWSWithRunner("default", []string{"us-east-1"}, r), facts: testFacts()}
+	sink := &recordingSink{}
+	deps := destroyDepsFor(fx, sink, a)
+	args := []string{fx.name, "--account", "dev-profile", "--region", "test-region-1"} // no --how
+
+	out, err := runCommand(newDestroyVerbWith(deps), args...)
+	if err != nil {
+		t.Fatalf("plan step without --how: %v", err)
+	}
+	id := planIDFrom(t, out)
+
+	if _, err := runCommand(newDestroyVerbWith(deps), append(args, "--yes", "--plan", id, "--reason", "owner retired the machine")...); err != nil {
+		t.Fatalf("apply with the exact plan: %v", err)
+	}
+	if len(sink.Calls) != 1 {
+		t.Fatalf("writes = %d; want 1", len(sink.Calls))
+	}
+	var card model.Card
+	if _, findings := yamlio.Decode(fx.name, sink.Calls[0].Data, &card); len(findings) != 0 {
+		t.Fatalf("applied card does not decode: %v", findings)
+	}
+	last := card.ChangeLog[len(card.ChangeLog)-1]
+	if !strings.HasPrefix(last.How, "ec2:DescribeInstances") {
+		t.Fatalf("change-log how = %q; want the describe the plan performed", last.How)
+	}
+}
+
 // TestDestroyExactArgvAndProviderID proves the card's provider id, and only
 // that id, reaches the one terminate-instances argv through the seam.
 func TestDestroyExactArgvAndProviderID(t *testing.T) {

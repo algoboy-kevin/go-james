@@ -42,6 +42,10 @@ type PlanInputs struct {
 	// Observation holds the observed facts and the read that saw them. Fact
 	// order is not part of the id because facts are held in a map.
 	Observation Observation
+	// InstanceID is display-only: the instance the billed action targets. It
+	// is deliberately excluded from PlanID so an existing id stays
+	// byte-identical (goldenPlanID); only the printed summary names it.
+	InstanceID string
 }
 
 // Additional refusal codes for the two fields that make a plan name exactly
@@ -167,9 +171,10 @@ func PlanID(in PlanInputs) (string, error) {
 
 // BuildPlan returns the printed first step of a billed action. It is pure:
 // the id comes from PlanID, the summary is rendered only from names (operation,
-// card id, adapter, account name and region ids), never from an observed fact
-// value or a proposed change value, and every slice is copied defensively.
-// The owner must still confirm the returned id with --yes --plan <id>.
+// card id, adapter, account name, region ids and the display-only instance
+// id), never from an observed fact value or a proposed change value, and every
+// slice is copied defensively. The owner must still confirm the returned id
+// with --yes --plan <id>.
 func BuildPlan(in PlanInputs) (Plan, error) {
 	id, err := PlanID(in)
 	if err != nil {
@@ -179,6 +184,11 @@ func BuildPlan(in PlanInputs) (Plan, error) {
 		" on adapter " + in.Adapter +
 		" account " + strings.TrimSpace(in.Account) +
 		" regions " + strings.Join(in.Regions, ",")
+	// The instance id is a name in the printed plan only. It is not hashed:
+	// adding it to PlanID would invalidate every plan id already printed.
+	if id := strings.TrimSpace(in.InstanceID); id != "" {
+		summary += " instance " + id
+	}
 	return Plan{
 		ID:        id,
 		Operation: in.Operation,
