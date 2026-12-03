@@ -13,12 +13,12 @@ criteria:
     text: "a billed action prints a plan with an id"
     state: passed
     evidence_level: unit
-    evidence: "\"if printed != expected {\" -- internal/cmd/plan_test.go:605"
+    evidence: "\"if printed != expected {\" -- internal/cmd/plan_test.go:610"
   - id: "R8.2"
     text: "applying requires `--yes` and that exact id"
     state: passed
     evidence_level: unit
-    evidence: "\"assertRefused(t, err, \"stale_plan\", sink, a)\" -- internal/cmd/plan_test.go:303"
+    evidence: "\"assertRefused(t, err, \"stale_plan\", sink, a)\" -- internal/cmd/plan_test.go:308"
 body: |
   ## Acceptance
 

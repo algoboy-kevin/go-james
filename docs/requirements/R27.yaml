@@ -28,7 +28,7 @@ criteria:
     text: "a denied start or stop leaves the card byte-identical"
     state: passed
     evidence_level: unit
-    evidence: "\"if !bytes.Equal(before, after) {\" -- internal/cmd/start_test.go:152"
+    evidence: "\"if !bytes.Equal(before, after) {\" -- internal/cmd/start_test.go:156"
 body: |
   ## Acceptance
 
