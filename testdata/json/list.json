@@ -1,1 +1,1 @@
-{"schema":1,"command":"list","ok":true,"cards":[{"id":"fixture","name":"fixture","adapter":"aws","state":"active","cost_per_day":"2.40"}],"findings":[]}
+{"schema":1,"command":"list","ok":true,"cards":[{"id":"fixture","name":"fixture","adapter":"aws","state":"active","account":"dev-profile","region":"us-east-1","path":"machines/fixture.yaml","cost_per_day":"2.40","stale":false}],"findings":[]}
