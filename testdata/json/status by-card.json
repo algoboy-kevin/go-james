@@ -1,0 +1,1 @@
+{"schema":1,"command":"status by-card","ok":true,"cards":[{"card":"fixture","path":"fixture.yaml","adapter":"aws","account":"fixture-profile","region":"us-east-1","state":"active","per_day":"2.40","stale":false,"findings":[]}],"findings":[],"next":{"code":"fixture_code","reason":"fixture reason","files":["fixture"],"steps":["fixture step"]}}

@@ -33,6 +33,7 @@ body: |
   | show | schema, command, ok, card, body, section, cost_per_day, findings | `internal/output/contract.go`, `testdata/json/show.json` |
   | ssh | schema, command, ok, argv, host, port, user, key_path | `internal/output/contract.go`, `testdata/json/ssh.json` |
   | status | schema, command, ok, total, counts, costs, stale, mismatches, findings, derived_findings, next | `internal/output/contract.go`, `testdata/json/status.json` |
+  | status by-card | schema, command, ok, cards, findings, next | `internal/output/contract.go`, `testdata/json/status by-card.json` |
   | sync | schema, command, ok, adapter, account, regions, max_age, proposals, skipped, findings | `internal/output/contract.go`, `testdata/json/sync.json` |
   | tunnel | schema, command, ok, argv, host, port, user, key_path, forward | `internal/output/contract.go`, `testdata/json/tunnel.json` |
   | validate | schema, command, ok, findings | `internal/output/contract.go`, `testdata/json/validate.json` |

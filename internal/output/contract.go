@@ -68,6 +68,10 @@ func Registry() Contract {
 			"total", "counts", "costs", "stale", "mismatches",
 			"findings", "derived_findings", "next",
 		}},
+		// One row per card, selected by the --by-card flag on `status`. The
+		// registry names the wire surface, not the flag spelling: the envelope
+		// header prints "status by-card".
+		{Name: "status by-card", Fields: []string{"cards", "findings", "next"}},
 		{Name: "sync", Fields: []string{
 			"adapter", "account", "regions", "max_age",
 			"proposals", "skipped", "findings",
