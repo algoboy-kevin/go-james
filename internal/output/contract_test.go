@@ -164,46 +164,71 @@ type sampleStatusByCardRow struct {
 	Findings []output.Finding `json:"findings"`
 }
 
-// sampleCard mirrors model.Card's encoding. Card carries yaml tags only, so
-// encoding/json prints its Go field names; the struct below keeps those keys
-// so the golden is what a real card actually produces.
+// sampleCard mirrors internal/cmd.showCard's local JSON projection: a Go-name
+// payload would have meant model.Card was marshalled directly, so every key is
+// the snake_case spelling a card uses on disk, and the optional sections are
+// null rather than absent (JMS-83).
 type sampleCard struct {
-	ID        string         `json:"ID"`
-	Name      string         `json:"Name"`
-	Adapter   string         `json:"Adapter"`
-	Declared  sampleDeclared `json:"Declared"`
-	Observed  sampleObserved `json:"Observed"`
-	ChangeLog []sampleChange `json:"ChangeLog"`
+	ID           string              `json:"id"`
+	Name         string              `json:"name"`
+	Adapter      string              `json:"adapter"`
+	Declared     sampleDeclared      `json:"declared"`
+	Observed     sampleObserved      `json:"observed"`
+	Watch        *sampleWatch        `json:"watch"`
+	Scope        *sampleScope        `json:"scope"`
+	Incarnations []sampleIncarnation `json:"incarnations"`
+	ChangeLog    []sampleChange      `json:"change_log"`
 }
 
 type sampleDeclared struct {
-	Purpose      string `json:"Purpose"`
-	Notes        string `json:"Notes"`
-	Keep         bool   `json:"Keep"`
-	KeyPointer   string `json:"KeyPointer"`
-	LoginUser    string `json:"LoginUser"`
-	Port         int    `json:"Port"`
-	Route        string `json:"Route"`
-	HourlyRate   string `json:"HourlyRate"`
-	MonthlyRate  string `json:"MonthlyRate"`
-	RateSource   string `json:"RateSource"`
-	DesiredBuild string `json:"DesiredBuild"`
+	Purpose      string `json:"purpose"`
+	Notes        string `json:"notes"`
+	Keep         bool   `json:"keep"`
+	KeyPointer   string `json:"key_pointer"`
+	LoginUser    string `json:"login_user"`
+	Port         int    `json:"port"`
+	Route        string `json:"route"`
+	HourlyRate   string `json:"hourly_rate"`
+	MonthlyRate  string `json:"monthly_rate"`
+	RateSource   string `json:"rate_source"`
+	DesiredBuild string `json:"desired_build"`
 }
 
 type sampleObserved struct {
-	State        string `json:"State"`
-	Address      string `json:"Address"`
-	Size         string `json:"Size"`
-	Specs        string `json:"Specs"`
-	RunningBuild string `json:"RunningBuild"`
-	ProviderID   string `json:"ProviderID"`
+	State        string `json:"state"`
+	Address      string `json:"address"`
+	Size         string `json:"size"`
+	Specs        string `json:"specs"`
+	RunningBuild string `json:"running_build"`
+	ProviderID   string `json:"provider_id"`
+}
+
+// sampleWatch mirrors the declared watch block; nil renders null.
+type sampleWatch struct {
+	Paths     []string `json:"paths"`
+	Processes []string `json:"processes"`
+	Services  []string `json:"services"`
+	Freshness string   `json:"freshness"`
+}
+
+// sampleScope mirrors the card's creation scope; nil renders null for a card
+// that predates v1.3.0 and cannot say where it lives.
+type sampleScope struct {
+	Account string `json:"account"`
+	Region  string `json:"region"`
+}
+
+// sampleIncarnation mirrors one provider incarnation on the wire.
+type sampleIncarnation struct {
+	N          int    `json:"n"`
+	ProviderID string `json:"provider_id"`
 }
 
 type sampleChange struct {
-	Field string `json:"Field"`
-	Verb  string `json:"Verb"`
-	How   string `json:"How,omitempty"`
-	At    string `json:"At,omitempty"`
+	Field string `json:"field"`
+	Verb  string `json:"verb"`
+	How   string `json:"how"`
+	At    string `json:"at"`
 }
 
 // sampleCount mirrors status.CountRow's JSON shape.
@@ -240,8 +265,10 @@ func sampleCardValue() sampleCard {
 			RateSource: "manual",
 			HourlyRate: "0.10",
 		},
-		Observed:  sampleObserved{State: "active"},
-		ChangeLog: []sampleChange{{Field: "state", Verb: "observe", How: "fixture"}},
+		Observed:     sampleObserved{State: "active"},
+		Scope:        &sampleScope{Account: "fixture-profile", Region: "us-east-1"},
+		Incarnations: []sampleIncarnation{{N: 1, ProviderID: "i-fixture"}},
+		ChangeLog:    []sampleChange{{Field: "state", Verb: "observe", How: "fixture"}},
 	}
 }
 
