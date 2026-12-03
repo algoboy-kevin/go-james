@@ -73,14 +73,18 @@ func sampleFinding() output.Finding {
 }
 
 // sampleListRow mirrors internal/cmd.listRow's JSON shape (id, name, adapter,
-// state, cost_per_day) so the golden shows the member order a real card row
-// carries.
+// state, account, region, path, cost_per_day, stale) so the golden shows the
+// member order a real card row carries (JMS-82).
 type sampleListRow struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
 	Adapter    string `json:"adapter"`
 	State      string `json:"state"`
+	Account    string `json:"account"`
+	Region     string `json:"region"`
+	Path       string `json:"path"`
 	CostPerDay string `json:"cost_per_day"`
+	Stale      bool   `json:"stale"`
 }
 
 // sampleCatalogRow mirrors internal/cmd.catalogSpecRow: the spec identity,
@@ -318,7 +322,7 @@ func contractSamples() []sampleCase {
 		{
 			verb: "list", ok: true,
 			payload: []output.Field{
-				{Name: "cards", Value: []sampleListRow{{ID: "fixture", Name: "fixture", Adapter: "aws", State: "active", CostPerDay: "2.40"}}},
+				{Name: "cards", Value: []sampleListRow{{ID: "fixture", Name: "fixture", Adapter: "aws", State: "active", Account: "dev-profile", Region: "us-east-1", Path: "machines/fixture.yaml", CostPerDay: "2.40", Stale: false}}},
 				{Name: "findings", Value: []output.Finding{}},
 			},
 		},
