@@ -143,6 +143,15 @@ type fixture struct {
 	card  model.Card
 }
 
+// scopedAccount and scopedRegion are the account and region every billed
+// fixture card records in its creation-time scope. baseArgs passes the same
+// pair, so a fixture card is billed exactly where it says it lives (v1.3.0
+// W-1, JMS-79); a case that wants a contradiction passes something else.
+const (
+	scopedAccount = "dev-profile"
+	scopedRegion  = "test-region-1"
+)
+
 func newActionFixture(t *testing.T, state string) fixture {
 	t.Helper()
 	root := t.TempDir()
@@ -152,6 +161,9 @@ func newActionFixture(t *testing.T, state string) fixture {
 	}
 	card := model.Card{
 		ID: "jms-1", Name: "test-card", Adapter: "fake",
+		// The scope is what a billed verb resolves its account and region
+		// from; without it the verb refuses provider_scope_missing.
+		Scope: &model.Scope{Account: scopedAccount, Region: scopedRegion},
 		Observed: model.ObservedFields{
 			State: state, Address: "198.51.100.10", Size: "t2.micro",
 			Specs: "1 vCPU / 1 GiB", RunningBuild: "james-0.9.0", ProviderID: "i-test-1",
@@ -162,6 +174,56 @@ func newActionFixture(t *testing.T, state string) fixture {
 	}
 	writeCardFile(t, filepath.Join(root, filepath.FromSlash(name)), card, "owner note\n")
 	return fixture{store: dirStore{root: root}, root: root, name: name, card: card}
+}
+
+// setFixtureScope rewrites the fixture card's creation-time scope in the test
+// store. A scope is immutable through the verbs, but a store can still hold a
+// card written earlier, and the plan id must follow what the card now says.
+func setFixtureScope(t *testing.T, fx fixture, account, region string) {
+	t.Helper()
+	data, err := fx.store.Read(fx.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var card model.Card
+	body, findings := yamlio.Decode(fx.name, data, &card)
+	if len(findings) != 0 {
+		t.Fatalf("fixture does not decode: %v", findings)
+	}
+	card.Scope = &model.Scope{Account: account, Region: region}
+	writeCardFile(t, filepath.Join(fx.root, filepath.FromSlash(fx.name)), card, string(body))
+}
+
+// clearFixtureScope rewrites the fixture card so it carries no scope block,
+// the shape a v1.2.1 card has: a billed verb must refuse it (D-4).
+func clearFixtureScope(t *testing.T, fx fixture) {
+	t.Helper()
+	data, err := fx.store.Read(fx.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var card model.Card
+	body, findings := yamlio.Decode(fx.name, data, &card)
+	if len(findings) != 0 {
+		t.Fatalf("fixture does not decode: %v", findings)
+	}
+	card.Scope = nil
+	writeCardFile(t, filepath.Join(fx.root, filepath.FromSlash(fx.name)), card, string(body))
+}
+
+// noFactoryDeps wires a store and sink with a factory that fails the test if
+// it is ever called: a refusal that promises "before any provider call" can
+// only prove it if the seam itself is armed.
+func noFactoryDeps(t *testing.T, fx fixture, sink writeSink) ActionDeps {
+	t.Helper()
+	return ActionDeps{
+		Store: fx.store, Sink: sink,
+		NewAdapter: func(name, account string, regions []string) (adapter.Adapter, error) {
+			t.Fatalf("adapter factory called for %q (account %q, regions %q); a scope refusal must precede it", name, account, regions)
+			return nil, errors.New("unreachable")
+		},
+		At: "2026-12-01T12:00:00Z",
+	}
 }
 
 func writeCardFile(t *testing.T, path string, card model.Card, body string) {
@@ -363,24 +425,32 @@ func TestStalePlanRefused(t *testing.T) {
 		},
 		{
 			name: "account changed",
+			mutate: func(t *testing.T, fx fixture, a *testAdapter) {
+				// The account reaches the plan id through the card's scope
+				// (D-5), so the store is rewritten to a card that lives in
+				// another account rather than passing a contradicting flag,
+				// which is now a scope_mismatch refusal.
+				setFixtureScope(t, fx, "other-profile", scopedRegion)
+			},
 			apply: func(fx fixture, id string) []string {
-				return []string{fx.name, "--account", "other-profile", "--region", "test-region-1",
-					"--how", "fake list instances", "--yes", "--plan", id}
+				return []string{fx.name, "--how", "fake list instances", "--yes", "--plan", id}
 			},
 			verb: NewStartVerb,
 			fresh: func(fx fixture) []string {
-				return []string{fx.name, "--account", "other-profile", "--region", "test-region-1", "--how", "fake list instances"}
+				return []string{fx.name, "--how", "fake list instances"}
 			},
 		},
 		{
 			name: "regions changed",
+			mutate: func(t *testing.T, fx fixture, a *testAdapter) {
+				setFixtureScope(t, fx, scopedAccount, "test-region-2")
+			},
 			apply: func(fx fixture, id string) []string {
-				return []string{fx.name, "--account", "dev-profile", "--region", "test-region-2",
-					"--how", "fake list instances", "--yes", "--plan", id}
+				return []string{fx.name, "--how", "fake list instances", "--yes", "--plan", id}
 			},
 			verb: NewStartVerb,
 			fresh: func(fx fixture) []string {
-				return []string{fx.name, "--account", "dev-profile", "--region", "test-region-2", "--how", "fake list instances"}
+				return []string{fx.name, "--how", "fake list instances"}
 			},
 		},
 		{
@@ -780,5 +850,182 @@ func TestCatalogRegisteredOnRoot(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "set-price") || !strings.Contains(out.String(), "refresh") {
 		t.Errorf("catalog help = %q; want the subcommand list", out.String())
+	}
+}
+
+// --- JMS-79: a billed verb bills the card's creation-time scope. ---
+
+// TestScopedCardBillsFromItsScope is W-1/D-4's happy path: a card that records
+// its scope is planned and applied with no --account and no --region at all,
+// the printed plan names the scope's account and region plus the card's
+// instance, and applying that exact id writes exactly one change-log entry
+// through the single file write.
+func TestScopedCardBillsFromItsScope(t *testing.T) {
+	fx := newActionFixture(t, "stopped")
+	a := &testAdapter{facts: testFacts()}
+	sink := &fileSink{root: fx.root}
+	deps := depsFor(fx, sink, a)
+	// No --account and no --region: the card's scope is the only source.
+	args := []string{fx.name, "--how", "fake list instances"}
+
+	out, err := runCommand(NewStartVerb(deps), args...)
+	if err != nil {
+		t.Fatalf("plan step from the card's scope alone: %v", err)
+	}
+	for _, want := range []string{"account " + scopedAccount, "regions " + scopedRegion, "instance i-test-1"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("plan output %q does not name %q", out, want)
+		}
+	}
+	id := planIDFrom(t, out)
+	if len(sink.Calls) != 0 || a.writes != 0 {
+		t.Fatalf("plan step wrote %d file(s) and billed %d time(s); want 0,0", len(sink.Calls), a.writes)
+	}
+
+	if _, err := runCommand(NewStartVerb(deps), append(args, "--yes", "--plan", id)...); err != nil {
+		t.Fatalf("apply the exact scoped plan: %v", err)
+	}
+	if len(sink.Calls) != 1 || a.writes != 1 {
+		t.Fatalf("apply: file writes=%d adapter writes=%d; want 1,1", len(sink.Calls), a.writes)
+	}
+	applied, err := fx.store.Read(fx.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var card model.Card
+	if _, findings := yamlio.Decode(fx.name, applied, &card); len(findings) != 0 {
+		t.Fatalf("applied card does not decode: %v", findings)
+	}
+	if len(card.ChangeLog) != len(fx.card.ChangeLog)+1 {
+		t.Fatalf("change log has %d entries; want exactly one more than %d", len(card.ChangeLog), len(fx.card.ChangeLog))
+	}
+	if got := card.ChangeLog[len(card.ChangeLog)-1]; got.Field != "observed.state" || got.How != "fake list instances" {
+		t.Fatalf("appended change entry = %+v; want observed.state with the plan's --how", got)
+	}
+	// The scope is creation-time only: a billed verb never rewrites it.
+	if card.Scope == nil || card.Scope.Account != scopedAccount || card.Scope.Region != scopedRegion {
+		t.Fatalf("applied card scope = %+v; want the unchanged (%q, %q)", card.Scope, scopedAccount, scopedRegion)
+	}
+}
+
+// TestScopeMismatchRefused pins the contradiction gate: an --account or
+// --region that differs from the card's scope refuses with scope_mismatch,
+// which names the card and the conflicting flag, never the caller's typed
+// value. The adapter factory is armed to fail the test, so the refusal is
+// proved to happen before any provider call, and the card bytes are unchanged.
+func TestScopeMismatchRefused(t *testing.T) {
+	cases := []struct {
+		name  string
+		args  []string
+		field string
+		typed string
+	}{
+		{"account", []string{"--account", "other-profile"}, adapter.AccountFlag, "other-profile"},
+		{"region", []string{"--region", "test-region-2"}, adapter.RegionFlag, "test-region-2"},
+		{"one of two regions", []string{"--region", scopedRegion, "--region", "test-region-2"}, adapter.RegionFlag, "test-region-2"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newActionFixture(t, "stopped")
+			before, err := fx.store.Read(fx.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sink := &recordingSink{}
+			deps := noFactoryDeps(t, fx, sink)
+
+			args := append([]string{fx.name, "--how", "fake list instances"}, tc.args...)
+			out, err := runCommand(NewStartVerb(deps), args...)
+			if err == nil {
+				t.Fatalf("a contradicting %s was accepted: %q", tc.field, out)
+			}
+			var refusal *actionRefusal
+			if !errors.As(err, &refusal) {
+				t.Fatalf("error %T = %v; want the shared refusal shape", err, err)
+			}
+			if refusal.refusal.Code != "scope_mismatch" {
+				t.Fatalf("refusal code = %q; want scope_mismatch", refusal.refusal.Code)
+			}
+			if refusal.refusal.Field != tc.field {
+				t.Fatalf("refusal field = %q; want the conflicting flag %q", refusal.refusal.Field, tc.field)
+			}
+			if !strings.Contains(refusal.refusal.Message, "jms-1") {
+				t.Fatalf("refusal message %q does not name the card", refusal.refusal.Message)
+			}
+			if strings.Contains(err.Error(), tc.typed) {
+				t.Fatalf("refusal %q echoed the caller's typed value %q", err.Error(), tc.typed)
+			}
+			if planIDPattern.MatchString(out) {
+				t.Fatalf("a refused plan printed an id: %q", out)
+			}
+			if len(sink.Calls) != 0 {
+				t.Fatalf("refusal wrote %d time(s); want 0", len(sink.Calls))
+			}
+			after, err := fx.store.Read(fx.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(before, after) {
+				t.Fatal("refusal changed the card bytes")
+			}
+		})
+	}
+}
+
+// TestProviderScopeMissingRefused is D-4: a card that was never initialized
+// has no account and no region, and every billed verb refuses it with
+// provider_scope_missing before a provider exists, before a plan is printed
+// and before a byte is written. The fix names the one-time JMS-87 adopt path.
+// start, stop and sync --apply are all driven because they share prepareAction.
+func TestProviderScopeMissingRefused(t *testing.T) {
+	verbs := []struct {
+		name string
+		verb func(ActionDeps) *cobra.Command
+	}{
+		{"start", NewStartVerb},
+		{"stop", NewStopVerb},
+		{"sync apply", NewSyncApplyVerb},
+	}
+	for _, tc := range verbs {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newActionFixture(t, "stopped")
+			clearFixtureScope(t, fx)
+			before, err := fx.store.Read(fx.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sink := &recordingSink{}
+			deps := noFactoryDeps(t, fx, sink)
+
+			out, err := runCommand(tc.verb(deps), fx.name, "--how", "fake list instances")
+			if err == nil {
+				t.Fatalf("a scopeless card was billed: %q", out)
+			}
+			var refusal *actionRefusal
+			if !errors.As(err, &refusal) {
+				t.Fatalf("error %T = %v; want the shared refusal shape", err, err)
+			}
+			if refusal.refusal.Code != "provider_scope_missing" {
+				t.Fatalf("refusal code = %q; want provider_scope_missing", refusal.refusal.Code)
+			}
+			for _, want := range []string{"james adopt", "--existing jms-1", "--account", "--region"} {
+				if !strings.Contains(refusal.refusal.Fix, want) {
+					t.Fatalf("fix %q does not name %q", refusal.refusal.Fix, want)
+				}
+			}
+			if planIDPattern.MatchString(out) {
+				t.Fatalf("a refused plan printed an id: %q", out)
+			}
+			if len(sink.Calls) != 0 {
+				t.Fatalf("refusal wrote %d time(s); want 0", len(sink.Calls))
+			}
+			after, err := fx.store.Read(fx.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(before, after) {
+				t.Fatal("refusal changed the card bytes")
+			}
+		})
 	}
 }

@@ -396,11 +396,19 @@ func TestBilledVerbsKeepHowRequiredForNonAWS(t *testing.T) {
 	}
 }
 
-// TestBilledVerbsStillRequireRegion proves the defaulted source does not weaken
-// the aws read gate: with no --region the aws adapter still refuses with its
-// stable aws_region_required code, before any process runs.
-func TestBilledVerbsStillRequireRegion(t *testing.T) {
-	fx := fixtureWithAdapter(t, "aws")
+// TestBilledVerbsTakeRegionFromScope is the v1.3.0 successor of the v1.2.1
+// `aws_region_required` assertion (W-1, JMS-79). A billed verb no longer
+// retypes --region: the card's creation-time scope supplies the account and
+// the region, so the describe the plan performs must name the card's own
+// region, and a card with no scope is refused before any process exists. It is
+// the stricter check of the two: the old test proved a flag was required, this
+// one proves the card's recorded region reaches the provider argv. The aws
+// adapter's own no-region refusal is still covered by
+// TestStack_RequiresRegion (adapter) and TestDestroyRegionGuardNoPlan (cmd).
+func TestBilledVerbsTakeRegionFromScope(t *testing.T) {
+	fx := lifecycleFixture(t, "active")
+	fx.card.Adapter = "aws"
+	writeCardFile(t, filepath.Join(fx.root, filepath.FromSlash(fx.name)), fx.card, "owner note\n")
 	r := &deniedLifecycleRunner{}
 	deps := ActionDeps{
 		Store: fx.store, Sink: &recordingSink{},
@@ -410,16 +418,39 @@ func TestBilledVerbsStillRequireRegion(t *testing.T) {
 		At: "2026-12-01T12:00:00Z",
 	}
 
-	_, err := runCommand(NewStopVerb(deps), fx.name, "--account", "dev-profile")
+	// No --account and no --region: the card's scope is the only source.
+	out, err := runCommand(NewStopVerb(deps), fx.name)
+	if err != nil {
+		t.Fatalf("plan from the card's scope alone: %v", err)
+	}
+	if !strings.Contains(out, "account "+scopedAccount) || !strings.Contains(out, "regions "+scopedRegion) {
+		t.Fatalf("plan %q does not name the card's scope (%q, %q)", out, scopedAccount, scopedRegion)
+	}
+	planIDFrom(t, out)
+	if len(r.calls) != 1 {
+		t.Fatalf("provider calls = %d; want exactly the one describe", len(r.calls))
+	}
+	if got := strings.Join(r.calls[0].Args, " "); !strings.Contains(got, "--region "+scopedRegion) {
+		t.Fatalf("describe argv = %q; want the card's scope region %q", got, scopedRegion)
+	}
+	if len(r.billedCalls()) != 0 {
+		t.Fatal("the plan step issued a billed call")
+	}
+
+	// The same verb on a card that never recorded a scope refuses before any
+	// process exists (D-4).
+	clearFixtureScope(t, fx)
+	r.calls = nil
+	_, err = runCommand(NewStopVerb(deps), fx.name)
 	var refusal *actionRefusal
 	if !errors.As(err, &refusal) {
-		t.Fatalf("error %T = %v; want the aws_region_required refusal", err, err)
+		t.Fatalf("error %T = %v; want the provider_scope_missing refusal", err, err)
 	}
-	if refusal.refusal.Code != adapter.RegionRequiredCode {
-		t.Fatalf("code = %q; want %q", refusal.refusal.Code, adapter.RegionRequiredCode)
+	if refusal.refusal.Code != "provider_scope_missing" {
+		t.Fatalf("code = %q; want provider_scope_missing", refusal.refusal.Code)
 	}
 	if len(r.calls) != 0 {
-		t.Fatalf("runner calls = %d; want 0 before a region exists", len(r.calls))
+		t.Fatalf("a scopeless card reached the provider %d time(s); want 0", len(r.calls))
 	}
 }
 
