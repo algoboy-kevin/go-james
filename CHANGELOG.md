@@ -4,6 +4,39 @@ All notable changes to `go-james`. Versions follow semantic versioning; the
 version a binary reports comes from the build (`-ldflags -X` or the module
 version), never from a constant in the source.
 
+## v1.2.1 — UNRELEASED
+
+Fixes only. Nothing below is landed: every line stays `Commit: pending` until the wave merges into
+`development`. Wave 18 opened 2026-12-03 on the owner's go.
+
+### Fixes
+
+- **A billed start or stop now targets the card's own instance**, and the printed plan names the
+  instance id. Fixes a released defect where a region holding one instance was billed whatever card
+  was named. (JMS-75) Commit: pending.
+- **Billed verbs accept the card reference every read verb accepts** (`id`, stem, file name or
+  `machines/<file>.yaml`); a reference outside the store is refused before any read. (JMS-74) Commit: pending.
+- **The documented plan step runs.** `--how` defaults to the describe the plan actually performs
+  (aws adapter only) and the required `--region` is documented; PRD §9 step 4, the §10 table and
+  README match the binary. (JMS-74) Commit: pending.
+- **Read-model:** derived findings carry their card path on `show` and `status`; a priced
+  `status --json` cost row no longer carries an all-empty `finding` object. (JMS-73) Commit: pending.
+- **`validate` applies the credential-shape rule to `key_pointer`** (deferred at the v1.2.0 cut). (JMS-66) Commit: pending.
+- **`david validate` returns to 0 problems:** `docs/features/F9.md` and
+  `docs/supporting/DOC3-docs-index.md` close their front-matter fences. (JMS-71) Commit: pending.
+- **CONTRIBUTING's patch-branch rule states the wave model** instead of branching from the tag. (JMS-72) Commit: pending.
+
+### In scope, not yet landed
+
+Nothing else. The nine enhancement issues filed 2026-12-03 are 1.3.0 scope and are not part of this patch.
+
+### Known issues carried from v1.2.0
+
+- No live `start`/`stop`/`destroy` smoke has been run on a throwaway instance (JMS-59, owner-run).
+- The bad-JSON billed-response decision is still open (JMS-62).
+- The 5 `evidence_level_low` warnings (R4.2, R8.1, R13.1, R13.3, R28.1) and the accepted
+  `agents_block_missing` warning are unchanged by this patch.
+
 ## v1.2.0 — first release (2026-12-02)
 
 `v1.2.0` is the **first tag** in this repository. It contains the planned 1.0.0
