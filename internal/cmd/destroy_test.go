@@ -397,7 +397,6 @@ func TestDestroyRegionGuardNoPlan(t *testing.T) {
 		args []string
 		code string
 	}{
-		{"no region", []string{"CARD", "--account", "dev-profile", "--how", "fake list instances"}, adapter.RegionRequiredCode},
 		{"two regions", []string{"CARD", "--account", "dev-profile", "--region", "test-region-1", "--region", "test-region-2", "--how", "fake list instances"}, adapter.RegionAmbiguousCode},
 	}
 	for _, tc := range cases {
@@ -541,5 +540,33 @@ func TestDestroyScopeGateNoCall(t *testing.T) {
 				t.Fatalf("a refused destroy printed a plan id: %q", out)
 			}
 		})
+	}
+}
+
+// TestDestroyUsesScopeRegionWithoutFlag is a parent review fix: a scoped card
+// must not retype --region just to destroy itself.
+func TestDestroyUsesScopeRegionWithoutFlag(t *testing.T) {
+	fx := destroyFixture(t)
+	before, err := fx.store.Read(fx.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := okDestroyRunner()
+	a := &destroyCmdAdapter{AWS: adapter.NewAWSWithRunner("default", []string{"us-east-1"}, r), facts: testFacts()}
+	sink := &recordingSink{}
+	deps := destroyDepsFor(fx, sink, a)
+	out, err := runCommand(newDestroyVerbWith(deps), fx.name, "--how", "fake list instances")
+	if err != nil {
+		t.Fatalf("destroy from the card's scope alone: %v", err)
+	}
+	if !strings.Contains(out, "regions "+scopedRegion) {
+		t.Errorf("plan %q does not name the scoped region %q", out, scopedRegion)
+	}
+	if a.destroyCalls != 0 {
+		t.Fatalf("plan-only destroy made %d billed calls; want zero", a.destroyCalls)
+	}
+	after, err := fx.store.Read(fx.name)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Errorf("a plan-only destroy changed the card: err=%v", err)
 	}
 }

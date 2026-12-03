@@ -96,8 +96,8 @@ func destroyFrontDoorCard(t *testing.T) {
 
 // TestDestroyFrontDoorGate proves registration did not weaken the A9 gate:
 // through the real root, a first step still prints a plan with zero writes,
-// applying it without --reason is refused, and zero or several regions are
-// refused before a plan exists. The fake adapter makes no live call.
+// applying it without --reason is refused, several regions are refused, and
+// zero regions resolve from the card scope. The fake adapter makes no live call.
 func TestDestroyFrontDoorGate(t *testing.T) {
 	destroyFrontDoorCard(t)
 	const cardName = "machines/jms-1.yaml"
@@ -126,7 +126,6 @@ func TestDestroyFrontDoorGate(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"no region", []string{"destroy", cardName, "--account", "dev-profile", "--how", "fake list droplets"}, "a destroy needs the one region the plan named"},
 		{"two regions", []string{"destroy", cardName, "--account", "dev-profile", "--region", "test-region-1", "--region", "test-region-2", "--how", "fake list droplets"}, "a destroy targets exactly one region"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -139,6 +138,11 @@ func TestDestroyFrontDoorGate(t *testing.T) {
 				t.Errorf("a refused destroy printed a plan id: %q", stdout.String())
 			}
 		})
+	}
+	var scopedStdout, scopedStderr bytes.Buffer
+	code = Execute([]string{"destroy", cardName, "--account", "dev-profile", "--how", "fake list droplets"}, &scopedStdout, &scopedStderr)
+	if code != ExitOK || !strings.Contains(scopedStdout.String(), "regions test-region-1") {
+		t.Errorf("no --region: exit %d, stdout=%q stderr=%q; want a plan naming the scoped region", code, scopedStdout.String(), scopedStderr.String())
 	}
 }
 
