@@ -89,4 +89,11 @@ After the owner authorizes `david init` on this repository, also `david validate
 1. All gates green on `development`, plus a fresh `david validate` and `david check` once `david init` exists.
 2. One pull request `development` → `main`; its body is the release notes, the gate output and the list of what was not verified.
 3. Merge with `--no-ff` so the release is one visible merge, tag `vX.Y.Z` on `main`, then merge `main` back into `development`.
-4. A fix to a released version is a patch: branch from the tag, PR to `main`, tag `vX.Y.(Z+1)`, merge back into `development`. Known limitations are written into the release notes, never silently dropped.
+4. A fix to a released version is a patch, and it follows the wave model rather than the tag:
+   1. cut `wave/<N>-<slug>` from `development`;
+   2. every task branches `jms/JMS-<n>-<slug>` from the wave branch and opens its PR **into the wave branch**;
+   3. after every task PR is merged and the full suite is green on the wave, one PR `wave/<N>` → `development`;
+   4. the release PR `development` → `main` is what publishes; `vX.Y.Z` is tagged on that merge commit, never on `development`;
+   5. merge `main` back into `development`.
+
+   Known limitations are written into the release notes, never silently dropped.
