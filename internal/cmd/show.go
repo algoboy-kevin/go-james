@@ -7,12 +7,14 @@ package cmd
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/algoboy-kevin/go-james/internal/gates"
 	"github.com/algoboy-kevin/go-james/internal/model"
+	"github.com/algoboy-kevin/go-james/internal/next"
 	"github.com/algoboy-kevin/go-james/internal/output"
 	"github.com/algoboy-kevin/go-james/internal/runner"
 	"github.com/algoboy-kevin/go-james/internal/status"
@@ -96,12 +98,13 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string, probeRunner runner.
 	}
 
 	cost := derivedCost(item.name, item.card)
-	sectionResult := status.Derive(item.card, watchFacts(item.card, probeRunner), deps.Now())
+	now := deps.Now()
+	sectionResult := status.Derive(item.card, watchFacts(item.card, probeRunner), now)
 	sectionResult.Card = item.name
 	sectionResult.Findings = status.WithCard(item.name, sectionResult.Findings)
+	allFindings := append(append([]model.Finding(nil), findings...), sectionResult.Findings...)
 	if asJSON {
 		ok := len(findings) == 0 && cost.Finding.Code == ""
-		allFindings := append(append([]model.Finding(nil), findings...), sectionResult.Findings...)
 		var refusal any
 		if !ok {
 			f := findings
@@ -111,7 +114,7 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string, probeRunner runner.
 			refusal = showRefusal(f[0])
 		}
 		if err := emitEnvelope(c, "show", ok, refusal, 1,
-			output.Field{Name: "card", Value: item.card},
+			output.Field{Name: "card", Value: newShowCard(item.card)},
 			output.Field{Name: "body", Value: string(item.body)},
 			output.Field{Name: "section", Value: section},
 			output.Field{Name: "cost_per_day", Value: cost.PerDay},
@@ -135,9 +138,12 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string, probeRunner runner.
 			}
 			fmt.Fprint(c.OutOrStdout(), text)
 		default:
-			fmt.Fprintf(c.OutOrStdout(), "id: %s\nname: %s\nadapter: %s\nstate: %s\ncost/day: %s\n",
+			action := showNextAction(deps, item, now)
+			fmt.Fprintf(c.OutOrStdout(), "id: %s\nname: %s\nadapter: %s\nstate: %s\naddress: %s\ncost/day: %s\n",
 				item.card.ID, item.card.Name, item.card.Adapter,
-				item.card.Observed.State, cost.PerDay)
+				item.card.Observed.State, showKnownValue(item.card.Observed.Address), cost.PerDay)
+			fmt.Fprintf(c.OutOrStdout(), "next: %s: %s\n", action.Code, action.Reason)
+			fmt.Fprintf(c.OutOrStdout(), "last_observed: %s\n", showLastObserved(item.card))
 			fmt.Fprintf(c.OutOrStdout(), "liveness: %s\nfreshness: %s\nservices: %s\n",
 				sectionResult.Liveness, sectionResult.Freshness, strings.Join(sectionResult.Services, ","))
 			for _, f := range sectionResult.Findings {
@@ -152,6 +158,170 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string, probeRunner runner.
 		return &readExit{Code: 1, Message: "show reported one or more findings", Fix: "fix the findings and run show again"}
 	}
 	return nil
+}
+
+// showNextAction is the head's "next" line for one card: the same advice rule
+// and the same store check `status` uses (A7, R14), narrowed to this card's
+// findings. Feeding it the watch section's refusals instead would print "clean"
+// beside them, because next's pinned step table has no watch code and an
+// unranked code always loses the pick: the store check is the input that rule
+// is written for. It reads the store and writes nothing.
+func showNextAction(deps ReadDeps, item listCardRecord, now time.Time) next.Action {
+	checked := gates.Check(gates.Options{
+		Store:  deps.Store,
+		Config: deps.Config,
+		MaxAge: deps.MaxAge,
+		Now:    now,
+	})
+	owned := make([]model.Finding, 0, len(checked.Findings))
+	for _, f := range checked.Findings {
+		if f.Card == item.name {
+			owned = append(owned, f)
+		}
+	}
+	return next.Next(next.Input{Findings: owned, Cards: []string{item.name}})
+}
+
+// showCard is the local JSON projection of one card: the same information the
+// Markdown front matter carries, under the snake_case spellings a card uses on
+// disk. It lives here rather than as json tags on model.Card because those
+// tags are global: they would silently reshape every other JSON surface and
+// land on the A4 ownership reflection checks (JMS-83 ruling). The key set is
+// frozen — including a scopeless card's `scope: null` — so a consumer can decode
+// the documented shape strictly, and absence is never filled with a default.
+type showCard struct {
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Adapter      string            `json:"adapter"`
+	Declared     showDeclared      `json:"declared"`
+	Observed     showObserved      `json:"observed"`
+	Watch        *showWatch        `json:"watch"`
+	Scope        *showScope        `json:"scope"`
+	Incarnations []showIncarnation `json:"incarnations"`
+	ChangeLog    []showChange      `json:"change_log"`
+}
+
+// showDeclared mirrors model.DeclaredFields' stored spellings.
+type showDeclared struct {
+	Purpose      string `json:"purpose"`
+	Notes        string `json:"notes"`
+	Keep         bool   `json:"keep"`
+	KeyPointer   string `json:"key_pointer"`
+	LoginUser    string `json:"login_user"`
+	Port         int    `json:"port"`
+	Route        string `json:"route"`
+	HourlyRate   string `json:"hourly_rate"`
+	MonthlyRate  string `json:"monthly_rate"`
+	RateSource   string `json:"rate_source"`
+	DesiredBuild string `json:"desired_build"`
+}
+
+// showObserved mirrors model.ObservedFields' stored spellings.
+type showObserved struct {
+	State        string `json:"state"`
+	Address      string `json:"address"`
+	Size         string `json:"size"`
+	Specs        string `json:"specs"`
+	RunningBuild string `json:"running_build"`
+	ProviderID   string `json:"provider_id"`
+}
+
+// showWatch mirrors the declared watch block; null when the card has none.
+type showWatch struct {
+	Paths     []string `json:"paths"`
+	Processes []string `json:"processes"`
+	Services  []string `json:"services"`
+	Freshness string   `json:"freshness"`
+}
+
+// showScope mirrors the card's creation scope; null when it predates v1.3.0.
+type showScope struct {
+	Account string `json:"account"`
+	Region  string `json:"region"`
+}
+
+// showIncarnation mirrors one provider incarnation the card has been.
+type showIncarnation struct {
+	N          int    `json:"n"`
+	ProviderID string `json:"provider_id"`
+}
+
+// showChange mirrors one append-only change-log entry.
+type showChange struct {
+	Field string `json:"field"`
+	Verb  string `json:"verb"`
+	How   string `json:"how"`
+	At    string `json:"at"`
+}
+
+// newShowCard projects a decoded card onto the wire. It copies every slice so
+// the envelope can never alias (and so mutate) the decoded card.
+func newShowCard(card model.Card) showCard {
+	out := showCard{
+		ID:      card.ID,
+		Name:    card.Name,
+		Adapter: card.Adapter,
+		Declared: showDeclared{
+			Purpose:      card.Declared.Purpose,
+			Notes:        card.Declared.Notes,
+			Keep:         card.Declared.Keep,
+			KeyPointer:   card.Declared.KeyPointer,
+			LoginUser:    card.Declared.LoginUser,
+			Port:         card.Declared.Port,
+			Route:        card.Declared.Route,
+			HourlyRate:   card.Declared.HourlyRate,
+			MonthlyRate:  card.Declared.MonthlyRate,
+			RateSource:   card.Declared.RateSource,
+			DesiredBuild: card.Declared.DesiredBuild,
+		},
+		Observed: showObserved{
+			State:        card.Observed.State,
+			Address:      card.Observed.Address,
+			Size:         card.Observed.Size,
+			Specs:        card.Observed.Specs,
+			RunningBuild: card.Observed.RunningBuild,
+			ProviderID:   card.Observed.ProviderID,
+		},
+	}
+	if card.Watch != nil {
+		out.Watch = &showWatch{
+			Paths:     append([]string(nil), card.Watch.Paths...),
+			Processes: append([]string(nil), card.Watch.Processes...),
+			Services:  append([]string(nil), card.Watch.Services...),
+			Freshness: card.Watch.Freshness,
+		}
+	}
+	if card.Scope != nil {
+		out.Scope = &showScope{Account: card.Scope.Account, Region: card.Scope.Region}
+	}
+	for _, incarnation := range card.Incarnations {
+		out.Incarnations = append(out.Incarnations, showIncarnation{N: incarnation.N, ProviderID: incarnation.ProviderID})
+	}
+	out.ChangeLog = make([]showChange, 0, len(card.ChangeLog))
+	for _, change := range card.ChangeLog {
+		out.ChangeLog = append(out.ChangeLog, showChange{Field: change.Field, Verb: change.Verb, How: change.How, At: change.At})
+	}
+	return out
+}
+
+// showKnownValue prints a fact the card actually carries. An absent fact is
+// the word "unknown", never a guessed address, account or region (C-7).
+func showKnownValue(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return "unknown"
+	}
+	return strings.TrimSpace(value)
+}
+
+// showLastObserved returns the newest observe timestamp on the card. It applies
+// the same rule as the stale gate (status lastObservation): only an observe
+// entry with a parseable RFC3339 `at` counts, and the newest wins. An empty
+// result is UNKNOWN, never a guess.
+func showLastObserved(card model.Card) string {
+	if stamp := status.LastObservation(card); stamp != "" {
+		return stamp
+	}
+	return "unknown"
 }
 
 // showSection renders one front-matter section through yaml.Marshal, so it
