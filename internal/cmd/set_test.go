@@ -431,7 +431,7 @@ func TestR23RefusesCredentialValues(t *testing.T) {
 	const pem = "-----BEGIN OPENSSH PRIVATE KEY-----\nbXllaw-example\n-----END OPENSSH PRIVATE KEY-----"
 	const inline = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7EXAMPLEEXAMPLEEXAMPLE"
 	const token = "AKIAABCDEFGHIJKLMNOP"
-	if !adapter.SecretShaped(pem) || !inlineKeyShaped(inline) || !adapter.SecretShaped(token) {
+	if !adapter.SecretShaped(pem) || !model.CredentialMaterialShaped(inline) || !adapter.SecretShaped(token) {
 		t.Fatal("a test value is not credential-shaped; the refusals below would prove nothing")
 	}
 	cases := []struct {
@@ -445,6 +445,11 @@ func TestR23RefusesCredentialValues(t *testing.T) {
 		{"token_route", "route", "ghp_abcdefghijklmnopqrstuvwxyz0123456789"},
 		{"user_at_host_route", "route", "ops@203.0.113.10"},
 		{"token_port", "port", token},
+		// JMS-85: an inline assignment is a credential, not a relative path,
+		// even though the shared adapter prefix rule lets "=" through so a
+		// path stays usable. `validate` already reports this shape at
+		// declared.key_pointer; `set` must refuse exactly the same values.
+		{"password_assignment_key_pointer", "key_pointer", "password=hunter2-not-a-path"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

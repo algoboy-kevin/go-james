@@ -153,29 +153,18 @@ type setProblem struct {
 
 func (e *setProblem) Error() string { return e.Message }
 
-// inlineKeyShaped catches key material the shared adapter guard can miss,
-// e.g. an inline ssh key whose blob contains slashes and dots. These are
-// patterns, never credential values.
-func inlineKeyShaped(value string) bool {
-	for _, marker := range []string{"-----BEGIN", "PRIVATE KEY", "ssh-rsa ", "ssh-ed25519 ", "ecdsa-sha2-"} {
-		if strings.Contains(value, marker) {
-			return true
-		}
-	}
-	return false
-}
-
 // credentialRefusal is the R23.3 gate for the four declared connection
-// fields. It reuses the existing stable secret code so a credential value is
-// refused identically everywhere, and never echoes the value in the finding.
+// fields. It uses the shared composed predicate in internal/model, the same
+// one `validate` reports a hand-edited card with, so the two surfaces cannot
+// drift, and never echoes the value in the finding.
 func credentialRefusal(name, value string) *setProblem {
 	v := strings.TrimSpace(value)
-	shaped := adapter.SecretShaped(v) || inlineKeyShaped(v)
-	// "user@host" carries an inline login or credential; a pointer names a
-	// path, so that shape is refused in every field but a port (which must
-	// be a number).
-	if name != "port" && strings.Contains(v, "@") {
-		shaped = true
+	shaped := model.CredentialShaped(v)
+	// A port is a number, so "@" there is never an inline login: that field
+	// uses the rule without the user@host arm, while every other credential
+	// shape still refuses.
+	if name == "port" {
+		shaped = model.CredentialMaterialShaped(v)
 	}
 	if !shaped {
 		return nil
