@@ -4,10 +4,21 @@ All notable changes to `go-james`. Versions follow semantic versioning; the
 version a binary reports comes from the build (`-ldflags -X` or the module
 version), never from a constant in the source.
 
-## v1.2.1 — UNRELEASED
+## v1.2.1 — patch (2026-12-03)
 
-Fixes only. Every fix below carries its task commit; the wave merged into `development` on the
-owner's go (2026-12-03).
+Fixes only; no requirement statement was weakened. R27/R28 are clarified (a billed action targets the
+card's instance), R23.3 now names the read side as well, and the read-model criteria keep their
+existing evidence with re-pointed citations.
+
+**Gates at the cut.** `development` at `f76e756` (wave 18 merged, PR #88): `gofmt -l .` empty,
+`go vet ./...` and `go build ./...` pass, `go test -p 1 -count=1 ./...` green in every package except
+the pre-existing `internal/awscli` case listed under Known limits, `go test -race` green in
+`adapter`/`cmd`/`validate`/`status`/`output`, `david validate` 52 files / 0 problems, `david check`
+0 errors / 7 warnings. Both required CI checks passed on the wave PR (#88) before it merged.
+
+One reviewed end-to-end read on the owner's real store, no billed call: `james start <card>
+--region ap-northeast-1` prints a plan naming `instance i-080a2beab250eb953`; v1.2.0 could not resolve
+the card name at all, and the plan it eventually printed named no instance.
 
 ### Fixes
 
@@ -26,14 +37,22 @@ owner's go (2026-12-03).
   `docs/supporting/DOC3-docs-index.md` close their front-matter fences. (JMS-71) Commit: `0ed2e5f`.
 - **CONTRIBUTING's patch-branch rule states the wave model** instead of branching from the tag. (JMS-72) Commit: `74a3be8`.
 
-### In scope, not yet landed
+### In scope
 
 Nothing else. The nine enhancement issues filed 2026-12-03 are 1.3.0 scope and are not part of this patch.
 
-### Known issues carried from v1.2.0
+### Known limits
 
-- No live `start`/`stop`/`destroy` smoke has been run on a throwaway instance (JMS-59, owner-run).
+- No live `start`/`stop`/`destroy` has been applied on a throwaway instance; the plan gate was
+  exercised read-only (JMS-59, owner-run).
 - The bad-JSON billed-response decision is still open (JMS-62).
+- `internal/awscli TestParseDescribePluginFixture` fails on any host where the `hermes-ops` plugin
+  payload is readable: it parses that live payload and then asserts an instance id hardcoded from the
+  inline copy. CI is green only because the path is absent there. Pre-existing at `6e88f5e`; needs its
+  own card.
+- `set` still accepts a `password=`-shaped `key_pointer` that `validate` now reports, because the
+  shared prefix rule returns false for any value containing `=`. One predicate on both sides is 1.3.0
+  work (recorded in R23's body).
 - The 5 `evidence_level_low` warnings (R4.2, R8.1, R13.1, R13.3, R28.1) and the accepted
   `agents_block_missing` warning are unchanged by this patch.
 
