@@ -60,6 +60,9 @@ const (
 	adoptTerminatedCode = "instance_terminated"
 	// adoptReadMismatchCode refuses a read that did not return the asked id.
 	adoptReadMismatchCode = "read_mismatch"
+	// adoptScopeCode refuses an adoption whose card cannot record a truthful
+	// scope: no named account, or not exactly one region (JMS-78).
+	adoptScopeCode = "scope_unresolved"
 )
 
 // adoptFacts is one read of exactly one instance: the card facts the AWS read
@@ -144,6 +147,15 @@ func runAdopt(c *cobra.Command, deps AdoptDeps, args []string) error {
 	if err != nil {
 		return err
 	}
+	// JMS-78 (E-2): the written card records the account and region this one
+	// read runs with, so the scope is pinned here — before the read and before
+	// any write. A read that names no single region cannot become a truthful
+	// scope, so it is refused rather than guessed.
+	account = strings.TrimSpace(account)
+	scopeRegion, code, message, fix := adoptScope(account, regions)
+	if code != "" {
+		return refuse(code, message, fix)
+	}
 	if err := adapter.Validate(adapter.ObserveOp, adapter.Options{
 		Account: account, Regions: regions, How: adoptSource(providerID),
 	}); err != nil {
@@ -217,6 +229,7 @@ func runAdopt(c *cobra.Command, deps AdoptDeps, args []string) error {
 		Adapter:   adoptProvider,
 		Declared:  model.DeclaredFields{RateSource: rateSourceManual},
 		Observed:  model.ObservedFields{},
+		Scope:     scopeFor(account, scopeRegion),
 		ChangeLog: []model.Change{},
 	}
 	for _, field := range adoptObservedFields() {
@@ -268,6 +281,25 @@ func adoptNameFor(override, tag string) (name, code, message, fix string) {
 	return "", adoptUntaggedCode,
 		"the instance has no Name tag, so adopt has no name to put on the card",
 		"add a Name tag to the instance in the console, then run 'james adopt' again; an id-derived name is not used"
+}
+
+// adoptScope pins the account/region pair the card's scope records. The read
+// is made with the same values, so a card can never claim a location its
+// observation did not use (JMS-78, E-2). A read that names no single region —
+// none, or several — cannot become a truthful scope, so it is refused before
+// the provider is called rather than guessed.
+func adoptScope(account string, regions []string) (region, code, message, fix string) {
+	if strings.TrimSpace(account) == "" {
+		return "", adoptScopeCode,
+			"adopt cannot name the account its read used, so no card was written",
+			"pass --account <profile>; the card records the account its observation used"
+	}
+	if len(regions) != 1 || strings.TrimSpace(regions[0]) == "" {
+		return "", adoptScopeCode,
+			"adopt needs exactly one --region so the card's scope records where the instance lives",
+			"pass one --region <region-id>; a read over no region or several names no single location"
+	}
+	return strings.TrimSpace(regions[0]), "", "", ""
 }
 
 // adoptOwner returns the card that already carries providerID. An empty

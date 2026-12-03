@@ -119,7 +119,7 @@ Command surface; see the repository README for the description-and-flag tables. 
 | Command | What it does | Writes |
 |---|---|---|
 | `james init` | create `~/.james/` and config without overwriting | config, skeleton |
-| `james new --adapter <adapter> <title>` | scaffold one machine card | one new file |
+| `james new --adapter <adapter> [--account <profile>] [--region <id>] <title>` | scaffold one machine card; `--account`/`--region` set its immutable scope and `--region` also names the catalog price | one new file |
 | `james set <path> <field>=<value>` | change one declared field after its gate | one card |
 | `james observe <card> <field>=<value> --how <text>` | record one observed field with its source | one card |
 | `james validate <path>...` | check cards against schemas, per file | nothing |
