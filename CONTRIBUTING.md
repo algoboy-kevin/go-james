@@ -32,8 +32,8 @@ Everything else is **code**, even when it is Markdown or JSON: `go.mod`, `go.sum
 1. The task card names the goal, the files the task may change (its write roots), the gates to run and the acceptance conditions. Read the card with `hermes kanban --board go-james show <id>`; the card body is the brief and wins over your instinct about what else needs fixing. Change only those files.
 2. Work on the task branch. Record the baseline of each gate before editing.
 3. Run the gates (below) and keep their real output — quote it, do not summarise it.
-4. Open a pull request into `development`. Title: `type(scope): summary (JMS-<n>)`. Body: the card key, the gates run with their results, and what the change does **not** prove.
-5. After review and green gates the PR is **squash-merged**, so `development` has one commit per task.
+4. Open a pull request into the wave branch the task belongs to (`wave/<N>-<slug>`). Title: `type(scope): summary (JMS-<n>)`. Body: the card key, the gates run with their results, and what the change does **not** prove.
+5. After review and green gates the PR is **squash-merged into the wave branch**, so the wave carries one commit per task and `development` receives one merge commit per wave.
 6. The card closes with the merge commit.
 
 Types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `build`, `ci`.
