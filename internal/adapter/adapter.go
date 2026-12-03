@@ -88,9 +88,10 @@ func Shared() Contract {
 // holds region ids and may be empty. How names the command or API that saw a
 // fact; it is required for observe and must carry no credential. PlanID is
 // the exact id printed by the first step; Yes is the owner's confirmation.
-// InstanceID is the exact provider id a destroy bills (the card's
-// observed.provider_id); it is empty for start and stop. Reason is the
-// owner's destroy reason; it is not part of any plan id.
+// InstanceID is the exact provider id a billed action targets (the card's
+// observed.provider_id). Start, stop and destroy carry it; a call with no id
+// is the legacy read that resolves the only instance in the regions. Reason
+// is the owner's destroy reason; it is not part of any plan id.
 type Options struct {
 	Account string
 	Regions []string

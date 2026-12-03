@@ -106,7 +106,7 @@ func TestStartStopProviderRefusalsNoWrite(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			fx := newActionFixture(t, tc.from)
+			fx := lifecycleFixture(t, tc.from)
 			r := &deniedLifecycleRunner{result: tc.result, err: tc.err}
 			a := adapter.NewAWSWithRunner("default", []string{"us-east-1"}, r)
 			// The sink is the file sink over the fixture's own root, so a
@@ -420,5 +420,228 @@ func TestBilledVerbsStillRequireRegion(t *testing.T) {
 	}
 	if len(r.calls) != 0 {
 		t.Fatalf("runner calls = %d; want 0 before a region exists", len(r.calls))
+	}
+}
+
+// --- JMS-75: a billed start/stop targets the card's own observed.provider_id. ---
+
+const (
+	// lifecycleInstanceID is the id the shared cmd describe payload reports;
+	// regionOnlyInstanceID is the different instance a cardless list would
+	// find in the same region.
+	lifecycleInstanceID  = "i-0123456789abcdef0"
+	regionOnlyInstanceID = "i-1111222233334444"
+)
+
+func describePayloadForCmd(id string) []byte {
+	return []byte(`{"Reservations":[{"Instances":[{"InstanceId":"` + id +
+		`","InstanceType":"t3.micro","State":{"Name":"running"}}]}]}`)
+}
+
+// lifecycleCaseRunner is the JMS-75 trap: a cardless list describe answers
+// with the region's only (wrong) instance, while a describe of the card's id
+// answers with the payload the case supplies. A billed call answers with an
+// empty success result. No process or AWS endpoint is reached.
+type lifecycleCaseRunner struct {
+	calls        []runner.Invocation
+	describeJSON []byte
+}
+
+func (r *lifecycleCaseRunner) Run(_ context.Context, inv runner.Invocation) (runner.Result, error) {
+	r.calls = append(r.calls, inv)
+	joined := strings.Join(inv.Args, " ")
+	switch {
+	case billedInvocation(inv):
+		return runner.Result{Stdout: []byte(`{"StartInstances":[]}`)}, nil
+	case strings.Contains(joined, "--instance-ids"):
+		return runner.Result{Stdout: r.describeJSON}, nil
+	default:
+		return runner.Result{Stdout: describePayloadForCmd(regionOnlyInstanceID)}, nil
+	}
+}
+
+var lifecycleVerbs = []struct {
+	name   string
+	verb   func(ActionDeps) *cobra.Command
+	state  string
+	billed string
+}{
+	{"start", NewStartVerb, "stopped", "start-instances"},
+	{"stop", NewStopVerb, "active", "stop-instances"},
+}
+
+// lifecycleFixture is newActionFixture with a real-shaped provider id. The
+// billed lifecycle shares awscli's instance-id guard with destroy and the
+// read path, and the shared plan fixture's placeholder id is not an EC2 id.
+// The rewrite stays in this file: plan_test.go is not a write root of this
+// card (the same pattern as destroyFixture in destroy_test.go).
+func lifecycleFixture(t *testing.T, state string) fixture {
+	t.Helper()
+	fx := newActionFixture(t, state)
+	setFixtureProviderID(t, &fx, lifecycleInstanceID)
+	return fx
+}
+
+func setFixtureProviderID(t *testing.T, fx *fixture, id string) {
+	t.Helper()
+	data, err := fx.store.Read(fx.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var card model.Card
+	body, findings := yamlio.Decode(fx.name, data, &card)
+	if len(findings) != 0 {
+		t.Fatalf("fixture does not decode: %v", findings)
+	}
+	card.Observed.ProviderID = id
+	writeCardFile(t, filepath.Join(fx.root, filepath.FromSlash(fx.name)), card, string(body))
+	fx.card.Observed.ProviderID = id
+}
+
+func lifecycleDeps(fx fixture, sink writeSink, r *lifecycleCaseRunner) ActionDeps {
+	return ActionDeps{
+		Store: fx.store, Sink: sink,
+		NewAdapter: func(name, account string, regions []string) (adapter.Adapter, error) {
+			return adapter.NewAWSWithRunner(account, regions, r), nil
+		},
+		At: "2026-12-02T12:00:00Z",
+	}
+}
+
+func assertCmdNoListArgv(t *testing.T, calls []runner.Invocation) {
+	t.Helper()
+	for i, inv := range calls {
+		joined := strings.Join(inv.Args, " ")
+		if strings.Contains(joined, "describe-instances") && !strings.Contains(joined, "--instance-ids") {
+			t.Fatalf("call %d built the cardless list argv: %q", i, joined)
+		}
+		if strings.Contains(joined, "--instance-ids") && !strings.Contains(joined, lifecycleInstanceID) {
+			t.Fatalf("call %d described another instance: %q", i, joined)
+		}
+	}
+}
+
+// TestBilledVerbsTargetCardInstanceEndToEnd is case A through the front door:
+// the printed plan names the card's instance, both the plan-step describe and
+// the apply-step describe target it, and the billed argv carries it, although
+// a cardless list in the same region would have found a different instance.
+func TestBilledVerbsTargetCardInstanceEndToEnd(t *testing.T) {
+	for _, tc := range lifecycleVerbs {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := lifecycleFixture(t, tc.state)
+			r := &lifecycleCaseRunner{describeJSON: describePayloadForCmd(lifecycleInstanceID)}
+			sink := &recordingSink{}
+			deps := lifecycleDeps(fx, sink, r)
+
+			out, err := runCommand(tc.verb(deps), baseArgs(fx.name)...)
+			if err != nil {
+				t.Fatalf("plan step: %v", err)
+			}
+			if !strings.Contains(out, lifecycleInstanceID) {
+				t.Errorf("plan output = %q; want it to name the card's instance", out)
+			}
+			if strings.Contains(out, regionOnlyInstanceID) {
+				t.Errorf("plan output = %q; named the region's only instance", out)
+			}
+			id := planIDFrom(t, out)
+			if len(sink.Calls) != 0 {
+				t.Fatalf("plan step wrote %d time(s); want 0", len(sink.Calls))
+			}
+			before, err := fx.store.Read(fx.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertCmdNoListArgv(t, r.calls)
+
+			_, err = runCommand(tc.verb(deps), append(baseArgs(fx.name), "--yes", "--plan", id)...)
+			if err != nil {
+				t.Fatalf("apply step: %v", err)
+			}
+			if len(sink.Calls) != 1 {
+				t.Fatalf("apply wrote %d time(s); want 1", len(sink.Calls))
+			}
+			// The sink is in-memory, so the written bytes are the authority,
+			// not a fresh read of the store the sink never touched.
+			if bytes.Equal(before, sink.Calls[0].Data) {
+				t.Error("the applied card was byte-identical to the planned one")
+			}
+
+			var billed []runner.Invocation
+			for _, inv := range r.calls {
+				if billedInvocation(inv) {
+					billed = append(billed, inv)
+				}
+			}
+			if len(billed) != 1 {
+				t.Fatalf("billed calls = %d; want exactly 1", len(billed))
+			}
+			joined := strings.Join(billed[0].Args, " ")
+			if !strings.Contains(joined, tc.billed) || !strings.Contains(joined, lifecycleInstanceID) {
+				t.Errorf("billed argv = %q; want %s for the card's instance", joined, tc.billed)
+			}
+			if strings.Contains(joined, regionOnlyInstanceID) {
+				t.Errorf("billed argv = %q; named the region's only instance", joined)
+			}
+			assertCmdNoListArgv(t, r.calls)
+		})
+	}
+}
+
+// TestBilledVerbsRefuseBadCardInstancesBeforeBilling is cases B, C and D,
+// table-driven over both verbs. Every refusal returns before the billed call,
+// writes no bytes and leaves the card byte-identical.
+func TestBilledVerbsRefuseBadCardInstancesBeforeBilling(t *testing.T) {
+	cases := []struct {
+		name      string
+		id        string
+		describe  []byte
+		want      string
+		wantCalls int
+	}{
+		{"missing provider id", "", describePayloadForCmd(regionOnlyInstanceID), adapter.ProviderIDRequiredCode, 1},
+		{"malformed provider id", "web-1", describePayloadForCmd(lifecycleInstanceID), adapter.InvalidInstanceIDCode, 0},
+		{"instance not found", lifecycleInstanceID, []byte(`{"Reservations":[]}`), awscli.CodeNotFound, 1},
+	}
+	for _, tc := range cases {
+		for _, verb := range lifecycleVerbs {
+			t.Run(tc.name+"/"+verb.name, func(t *testing.T) {
+				fx := lifecycleFixture(t, verb.state)
+				setFixtureProviderID(t, &fx, tc.id)
+				before, err := fx.store.Read(fx.name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				r := &lifecycleCaseRunner{describeJSON: tc.describe}
+				sink := &recordingSink{}
+				deps := lifecycleDeps(fx, sink, r)
+
+				_, err = runCommand(verb.verb(deps), baseArgs(fx.name)...)
+				var refusal *actionRefusal
+				if !errors.As(err, &refusal) || refusal.refusal.Code != tc.want {
+					t.Fatalf("error = %v (%T); want the stable refusal %q", err, err, tc.want)
+				}
+				if got := exitCode(err); got != ExitFindings {
+					t.Errorf("exit code = %d; want %d for a stable refusal", got, ExitFindings)
+				}
+				if len(sink.Calls) != 0 {
+					t.Errorf("a refused billed action wrote %d time(s); want 0", len(sink.Calls))
+				}
+				if len(r.calls) != tc.wantCalls {
+					t.Errorf("runner calls = %d; want %d and no billed call", len(r.calls), tc.wantCalls)
+				}
+				for _, inv := range r.calls {
+					if billedInvocation(inv) {
+						t.Errorf("a refusal reached the billed call: %q", inv.Args)
+					}
+				}
+				after, err := fx.store.Read(fx.name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(before, after) {
+					t.Fatalf("a refusal changed the card bytes:\nbefore:\n%s\nafter:\n%s", before, after)
+				}
+			})
+		}
 	}
 }

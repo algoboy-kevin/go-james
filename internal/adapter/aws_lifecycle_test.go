@@ -292,3 +292,173 @@ func TestLifecycleUsesConfiguredProfile(t *testing.T) {
 		t.Errorf("billed --profile = %q; want the configured profile %q", fake.calls[1].Args[1], "kevin")
 	}
 }
+
+// --- JMS-75: a billed start/stop targets the card's own observed.provider_id. ---
+
+const (
+	// cardInstanceID is a valid EC2-shaped id standing in for the card's
+	// observed.provider_id. regionOnlyInstanceID is the different instance a
+	// cardless list would find in the same region.
+	cardInstanceID       = "i-aaaabbbbccccdddd"
+	regionOnlyInstanceID = "i-1111222233334444"
+)
+
+// describePayloadFor renders a one-instance describe-instances response for
+// id. The state is running: a describe names the instance, it does not decide
+// which machine a billed call acts on.
+func describePayloadFor(id string) []byte {
+	return []byte(`{"Reservations":[{"Instances":[{"InstanceId":"` + id +
+		`","InstanceType":"t3.micro","State":{"Name":"running"}}]}]}`)
+}
+
+// cardTargetRunner is the JMS-75 trap: a cardless list describe answers with
+// the region's only (wrong) instance, while a describe of the card's id
+// answers with that id. Building the old list argv therefore targets the
+// wrong machine and fails the argv assertions below.
+type cardTargetRunner struct {
+	calls []runner.Invocation
+}
+
+func (r *cardTargetRunner) Run(_ context.Context, inv runner.Invocation) (runner.Result, error) {
+	r.calls = append(r.calls, inv)
+	joined := strings.Join(inv.Args, " ")
+	switch {
+	case strings.Contains(joined, "start-instances"), strings.Contains(joined, "stop-instances"):
+		return runner.Result{Stdout: []byte(`{"StartInstances":[]}`)}, nil
+	case strings.Contains(joined, "--instance-ids"):
+		return runner.Result{Stdout: describePayloadFor(cardInstanceID)}, nil
+	default:
+		return runner.Result{Stdout: describePayloadFor(regionOnlyInstanceID)}, nil
+	}
+}
+
+// assertNoListArgv fails if any call built the cardless describe-instances
+// list — the shortcut JMS-75 removes from the billed path.
+func assertNoListArgv(t *testing.T, calls []runner.Invocation) {
+	t.Helper()
+	for _, inv := range calls {
+		joined := strings.Join(inv.Args, " ")
+		if strings.Contains(joined, "describe-instances") && !strings.Contains(joined, "--instance-ids") {
+			t.Fatalf("a cardless list argv was built: %q", joined)
+		}
+	}
+}
+
+func isBilledArgv(inv runner.Invocation) bool {
+	for _, arg := range inv.Args {
+		if arg == "start-instances" || arg == "stop-instances" {
+			return true
+		}
+	}
+	return false
+}
+
+// TestLifecycleTargetsCardInstance is case A at the adapter seam: with the
+// card's id in Options, both the describe and the billed argv name it even
+// though a list would have found a different instance in the same region.
+func TestLifecycleTargetsCardInstance(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		call   func(*adapter.AWS, adapter.Options) (adapter.Plan, error)
+		billed func(string, string, string) ([]string, error)
+	}{
+		{"start", func(a *adapter.AWS, o adapter.Options) (adapter.Plan, error) { return a.Start(o) }, awscli.StartArgvWithProfile},
+		{"stop", func(a *adapter.AWS, o adapter.Options) (adapter.Plan, error) { return a.Stop(o) }, awscli.StopArgvWithProfile},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &cardTargetRunner{}
+			a := adapter.NewAWSWithRunner(awscli.Profile, []string{"us-east-1"}, fake)
+			opt := confirmedOptions()
+			opt.InstanceID = cardInstanceID
+
+			plan, err := tc.call(a, opt)
+			if err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+			if plan.ID != "plan-abc123" {
+				t.Fatalf("plan id = %q; want the gated id", plan.ID)
+			}
+			if len(fake.calls) != 2 {
+				t.Fatalf("runner calls = %d, want 2 (describe then %s)", len(fake.calls), tc.name)
+			}
+			wantDescribe, err := awscli.DescribeArgvWithProfile(awscli.Profile, "us-east-1", cardInstanceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantInvocation(t, fake.calls[0], wantDescribe)
+			assertNoListArgv(t, fake.calls)
+			wantBilled, err := tc.billed(awscli.Profile, "us-east-1", cardInstanceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantInvocation(t, fake.calls[1], wantBilled)
+			for _, inv := range fake.calls {
+				for _, arg := range inv.Args {
+					if arg == regionOnlyInstanceID {
+						t.Fatalf("the region's only instance reached an argv: %q", inv.Args)
+					}
+				}
+				if isBilledArgv(inv) && !strings.Contains(strings.Join(inv.Args, " "), cardInstanceID) {
+					t.Fatalf("billed argv did not name the card's instance: %q", inv.Args)
+				}
+			}
+		})
+	}
+}
+
+// TestLifecycleRefusesBadCardInstanceBeforeBilling is cases C and D: a
+// malformed id and a describe miss both refuse with a stable code before any
+// billed argv exists. An empty id is the documented legacy read, covered by
+// TestLifecycleRefusesUnsafeTargets, and is not refused here.
+func TestLifecycleRefusesBadCardInstanceBeforeBilling(t *testing.T) {
+	cases := []struct {
+		name    string
+		id      string
+		results []runner.Result
+		want    string
+		calls   int
+	}{
+		{"malformed id", "web-1", nil, adapter.InvalidInstanceIDCode, 0},
+		{"not found", cardInstanceID, []runner.Result{{Stdout: []byte(`{"Reservations":[]}`)}}, awscli.CodeNotFound, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeRunner{results: tc.results}
+			a := adapter.NewAWSWithRunner(awscli.Profile, []string{"us-east-1"}, fake)
+			opt := confirmedOptions()
+			opt.InstanceID = tc.id
+			plan, err := a.Start(opt)
+			var refusal adapter.Refusal
+			if !errors.As(err, &refusal) || refusal.Code != tc.want {
+				t.Fatalf("error = %v (%T), want stable refusal %q", err, err, tc.want)
+			}
+			if plan.ID != "" || plan.Operation != "" {
+				t.Fatalf("a refusal returned a usable plan: %+v", plan)
+			}
+			if len(fake.calls) != tc.calls {
+				t.Fatalf("runner calls = %d, want %d and no billed call", len(fake.calls), tc.calls)
+			}
+			for _, inv := range fake.calls {
+				if isBilledArgv(inv) {
+					t.Fatalf("a refusal reached the billed call: %q", inv.Args)
+				}
+			}
+		})
+	}
+}
+
+// TestLifecycleLegacyAmbiguousStillRefused pins the cardless fallback: with
+// no id in Options, a region listing several instances is still refused
+// instead of being narrowed to the first one. JMS-75.
+func TestLifecycleLegacyAmbiguousStillRefused(t *testing.T) {
+	fake := &fakeRunner{results: []runner.Result{{Stdout: []byte(twoInstancesPayload)}}}
+	a := adapter.NewAWSWithRunner(awscli.Profile, []string{"us-east-1"}, fake)
+	_, err := a.Start(confirmedOptions()) // no InstanceID: the legacy call
+	var refusal adapter.Refusal
+	if !errors.As(err, &refusal) || refusal.Code != adapter.LifecycleAmbiguousCode {
+		t.Fatalf("error = %v, want the stable %q", err, adapter.LifecycleAmbiguousCode)
+	}
+	if len(fake.calls) != 1 || isBilledArgv(fake.calls[0]) {
+		t.Fatalf("runner calls = %v; want one describe and no billed call", fake.calls)
+	}
+}
