@@ -98,6 +98,7 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string, probeRunner runner.
 	cost := derivedCost(item.name, item.card)
 	sectionResult := status.Derive(item.card, watchFacts(item.card, probeRunner), deps.Now())
 	sectionResult.Card = item.name
+	sectionResult.Findings = status.WithCard(item.name, sectionResult.Findings)
 	if asJSON {
 		ok := len(findings) == 0 && cost.Finding.Code == ""
 		allFindings := append(append([]model.Finding(nil), findings...), sectionResult.Findings...)

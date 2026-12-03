@@ -39,12 +39,14 @@ type CountRow struct {
 	Count int    `json:"count"`
 }
 
-// CostRow is one card's derived cost/day. Finding is non-zero only when the
-// named source or a present rate is refused; an unpriced card shows Unknown.
+// CostRow is one card's derived cost/day. Finding is nil when the card is
+// priced or unpriced without refusal, and non-nil only when the named source
+// or a present rate is refused. A pointer is what makes json's omitempty drop
+// the member: encoding/json never omits an empty struct value.
 type CostRow struct {
-	Card    string        `json:"card"`
-	PerDay  string        `json:"per_day"`
-	Finding model.Finding `json:"finding,omitempty"`
+	Card    string         `json:"card"`
+	PerDay  string         `json:"per_day"`
+	Finding *model.Finding `json:"finding,omitempty"`
 }
 
 // Dashboard is the one screen R13 asks for: counts by state, cost, stale
@@ -76,10 +78,13 @@ func Build(in Input) Dashboard {
 			Hourly:  item.Card.Declared.HourlyRate,
 			Monthly: item.Card.Declared.MonthlyRate,
 		})
-		out.Costs = append(out.Costs, CostRow{Card: item.Path, PerDay: cost.PerDay, Finding: cost.Finding})
+		row := CostRow{Card: item.Path, PerDay: cost.PerDay}
 		if cost.Finding.Code != "" {
+			finding := cost.Finding
+			row.Finding = &finding
 			out.Findings = append(out.Findings, cost.Finding)
 		}
+		out.Costs = append(out.Costs, row)
 
 		if in.MaxAge > 0 && Stale(lastObservation(item.Card), in.MaxAge, in.Now) {
 			out.Stale = append(out.Stale, item.Path)
