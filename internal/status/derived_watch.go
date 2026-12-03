@@ -70,7 +70,8 @@ type DerivedSection struct {
 
 // ProbeRefusal builds a stable finding for a failed probe. The detail is a
 // fixed description, not a probe error string, so an error cannot smuggle a
-// value or a path into diagnostics.
+// value or a path into diagnostics. It stays a pure builder: the store path is
+// stamped by WithCard at the render boundary, never threaded through Derive.
 func ProbeRefusal(field, code, detail string) model.Finding {
 	return model.Finding{
 		Code:     code,
@@ -177,6 +178,24 @@ func Derive(card model.Card, facts WatchFacts, now time.Time) DerivedSection {
 		findings = append(findings, serviceFinding)
 	}
 	out.Findings = uniqueFindings(findings)
+	return out
+}
+
+// WithCard stamps a store path onto derived findings that carry none, at the
+// render boundary where the command layer knows the card's file name. The
+// probe rules stay pure builders that never see a path. The slice is copied,
+// so a shared section cannot be mutated by a caller.
+func WithCard(path string, in []model.Finding) []model.Finding {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]model.Finding, len(in))
+	copy(out, in)
+	for i := range out {
+		if out[i].Card == "" {
+			out[i].Card = path
+		}
+	}
 	return out
 }
 

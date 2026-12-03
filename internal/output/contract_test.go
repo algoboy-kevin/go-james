@@ -185,16 +185,16 @@ type sampleCount struct {
 }
 
 // sampleCost mirrors status.CostRow's JSON shape. CostRow carries its Finding
-// as a value with omitempty, which encoding/json does not honour for structs,
-// so every cost row in a real envelope has an all-empty finding member.
+// as a pointer with omitempty, so a priced row marshals without a finding
+// member while a refused source keeps the full finding.
 type sampleCost struct {
-	Card    string          `json:"card"`
-	PerDay  string          `json:"per_day"`
-	Finding sampleFindingIt `json:"finding"`
+	Card    string           `json:"card"`
+	PerDay  string           `json:"per_day"`
+	Finding *sampleFindingIt `json:"finding,omitempty"`
 }
 
-// sampleFindingIt is the zero value of model.Finding, which a real cost row
-// always carries.
+// sampleFindingIt mirrors model.Finding's JSON shape; the pointer in sampleCost
+// is what lets encoding/json omit an absent finding.
 type sampleFindingIt struct {
 	Code     string `json:"code"`
 	Severity string `json:"severity"`
