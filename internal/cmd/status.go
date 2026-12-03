@@ -8,6 +8,8 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -37,6 +39,10 @@ func NewStatusVerbWithRunner(deps ReadDeps, probeRunner runner.Runner) *cobra.Co
 	cmd := &cobra.Command{Use: "status", Short: "print counts, cost, drift, stale cards and next action"}
 	cmd.Flags().String("adapter", "", "adapter name or all")
 	cmd.Flags().Bool("json", false, "print one versioned JSON envelope")
+	// --by-card switches the wire surface to the "status by-card" envelope, one
+	// row per card; --card narrows the selected cards by id or file stem.
+	cmd.Flags().Bool("by-card", false, "print one row per card, with its creation scope")
+	cmd.Flags().String("card", "", "report only this card id or file stem")
 	cmd.RunE = func(c *cobra.Command, args []string) error { return runStatus(c, deps, probeRunner) }
 	return cmd
 }
@@ -51,6 +57,25 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 	adapter, err := c.Flags().GetString("adapter")
 	if err != nil {
 		return err
+	}
+	byCard, err := c.Flags().GetBool("by-card")
+	if err != nil {
+		return err
+	}
+	cardFilter, err := c.Flags().GetString("card")
+	if err != nil {
+		return err
+	}
+	cardFilter = strings.TrimSpace(cardFilter)
+	// A --card selection has two wire shapes: the card-level rows and the
+	// whole-dashboard envelope. JSON refuses the ambiguous combination before
+	// the store is read, so a consumer never has to guess which it received.
+	if asJSON && cardFilter != "" && !byCard {
+		return emitEnvelope(c, "status", false, output.Finding{
+			Code:    "status_card_requires_by_card",
+			Message: "--card with --json needs --by-card: the dashboard envelope has no per-card rows",
+			Fix:     "add --by-card, or drop --json for the text dashboard",
+		}, ExitUsage)
 	}
 	resolved, err := resolveDeps(deps)
 	if err != nil {
@@ -67,7 +92,28 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 		if adapter != "" && adapter != "all" && item.card.Adapter != adapter {
 			continue
 		}
+		if cardFilter != "" && !matchesCard(item, cardFilter) {
+			continue
+		}
 		selected = append(selected, status.Card{Path: item.name, Card: item.card})
+	}
+	// An unknown id is refused before any probe runs: a typo must not start a
+	// process, and an empty dashboard would read as "the card is fine".
+	if cardFilter != "" && len(selected) == 0 {
+		message := fmt.Sprintf("no card in the store has id or file stem %q", cardFilter)
+		fix := "run 'james list' to see the card ids and stems"
+		if asJSON {
+			name := "status"
+			if byCard {
+				name = "status by-card"
+			}
+			return emitEnvelope(c, name, false, output.Finding{
+				Code:    "status_card_not_found",
+				Message: message,
+				Fix:     fix,
+			}, ExitFindings)
+		}
+		return &refusalError{Code: "status_card_not_found", Message: message, Fix: fix}
 	}
 
 	now := deps.Now()
@@ -94,7 +140,41 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 		derivedFindings = append(derivedFindings, row.Findings...)
 	}
 
-	if asJSON {
+	if byCard {
+		rows := statusByCardRows(selected, dashboard, derived)
+		if asJSON {
+			var refusal any
+			if !ok {
+				refusal = output.Finding{
+					Code:    "status_findings",
+					Message: fmt.Sprintf("status reported %d finding(s)", len(checked.Findings)+len(decodeFindings)),
+					Fix:     "fix the findings listed and run status again",
+				}
+			}
+			return emitEnvelope(c, "status by-card", ok, refusal, code,
+				output.Field{Name: "cards", Value: rows},
+				output.Field{Name: "findings", Value: checked.Findings},
+				output.Field{Name: "next", Value: action},
+			)
+		}
+		for _, row := range rows {
+			fmt.Fprintf(c.OutOrStdout(), "card %s path=%s adapter=%s account=%s region=%s state=%s per_day=%s stale=%t\n",
+				row.Card, row.Path, row.Adapter, row.Account, row.Region, row.State, row.PerDay, row.Stale)
+			for _, f := range row.Findings {
+				findingText(c.OutOrStdout(), f)
+			}
+		}
+		for _, f := range checked.Findings {
+			findingText(c.OutOrStdout(), f)
+		}
+		for _, f := range decodeFindings {
+			findingText(c.OutOrStdout(), f)
+		}
+		fmt.Fprintf(c.OutOrStdout(), "next: %s: %s\n", action.Code, action.Reason)
+		for _, step := range action.Steps {
+			fmt.Fprintf(c.OutOrStdout(), "  step: %s\n", step)
+		}
+	} else if asJSON {
 		var refusal any
 		if !ok {
 			refusal = output.Finding{
@@ -147,6 +227,79 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 		return &readExit{Code: code, Message: "status reported findings", Fix: "fix the findings and run status again"}
 	}
 	return nil
+}
+
+// matchesCard reports whether want names this card: its id, or the file stem a
+// human sees in the store. Exact matches only, so one card can never shadow
+// another by prefix.
+func matchesCard(item listCardRecord, want string) bool {
+	if item.card.ID == want {
+		return true
+	}
+	base := filepath.Base(item.name)
+	return strings.TrimSuffix(base, filepath.Ext(base)) == want
+}
+
+// statusByCardRow is one card's named facts on the "status by-card" wire. A
+// card with no scope carries empty account and region: the location is UNKNOWN
+// and no default is invented for it.
+type statusByCardRow struct {
+	Card     string          `json:"card"`
+	Path     string          `json:"path"`
+	Adapter  string          `json:"adapter"`
+	Account  string          `json:"account"`
+	Region   string          `json:"region"`
+	State    string          `json:"state"`
+	PerDay   string          `json:"per_day"`
+	Stale    bool            `json:"stale"`
+	Findings []model.Finding `json:"findings"`
+}
+
+// statusByCardRows joins the selected cards with the dashboard and derived
+// values already computed for them. It reads nothing and adds no fact that was
+// not derived above; rows are path-sorted so the output is stable regardless of
+// the store's listing order.
+func statusByCardRows(selected []status.Card, dashboard status.Dashboard, derived []status.DerivedSection) []statusByCardRow {
+	perDay := make(map[string]string, len(dashboard.Costs))
+	findings := make(map[string][]model.Finding, len(selected))
+	for _, row := range dashboard.Costs {
+		perDay[row.Card] = row.PerDay
+		if row.Finding != nil {
+			findings[row.Card] = append(findings[row.Card], *row.Finding)
+		}
+	}
+	for _, section := range derived {
+		findings[section.Card] = append(findings[section.Card], section.Findings...)
+	}
+	stale := make(map[string]bool, len(dashboard.Stale))
+	for _, path := range dashboard.Stale {
+		stale[path] = true
+	}
+
+	rows := make([]statusByCardRow, 0, len(selected))
+	for _, item := range selected {
+		row := statusByCardRow{
+			Card:     item.Card.ID,
+			Path:     item.Path,
+			Adapter:  item.Card.Adapter,
+			State:    item.Card.Observed.State,
+			PerDay:   perDay[item.Path],
+			Stale:    stale[item.Path],
+			Findings: append([]model.Finding{}, findings[item.Path]...),
+		}
+		if item.Card.Scope != nil {
+			row.Account = item.Card.Scope.Account
+			row.Region = item.Card.Scope.Region
+		}
+		rows = append(rows, row)
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].Path != rows[j].Path {
+			return rows[i].Path < rows[j].Path
+		}
+		return rows[i].Card < rows[j].Card
+	})
+	return rows
 }
 
 func cardPaths(cards []status.Card) []string {

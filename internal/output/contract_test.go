@@ -146,6 +146,20 @@ type sampleNextAction struct {
 	Steps  []string `json:"steps"`
 }
 
+// sampleStatusByCardRow mirrors internal/cmd.statusByCardRow's JSON shape: the
+// per-card facts one row of the "status by-card" envelope carries.
+type sampleStatusByCardRow struct {
+	Card     string           `json:"card"`
+	Path     string           `json:"path"`
+	Adapter  string           `json:"adapter"`
+	Account  string           `json:"account"`
+	Region   string           `json:"region"`
+	State    string           `json:"state"`
+	PerDay   string           `json:"per_day"`
+	Stale    bool             `json:"stale"`
+	Findings []output.Finding `json:"findings"`
+}
+
 // sampleCard mirrors model.Card's encoding. Card carries yaml tags only, so
 // encoding/json prints its Go field names; the struct below keeps those keys
 // so the golden is what a real card actually produces.
@@ -376,6 +390,19 @@ func contractSamples() []sampleCase {
 			},
 		},
 		{
+			verb: "status by-card", ok: true,
+			payload: []output.Field{
+				{Name: "cards", Value: []sampleStatusByCardRow{{
+					Card: "fixture", Path: "fixture.yaml", Adapter: "aws",
+					Account: "fixture-profile", Region: "us-east-1",
+					State: "active", PerDay: "2.40",
+					Findings: []output.Finding{},
+				}}},
+				{Name: "findings", Value: []output.Finding{}},
+				{Name: "next", Value: sampleNextActionValue()},
+			},
+		},
+		{
 			verb: "sync", ok: true,
 			payload: []output.Field{
 				{Name: "adapter", Value: "aws"},
@@ -452,6 +479,28 @@ func sameNames(got, want []string) bool {
 	return true
 }
 
+// wireAliasParent reports whether name is a flag-selected wire surface:
+// "<command path> <flag>" where the parent resolves on the root and declares a
+// bool --<flag>. The registry names wire surfaces, so a second envelope emitted
+// by a flag on a real command ("status by-card") is registered under the name
+// its header prints, even though cobra serves it as `status --by-card`. The
+// second result is true only when the parent also carries --json.
+func wireAliasParent(root *cobra.Command, name string) (*cobra.Command, bool) {
+	idx := strings.LastIndex(name, " ")
+	if idx <= 0 {
+		return nil, false
+	}
+	parent, _, err := root.Find(strings.Fields(name[:idx]))
+	if err != nil || parent == nil {
+		return nil, false
+	}
+	flag := parent.Flags().Lookup(name[idx+1:])
+	if flag == nil || flag.Value.Type() != "bool" {
+		return nil, false
+	}
+	return parent, parent.Flags().Lookup("json") != nil
+}
+
 // TestContractCoversAllJSONVerbs fails if a JSON-capable verb is born without a
 // contract entry, or if the contract names a verb the root does not serve.
 // This is the "no verb born outside the contract" gate: adding --json to any
@@ -474,7 +523,10 @@ func TestContractCoversAllJSONVerbs(t *testing.T) {
 	for _, verb := range registry.Verbs {
 		found, _, err := root.Find(strings.Fields(verb.Name))
 		if err != nil || found == nil || found.Name() != verb.Name[strings.LastIndex(verb.Name, " ")+1:] {
-			t.Fatalf("registry verb %q is not on the root: %v", verb.Name, err)
+			if _, alias := wireAliasParent(root, verb.Name); !alias {
+				t.Fatalf("registry verb %q is neither on the root nor a --json flag-selected wire name: %v", verb.Name, err)
+			}
+			continue
 		}
 		if found.Flags().Lookup("json") == nil {
 			t.Fatalf("registry verb %q has no --json flag on the root", verb.Name)
@@ -482,14 +534,35 @@ func TestContractCoversAllJSONVerbs(t *testing.T) {
 	}
 
 	// The registry is the whole surface: exactly the root's JSON verbs, no
-	// duplicates and no entries for verbs the root does not serve.
+	// duplicates and no entries for verbs the root does not serve. A
+	// flag-selected wire name is served by its parent command and is compared
+	// through that parent, never as a second root verb.
 	rootNames := jsonVerbNames(t)
 	registryNames := make([]string, 0, len(registry.Verbs))
 	for _, verb := range registry.Verbs {
+		if _, alias := wireAliasParent(root, verb.Name); alias {
+			continue
+		}
 		registryNames = append(registryNames, verb.Name)
 	}
 	if !sameNames(rootNames, registryNames) {
 		t.Fatalf("contract does not match the root: root --json verbs = %v, registry = %v", rootNames, registryNames)
+	}
+}
+
+// TestWireAliasNeedsABoolFlag makes the alias rule discriminating: only a real
+// command that carries --json and declares the named bool flag is a wire
+// surface. A missing parent, a missing flag, a non-bool flag and a parent
+// without --json all fall back to "not a verb".
+func TestWireAliasNeedsABoolFlag(t *testing.T) {
+	root := cmd.NewRootCmd(io.Discard, io.Discard)
+	if parent, ok := wireAliasParent(root, "status by-card"); !ok || parent.Name() != "status" {
+		t.Fatalf("status by-card is not recognised as a flag-selected wire name (parent %v, ok %v)", parent, ok)
+	}
+	for _, name := range []string{"status", "status no-such-flag", "check by-card", "no-such-verb by-card"} {
+		if _, ok := wireAliasParent(root, name); ok {
+			t.Errorf("%q was accepted as a flag-selected wire name", name)
+		}
 	}
 }
 
