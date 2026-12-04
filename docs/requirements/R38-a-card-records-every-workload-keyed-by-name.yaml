@@ -11,35 +11,43 @@ blocked: false
 criteria:
   - id: "R38.1"
     text: "`observe <card> workloads.<name>=<version>` writes or replaces that one entry and leaves the other entries and their order untouched"
-    state: not_run
-    evidence_level: integration
+    state: passed
+    evidence: '"if got := card.Observed.Workloads; !reflect.DeepEqual(got, []model.Workload{{Name: "gms", Version: "v0.2.0"}, {Name: "gmd", Version: "v0.3.1"}, {Name: "grafana", Version: "11.2.0"}}) {" -- internal/cmd/workloads_verb_test.go:64'
+    evidence_level: unit
   - id: "R38.2"
     text: "an empty value removes that one entry and clearing the last entry removes the member entirely"
-    state: not_run
-    evidence_level: integration
+    state: passed
+    evidence: '"if card.Observed.Workloads != nil || bytes.Contains(raw, []byte("workloads:")) {" -- internal/cmd/workloads_verb_test.go:99'
+    evidence_level: unit
   - id: "R38.3"
     text: "`set <card> desired_builds.<name>=<version>` writes the per-workload expectation and an empty value removes it"
-    state: not_run
-    evidence_level: integration
+    state: passed
+    evidence: '"if !reflect.DeepEqual(card.Declared.DesiredBuilds, map[string]string{"gms": "v0.2.0", "gmd": "v0.3.1"}) {" -- internal/cmd/workloads_verb_test.go:130'
+    evidence_level: unit
   - id: "R38.4"
     text: "a card cannot carry both `running_build` and `workloads`, or both `desired_build` and `desired_builds`: the write is refused with `workloads_conflict` and `validate` reports it"
-    state: not_run
-    evidence_level: integration
+    state: passed
+    evidence: '"if code != cmd.ExitFindings || !bytes.Contains(finding, []byte(`"workloads_conflict"`)) || !bytes.Equal(after, before) {" -- internal/cmd/workloads_verb_test.go:219'
+    evidence_level: unit
   - id: "R38.5"
     text: "`check` reports `workload_absent` for a desired workload that has no observation"
-    state: not_run
-    evidence_level: integration
+    state: passed
+    evidence: '"absent := findingsWithCode(findings, model.WorkloadAbsentCode)" -- internal/cmd/workloads_verb_test.go:363'
+    evidence_level: unit
   - id: "R38.6"
     text: "a drifted workload is one `build_mismatch` finding whose field names the workload key"
-    state: not_run
-    evidence_level: integration
+    state: passed
+    evidence: '"if len(mismatches) != 1 || mismatches[0].Field != "observed.workloads.gms.version" {" -- internal/cmd/workloads_verb_test.go:404'
+    evidence_level: unit
   - id: "R38.7"
     text: "a workload name outside `^[a-z0-9][a-z0-9_-]*$` is refused with `workload_name_invalid` and a duplicate name is refused with `workload_name_duplicate`"
-    state: not_run
+    state: passed
+    evidence: '"if code != cmd.ExitFindings || !bytes.Contains(finding, []byte(`"workload_name_invalid"`)) || !bytes.Equal(after, before) {" -- internal/cmd/workloads_verb_test.go:295'
     evidence_level: unit
   - id: "R38.8"
-    text: "a card with neither member renders and prints byte-identically to a v1.3.0 card"
-    state: not_run
+    text: "a card with neither member is byte-identical to a v1.3.0 card in the card file and in the show envelope"
+    state: passed
+    evidence: '"if got := "---\n" + string(rendered) + "---\n" + string(body); got != string(v130Card) || stdout != string(v130Show) {" -- internal/cmd/workloads_verb_test.go:444'
     evidence_level: unit
 body: |
   ## Acceptance

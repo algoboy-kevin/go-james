@@ -13,12 +13,12 @@ criteria:
     text: "key pointer, login user, SSH port and route are declared fields"
     state: passed
     evidence_level: unit
-    evidence: "\"if !found {\" -- internal/cmd/set_test.go:366"
+    evidence: "\"if !found {\" -- internal/cmd/set_test.go:371"
   - id: "R23.2"
     text: "only `set` writes them"
     state: passed
     evidence_level: unit
-    evidence: "\"if reachedSink {\" -- internal/cmd/set_test.go:390"
+    evidence: "\"if reachedSink {\" -- internal/cmd/set_test.go:395"
   - id: "R23.3"
     text: "a credential value is refused in any of them: by `set` at write time, and by `validate` on a card that already carries one"
     state: passed

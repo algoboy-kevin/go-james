@@ -31,8 +31,8 @@ func collectTags(t reflect.Type, out map[string]int) {
 
 func TestSetRejectsObservedField(t *testing.T) {
 	names := fields.Names(fields.Observed)
-	if len(names) != 6 {
-		t.Fatalf("observed field count = %d, want 6: %v", len(names), names)
+	if len(names) != 7 {
+		t.Fatalf("observed field count = %d, want 7: %v", len(names), names)
 	}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
@@ -68,8 +68,8 @@ func TestSetRejectsObservedField(t *testing.T) {
 
 func TestObserveRejectsDeclaredField(t *testing.T) {
 	names := fields.Names(fields.Declared)
-	if len(names) != 11 {
-		t.Fatalf("declared field count = %d, want 11: %v", len(names), names)
+	if len(names) != 12 {
+		t.Fatalf("declared field count = %d, want 12: %v", len(names), names)
 	}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
@@ -174,6 +174,10 @@ func TestDerivedNeverTyped(t *testing.T) {
 		"id": true, "name": true, "adapter": true,
 		"declared": true, "observed": true, "change_log": true,
 		"field": true, "verb": true, "how": true, "at": true,
+		// version is the member of one workload element (model.Workload),
+		// reached by the recursive walk below; the element's own required set
+		// is pinned by the schema drift test, not by the ownership table.
+		"version": true,
 	}
 	for tag := range all {
 		if identityAndLog[tag] {
@@ -210,8 +214,8 @@ func TestOwnerTableHasExactlyOneWriterPerField(t *testing.T) {
 			t.Errorf("Writer(%q) = %q, want %q", f.Name, got, want)
 		}
 	}
-	if len(seen) != 25 {
-		t.Errorf("table has %d fields, want 25", len(seen))
+	if len(seen) != 27 {
+		t.Errorf("table has %d fields, want 27", len(seen))
 	}
 
 	// Table() is a copy: a caller editing it cannot change enforcement.

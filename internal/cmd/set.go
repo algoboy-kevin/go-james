@@ -74,6 +74,13 @@ func NewSetVerb() *cobra.Command {
 			if cleared, found := watchClear(args[1]); found {
 				name, value, ok = cleared, "", true
 			}
+			// A keyed member takes the same clearing write (R38/S9 §4):
+			// "desired_builds.gms=" removes that one entry, and clearing the
+			// last entry drops the member. Without this the empty value would
+			// die in the usage refusal before assignDesiredBuild could run.
+			if cleared, found := keyedClear(args[1]); found {
+				name, value, ok = cleared, "", true
+			}
 		}
 		if !ok {
 			return refuse("usage",
@@ -184,12 +191,31 @@ func (e *setProblem) Error() string { return e.Message }
 // keeps the same spelling so a refusal and a read-time UNKNOWN name one rule.
 const watchInvalidCode = "watch_invalid"
 
+// workloadKeyCode refuses a whole-member assignment to a keyed member: one
+// assignment writes one entry (R38/S9 §4).
+const workloadKeyCode = "workload_key_required"
+
 // watchClear accepts the one empty assignment `set` takes: "watch.<member>=".
 // It is a clearing write (R35.1), not a malformed assignment, and every other
 // field keeps the usage refusal.
 func watchClear(arg string) (string, bool) {
 	name, found := strings.CutSuffix(arg, "=")
 	if !found || !strings.HasPrefix(name, "watch.") || name == "watch." {
+		return "", false
+	}
+	return name, true
+}
+
+// keyedClear accepts the one empty assignment a keyed member takes:
+// "<member>.<key>=" removes that entry (R38/S9 §4). Only the members whose
+// writer owns a key are accepted; every other empty value keeps the usage
+// refusal.
+func keyedClear(arg string) (string, bool) {
+	name, found := strings.CutSuffix(arg, "=")
+	if !found {
+		return "", false
+	}
+	if _, _, keyed := fields.Keyed(name); !keyed {
 		return "", false
 	}
 	return name, true
@@ -246,6 +272,51 @@ func assignWatch(card *model.Card, name, value string) *setProblem {
 // remote machine, where no shell expands a relative or `~/` spelling. Every
 // element also passes the R23.3 credential predicate, so a bare token can
 // never be tucked into the block beside a legitimate path.
+// assignDesiredBuild writes one entry of the per-workload expectation map
+// (R38/S9 §4). An empty value removes that entry; clearing the last one drops
+// the map so the card renders exactly as v1.3.0 did. A workload name outside
+// the S9 §3 shape is refused, and the scalar/collection conflict is refused
+// rather than resolved: one card carries one answer per question.
+func assignDesiredBuild(card *model.Card, key, value string) *setProblem {
+	if !model.ValidWorkloadName(key) {
+		return &setProblem{
+			Code:    model.WorkloadNameCode,
+			Message: fmt.Sprintf("%q is not a workload name", key),
+			Fix:     "use lower-case letters, digits, '-' or '_', starting with a letter or digit (for example gms, gmd, grafana)",
+		}
+	}
+	if card.Declared.DesiredBuild != "" {
+		return &setProblem{
+			Code:    model.WorkloadsConflictCode,
+			Message: "`desired_build` and `desired_builds` cannot both be set",
+			Fix:     "clear the scalar first (james set <card> desired_build=) or keep the scalar form",
+		}
+	}
+	trimmed := strings.TrimSpace(value)
+	if trimmed != "" && strings.ContainsAny(trimmed, " \t\r\n") {
+		return &setProblem{
+			Code:    "invalid_value",
+			Message: fmt.Sprintf("%q is not a single version string for %q", value, "desired_builds."+key),
+			Fix:     "a version is one token with no spaces, e.g. v0.3.1",
+		}
+	}
+	if trimmed == "" {
+		if len(card.Declared.DesiredBuilds) == 0 {
+			return nil
+		}
+		delete(card.Declared.DesiredBuilds, key)
+		if len(card.Declared.DesiredBuilds) == 0 {
+			card.Declared.DesiredBuilds = nil
+		}
+		return nil
+	}
+	if card.Declared.DesiredBuilds == nil {
+		card.Declared.DesiredBuilds = map[string]string{}
+	}
+	card.Declared.DesiredBuilds[key] = trimmed
+	return nil
+}
+
 func watchList(name, value string) ([]string, *setProblem) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
@@ -334,6 +405,25 @@ func assignDeclared(card *model.Card, name, value string) *setProblem {
 	if strings.HasPrefix(name, "watch.") {
 		return assignWatch(card, name, value)
 	}
+	// A keyed member is written one entry at a time (R38/S9 §4): the bare
+	// member has no whole-map assignment, and the key decides which entry.
+	if name == "desired_builds" {
+		return &setProblem{
+			Code:    workloadKeyCode,
+			Message: "`desired_builds` is keyed by workload name: one assignment writes one entry",
+			Fix:     "write one workload at a time, e.g. james set <card> desired_builds.gms=<version>",
+		}
+	}
+	if member, key, keyed := fields.Keyed(name); keyed {
+		if member != "desired_builds" {
+			return &setProblem{
+				Code:    "field_owner_violation",
+				Message: fmt.Sprintf("%q is observed: only observe writes it, with --how", name),
+				Fix:     "run james observe <card> " + name + `=<version> --how "<command you ran or API you read>"`,
+			}
+		}
+		return assignDesiredBuild(card, key, value)
+	}
 	// key_pointer names a relative or `~/`-relative path, never contents.
 	// A relative pointer resolves under the ~/.james store root when it
 	// becomes an argv (JMS-65), so nothing is expanded or rewritten here.
@@ -356,6 +446,13 @@ func assignDeclared(card *model.Card, name, value string) *setProblem {
 		field := target.Field(i)
 		switch field.Kind() {
 		case reflect.String:
+			if name == "desired_build" && value != "" && len(card.Declared.DesiredBuilds) != 0 {
+				return &setProblem{
+					Code:    model.WorkloadsConflictCode,
+					Message: "`desired_build` and `desired_builds` cannot both be set",
+					Fix:     "clear desired_builds first (james set <card> desired_builds.<name>=) or keep the per-workload form",
+				}
+			}
 			field.SetString(value)
 		case reflect.Bool:
 			b, err := strconv.ParseBool(value)

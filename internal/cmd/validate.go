@@ -61,6 +61,7 @@ func pointerFindings(paths []string) []model.Finding {
 				Fix:     "use a port from 1 to 65535 with 'james set <card> port=<value>'",
 			})
 		}
+		out = append(out, workloadFindings(path, &card)...)
 		if pointer := card.Declared.KeyPointer; pointer != "" {
 			// Read-side R23.3: the setters' credential predicate decides what
 			// may be stored, so `validate` applies the same one here. A card
@@ -80,6 +81,39 @@ func pointerFindings(paths []string) []model.Finding {
 					Fix:     "use a store-relative path (keys/id_ed25519, resolved under ~/.james) or a home-relative one (~/.ssh/id_ed25519), never an absolute path or key content",
 				})
 			}
+		}
+	}
+	return out
+}
+
+// workloadFindings reports the R38 rules a card can violate on its own:
+// the scalar/collection conflict, a workload name outside the S9 §3 shape, and
+// two entries with one name. Names are visited in sorted order so two runs over
+// one card print the same findings in the same order (a map has none).
+func workloadFindings(path string, card *model.Card) []model.Finding {
+	var out []model.Finding
+	for _, pair := range model.BuildConflicts(card) {
+		out = append(out, model.WorkloadsConflictFinding(path, pair[0], pair[1]))
+	}
+	seen := make(map[string]bool, len(card.Observed.Workloads))
+	for _, workload := range card.Observed.Workloads {
+		if !model.ValidWorkloadName(workload.Name) {
+			out = append(out, model.WorkloadNameFinding(path, "observed.workloads", workload.Name))
+		}
+		if seen[workload.Name] {
+			out = append(out, model.WorkloadDuplicateFinding(path, workload.Name))
+			continue
+		}
+		seen[workload.Name] = true
+	}
+	names := make([]string, 0, len(card.Declared.DesiredBuilds))
+	for name := range card.Declared.DesiredBuilds {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if !model.ValidWorkloadName(name) {
+			out = append(out, model.WorkloadNameFinding(path, "declared.desired_builds", name))
 		}
 	}
 	return out

@@ -18,7 +18,7 @@ criteria:
     text: "declared fields are written only through `set`"
     state: passed
     evidence_level: unit
-    evidence: "\"code: \"field_owner_violation\",\" -- internal/cmd/root_observe_test.go:125"
+    evidence: "\"code: \"field_owner_violation\",\" -- internal/cmd/root_observe_test.go:126"
 body: |
   ## Acceptance
 
