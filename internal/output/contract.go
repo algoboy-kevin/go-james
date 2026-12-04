@@ -70,7 +70,12 @@ func Registry() Contract {
 		}},
 		// One row per card, selected by the --by-card flag on `status`. The
 		// registry names the wire surface, not the flag spelling: the envelope
-		// header prints "status by-card".
+		// header prints "status by-card". Fields lists the envelope's members
+		// only; a row's members live inside `cards` and are pinned by
+		// sampleStatusByCardRow and the golden instead of here, because they are
+		// not payload members of this envelope. Since JMS-89 (R34.1) each row
+		// carries: card, path, adapter, account, region, state, per_day, stale,
+		// findings, name, mismatches, next, last_observed_at.
 		{Name: "status by-card", Fields: []string{"cards", "findings", "next"}},
 		{Name: "sync", Fields: []string{
 			"adapter", "account", "regions", "max_age",
