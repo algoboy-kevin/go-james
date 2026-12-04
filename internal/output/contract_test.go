@@ -231,6 +231,26 @@ type sampleChange struct {
 	At    string `json:"at"`
 }
 
+// sampleDerived mirrors internal/cmd.derivedJSON: the R35.2 top-level member
+// projected from the same status.DerivedSection the text row prints. The
+// fixture declares no watch block, so the watch-dependent values are the
+// literal UNKNOWN while liveness follows observed.state.
+type sampleDerived struct {
+	Card       string   `json:"card"`
+	Liveness   string   `json:"liveness"`
+	Freshness  string   `json:"freshness"`
+	ServiceSet []string `json:"service_set"`
+}
+
+func sampleDerivedValue() sampleDerived {
+	return sampleDerived{
+		Card:       "fixture",
+		Liveness:   "live",
+		Freshness:  "UNKNOWN",
+		ServiceSet: []string{"UNKNOWN"},
+	}
+}
+
 // sampleCount mirrors status.CountRow's JSON shape.
 type sampleCount struct {
 	State string `json:"state"`
@@ -395,6 +415,7 @@ func contractSamples() []sampleCase {
 				{Name: "section", Value: ""},
 				{Name: "cost_per_day", Value: "2.40"},
 				{Name: "findings", Value: []output.Finding{}},
+				{Name: "derived", Value: sampleDerivedValue()},
 			},
 		},
 		{
@@ -418,6 +439,7 @@ func contractSamples() []sampleCase {
 				{Name: "findings", Value: []output.Finding{}},
 				{Name: "derived_findings", Value: []output.Finding{}},
 				{Name: "next", Value: sampleNextActionValue()},
+				{Name: "derived", Value: []sampleDerived{sampleDerivedValue()}},
 			},
 		},
 		{

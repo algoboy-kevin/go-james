@@ -365,3 +365,238 @@ func runStatusDirect(t *testing.T, deps ReadDeps, fake *watchFakeRunner, args ..
 	err := cmd.Execute()
 	return out.String(), err
 }
+
+// watchReadCardYAML is one v1.3.0 card with the probe target `watch` needs and
+// no watch block: R35's read side starts here and `set` declares the block.
+const watchReadCardYAML = `---
+id: web-1
+name: web-1
+adapter: aws
+declared:
+  purpose: test
+  notes: ""
+  keep: true
+  key_pointer: ""
+  login_user: ubuntu
+  port: 22
+  route: ""
+  hourly_rate: "0.10"
+  monthly_rate: ""
+  rate_source: manual
+  desired_build: v1
+observed:
+  state: active
+  address: 10.0.0.8
+  size: ""
+  specs: ""
+  running_build: v1
+  provider_id: ""
+change_log: []
+---
+`
+
+// watchDraftCardYAML is the same card before any observation: its state does
+// not determine liveness, so all three derived values must print UNKNOWN and
+// none may be guessed.
+const watchDraftCardYAML = `---
+id: web-1
+name: web-1
+adapter: aws
+declared:
+  purpose: test
+  notes: ""
+  keep: true
+  key_pointer: ""
+  login_user: ubuntu
+  port: 22
+  route: ""
+  hourly_rate: "0.10"
+  monthly_rate: ""
+  rate_source: manual
+  desired_build: ""
+observed:
+  state: draft
+  address: 10.0.0.8
+  size: ""
+  specs: ""
+  running_build: ""
+  provider_id: ""
+change_log: []
+---
+`
+
+// watchReadDeps writes one card into a temp store and returns deps that read
+// it through the same directory store the real CLI resolves, so a test can run
+// `set` and then a read verb over the bytes it wrote.
+func watchReadDeps(t *testing.T, card string) (ReadDeps, string) {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, "machines")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("create store: %v", err)
+	}
+	path := filepath.Join(dir, "web-1.yaml")
+	if err := os.WriteFile(path, []byte(card), 0o600); err != nil {
+		t.Fatalf("write card: %v", err)
+	}
+	return ReadDeps{
+		Store: dirReadStore{root: root},
+		Now:   func() time.Time { return time.Unix(watchNow, 0) },
+	}, path
+}
+
+// decodeDerivedRows reads the top-level derived member of a status envelope.
+func decodeDerivedRows(t *testing.T, fields map[string]json.RawMessage) []derivedJSON {
+	t.Helper()
+	raw, ok := fields["derived"]
+	if !ok {
+		t.Fatal("status envelope carries no derived member")
+	}
+	var rows []derivedJSON
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		t.Fatalf("decode derived: %v; raw=%s", err, raw)
+	}
+	return rows
+}
+
+// TestStatusJSONDerivedMemberUnknownWithoutWatch is R35.2's no-watch half: a
+// card with no watch block reports the three derived values as the literal
+// UNKNOWN in status --json, and derived_findings keeps the stable code behind
+// each one. Nothing is guessed and no empty object is printed.
+func TestStatusJSONDerivedMemberUnknownWithoutWatch(t *testing.T) {
+	deps, _ := watchReadDeps(t, watchDraftCardYAML)
+	stdout, err := runStatusDirect(t, deps, &watchFakeRunner{}, "--json")
+	if err != nil {
+		t.Fatalf("status --json: %v; stdout=%q", err, stdout)
+	}
+	_, fields, err := output.DecodeEnvelope([]byte(stdout))
+	if err != nil {
+		t.Fatalf("decode status envelope: %v; stdout=%q", err, stdout)
+	}
+	rows := decodeDerivedRows(t, fields)
+	if len(rows) != 1 {
+		t.Fatalf("derived has %d rows, want 1: %+v", len(rows), rows)
+	}
+	row := rows[0]
+	if row.Card != "machines/web-1.yaml" {
+		t.Errorf("derived card = %q, want the store path", row.Card)
+	}
+	if row.Liveness != status.UnknownValue || row.Freshness != status.UnknownValue {
+		t.Errorf("derived liveness/freshness = %q/%q, want UNKNOWN/UNKNOWN", row.Liveness, row.Freshness)
+	}
+	if got := strings.Join(row.ServiceSet, ","); got != status.UnknownValue {
+		t.Errorf("derived service_set = %q, want [UNKNOWN]", got)
+	}
+
+	var findings []model.Finding
+	if err := json.Unmarshal(fields["derived_findings"], &findings); err != nil {
+		t.Fatalf("decode derived_findings: %v", err)
+	}
+	codes := make(map[string]bool, len(findings))
+	for _, f := range findings {
+		codes[f.Code] = true
+	}
+	for _, want := range []string{status.CodeNoObservation, status.CodeNoWatch} {
+		if !codes[want] {
+			t.Errorf("derived_findings = %v, want code %q beside the UNKNOWN values", codes, want)
+		}
+	}
+}
+
+// TestStatusJSONDerivedMatchesTextAfterSet is R35.2's declared half: after the
+// real `set` verb declares a watch block, status --json reports the computed
+// values, and they are the same values the text row prints.
+func TestStatusJSONDerivedMatchesTextAfterSet(t *testing.T) {
+	deps, path := watchReadDeps(t, watchReadCardYAML)
+	for _, assignment := range []string{
+		"watch.paths=/srv/app",
+		"watch.processes=nginx",
+		"watch.services=nginx",
+		"watch.freshness=30m",
+	} {
+		if stdout, stderr, code := runSet(t, path, assignment); code != ExitOK || stderr != "" {
+			t.Fatalf("set %s: exit=%d stderr=%q stdout=%q", assignment, code, stderr, stdout)
+		}
+	}
+
+	stdout, err := runStatusDirect(t, deps, cannedWatchRunner(), "--json")
+	if err != nil {
+		t.Fatalf("status --json: %v; stdout=%q", err, stdout)
+	}
+	_, fields, err := output.DecodeEnvelope([]byte(stdout))
+	if err != nil {
+		t.Fatalf("decode status envelope: %v; stdout=%q", err, stdout)
+	}
+	rows := decodeDerivedRows(t, fields)
+	if len(rows) != 1 {
+		t.Fatalf("derived has %d rows, want 1: %+v", len(rows), rows)
+	}
+	row := rows[0]
+	if row.Liveness != status.Live || row.Freshness != status.Fresh {
+		t.Errorf("derived liveness/freshness = %q/%q, want live/fresh", row.Liveness, row.Freshness)
+	}
+	if got := strings.Join(row.ServiceSet, ","); got != "nginx" {
+		t.Errorf("derived service_set = %q, want [nginx]", got)
+	}
+
+	text := runWatchStatusTextArgs(t, deps, cannedWatchRunner())
+	want := "derived machines/web-1.yaml: liveness=live freshness=fresh services=nginx\n"
+	if !strings.Contains(text, want) {
+		t.Fatalf("text row does not report the same values as the envelope (%+v):\n%s", row, text)
+	}
+	if !strings.Contains(text, "derived machines/web-1.yaml: liveness="+row.Liveness+
+		" freshness="+row.Freshness+" services="+strings.Join(row.ServiceSet, ",")) {
+		t.Fatalf("text row and derived member disagree: %+v in\n%s", row, text)
+	}
+}
+
+// TestStatusJSONDerivedDeniedProbe proves a denied probe yields UNKNOWN with
+// its stable code in the same envelope, and that reading mutates nothing.
+func TestStatusJSONDerivedDeniedProbe(t *testing.T) {
+	deps, path := watchReadDeps(t, watchReadCardYAML)
+	for _, assignment := range []string{"watch.processes=nginx", "watch.freshness=30m"} {
+		if stdout, stderr, code := runSet(t, path, assignment); code != ExitOK || stderr != "" {
+			t.Fatalf("set %s: exit=%d stderr=%q stdout=%q", assignment, code, stderr, stdout)
+		}
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read card: %v", err)
+	}
+	denied := &watchFakeRunner{err: fmt.Errorf("connection refused")}
+	stdout, err := runStatusDirect(t, deps, denied, "--json")
+	if err != nil {
+		t.Fatalf("status --json: %v; stdout=%q", err, stdout)
+	}
+	_, fields, err := output.DecodeEnvelope([]byte(stdout))
+	if err != nil {
+		t.Fatalf("decode status envelope: %v; stdout=%q", err, stdout)
+	}
+	rows := decodeDerivedRows(t, fields)
+	if len(rows) != 1 {
+		t.Fatalf("derived has %d rows, want 1: %+v", len(rows), rows)
+	}
+	if rows[0].Freshness != status.UnknownValue || strings.Join(rows[0].ServiceSet, ",") != status.UnknownValue {
+		t.Errorf("denied probe derived = %+v, want UNKNOWN freshness and service_set", rows[0])
+	}
+	if rows[0].Liveness != status.Live {
+		t.Errorf("denied probe changed liveness = %q, want live from observed state", rows[0].Liveness)
+	}
+	var findings []model.Finding
+	if err := json.Unmarshal(fields["derived_findings"], &findings); err != nil {
+		t.Fatalf("decode derived_findings: %v", err)
+	}
+	found := false
+	for _, f := range findings {
+		if f.Code == status.CodeProbeDenied {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("derived_findings = %+v, want %s", findings, status.CodeProbeDenied)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(after, before) {
+		t.Errorf("status mutated the card: err=%v equal=%v", err, bytes.Equal(after, before))
+	}
+}

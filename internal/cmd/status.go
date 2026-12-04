@@ -125,6 +125,10 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 		section.Findings = status.WithCard(item.Path, section.Findings)
 		derived = append(derived, section)
 	}
+	derivedValues := make([]derivedJSON, 0, len(derived))
+	for _, row := range derived {
+		derivedValues = append(derivedValues, newDerivedJSON(row))
+	}
 	checked := gates.Check(gates.Options{
 		Store:  deps.Store,
 		Config: deps.Config,
@@ -192,6 +196,7 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 			output.Field{Name: "findings", Value: checked.Findings},
 			output.Field{Name: "derived_findings", Value: derivedFindings},
 			output.Field{Name: "next", Value: action},
+			output.Field{Name: "derived", Value: derivedValues},
 		); err != nil {
 			return err
 		}
@@ -238,6 +243,34 @@ func matchesCard(item listCardRecord, want string) bool {
 	}
 	base := filepath.Base(item.name)
 	return strings.TrimSuffix(base, filepath.Ext(base)) == want
+}
+
+// derivedJSON is one row of the R35.2 top-level `derived` member: a projection
+// of the same status.DerivedSection the text row prints, never a second
+// computation. The services slice carries the requirement's `service_set`
+// spelling. Findings are deliberately absent — they stay in derived_findings
+// (status) and findings (show), exactly as before.
+type derivedJSON struct {
+	Card       string   `json:"card"`
+	Liveness   string   `json:"liveness"`
+	Freshness  string   `json:"freshness"`
+	ServiceSet []string `json:"service_set"`
+}
+
+// newDerivedJSON projects one already-computed section onto the wire. A nil or
+// empty Services slice becomes the literal UNKNOWN, so an empty member can
+// never read as "nothing to see" (R35.2/R-1).
+func newDerivedJSON(section status.DerivedSection) derivedJSON {
+	services := append([]string(nil), section.Services...)
+	if len(services) == 0 {
+		services = []string{status.UnknownValue}
+	}
+	return derivedJSON{
+		Card:       section.Card,
+		Liveness:   section.Liveness,
+		Freshness:  section.Freshness,
+		ServiceSet: services,
+	}
 }
 
 // statusByCardRow is one card's named facts on the "status by-card" wire. A

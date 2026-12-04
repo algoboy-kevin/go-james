@@ -370,3 +370,110 @@ func TestShowBodyAndSectionUnchanged(t *testing.T) {
 		t.Fatalf("show wrote the card: before %q, after %q", original, after)
 	}
 }
+
+// showJSONDerived runs show --json over deps with the injected probe seam and
+// returns the envelope plus the command's error. A card whose derived values
+// carry findings still renders one envelope and exits 1, so a *readExit is
+// expected and any other error is a failure.
+func showJSONDerived(t *testing.T, deps ReadDeps, fake *watchFakeRunner, ref string) (output.Header, map[string]json.RawMessage) {
+	t.Helper()
+	cmd := NewShowVerbWithRunner(deps, fake)
+	cmd.SilenceUsage = true
+	cmd.SilenceErrors = true
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{ref, "--json"})
+	if err := cmd.Execute(); err != nil {
+		if _, ok := err.(*readExit); !ok {
+			t.Fatalf("show --json: %v; stdout=%q", err, out.String())
+		}
+	}
+	h, fields, err := output.DecodeEnvelope(out.Bytes())
+	if err != nil {
+		t.Fatalf("decode show envelope: %v; stdout=%q", err, out.String())
+	}
+	return h, fields
+}
+
+// TestShowJSONDerivedMemberUnknownWithoutWatch is R35.2 on the show surface: a
+// card with no watch block reports all three derived values as the literal
+// UNKNOWN, and the member is present rather than absent or empty.
+func TestShowJSONDerivedMemberUnknownWithoutWatch(t *testing.T) {
+	deps, _ := watchReadDeps(t, watchDraftCardYAML)
+	h, fields := showJSONDerived(t, deps, &watchFakeRunner{}, "web-1")
+	if h.Command != "show" {
+		t.Fatalf("command = %q, want show", h.Command)
+	}
+	raw, ok := fields["derived"]
+	if !ok {
+		t.Fatal("show envelope carries no derived member")
+	}
+	if string(raw) == "{}" || string(raw) == "null" {
+		t.Fatalf("derived = %s, want the three UNKNOWN members", raw)
+	}
+	var derived derivedJSON
+	if err := json.Unmarshal(raw, &derived); err != nil {
+		t.Fatalf("decode derived: %v; raw=%s", err, raw)
+	}
+	if derived.Liveness != status.UnknownValue || derived.Freshness != status.UnknownValue {
+		t.Errorf("derived liveness/freshness = %q/%q, want UNKNOWN/UNKNOWN", derived.Liveness, derived.Freshness)
+	}
+	if got := strings.Join(derived.ServiceSet, ","); got != status.UnknownValue {
+		t.Errorf("derived service_set = %q, want [UNKNOWN]", got)
+	}
+	if derived.Card != "machines/web-1.yaml" {
+		t.Errorf("derived card = %q, want the store path", derived.Card)
+	}
+}
+
+// TestShowJSONDerivedMatchesTextAfterSet is R35.2 end to end on show: the real
+// `set` verb declares the watch block, then show --json and the show text
+// detail report the same computed values.
+func TestShowJSONDerivedMatchesTextAfterSet(t *testing.T) {
+	deps, path := watchReadDeps(t, watchReadCardYAML)
+	for _, assignment := range []string{
+		"watch.paths=/srv/app",
+		"watch.processes=nginx",
+		"watch.services=nginx",
+		"watch.freshness=30m",
+	} {
+		if stdout, stderr, code := runSet(t, path, assignment); code != ExitOK || stderr != "" {
+			t.Fatalf("set %s: exit=%d stderr=%q stdout=%q", assignment, code, stderr, stdout)
+		}
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read card: %v", err)
+	}
+
+	_, fields := showJSONDerived(t, deps, cannedWatchRunner(), "web-1")
+	var derived derivedJSON
+	if err := json.Unmarshal(fields["derived"], &derived); err != nil {
+		t.Fatalf("decode derived: %v; raw=%s", err, fields["derived"])
+	}
+	if derived.Liveness != status.Live || derived.Freshness != status.Fresh {
+		t.Errorf("derived liveness/freshness = %q/%q, want live/fresh", derived.Liveness, derived.Freshness)
+	}
+	if got := strings.Join(derived.ServiceSet, ","); got != "nginx" {
+		t.Errorf("derived service_set = %q, want [nginx]", got)
+	}
+
+	detail := NewShowVerbWithRunner(deps, cannedWatchRunner())
+	var text bytes.Buffer
+	detail.SetOut(&text)
+	detail.SetArgs([]string{"web-1"})
+	if err := detail.Execute(); err != nil {
+		if _, ok := err.(*readExit); !ok {
+			t.Fatalf("show: %v; stdout=%q", err, text.String())
+		}
+	}
+	want := "liveness: live\nfreshness: fresh\nservices: nginx\n"
+	if !strings.Contains(text.String(), want) {
+		t.Fatalf("text detail does not report the envelope's values (%+v):\n%s", derived, text.String())
+	}
+
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(after, before) {
+		t.Errorf("show mutated the card: err=%v equal=%v", err, bytes.Equal(after, before))
+	}
+}

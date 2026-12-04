@@ -119,6 +119,7 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string, probeRunner runner.
 			output.Field{Name: "section", Value: section},
 			output.Field{Name: "cost_per_day", Value: cost.PerDay},
 			output.Field{Name: "findings", Value: allFindings},
+			output.Field{Name: "derived", Value: newDerivedJSON(sectionResult)},
 		); err != nil {
 			return err
 		}
