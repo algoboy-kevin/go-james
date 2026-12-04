@@ -488,3 +488,69 @@ func TestImportOpsWritesNoScope(t *testing.T) {
 		t.Errorf("provider_id = %q; want the latest incarnation id", card.Observed.ProviderID)
 	}
 }
+
+// --- JMS-88: R32.2 — import-ops seeds one incarnation, from the latest id. ---
+
+// TestImportOpsSeedsLatestIncarnation is the importer half of R32.2 on a real
+// SQLite source: one machine whose incarnation table lists three ids seeds
+// exactly one entry, numbered 1, carrying the highest-numbered (latest) id.
+// The source's older ids are neither read into the card nor invented, and the
+// card still writes no scope (E-2).
+func TestImportOpsSeedsLatestIncarnation(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("sqlite3 is not installed; the two-id source fixture cannot be built here")
+	}
+	const (
+		latestID = "i-0123456789abcdef0"
+		olderID1 = "i-0000aaaa1111bbbb"
+		olderID2 = "i-0fedcba9876543210"
+	)
+	source := filepath.Join(t.TempDir(), "ops.db")
+	statements := []string{
+		`create table card (name text primary key, type text not null, purpose text, notes text, keep text, key_pointer text, login_user text, ssh_port integer, route text, state text, address text, size_slug text, cpu_count integer, ram_mb integer, storage_gb integer, rate_source text)`,
+		`create table incarnation (card text, n integer, provider_id text, primary key (card, n))`,
+		`insert into card values ('GMS Storage 1','ec2','storage fit test','','keep','keys/tokyo.pem','ubuntu',22,null,'running','203.0.113.54','t4g.large',2,7802,38,null)`,
+		// Out of order on purpose: the read must take the highest n, not the
+		// last row or the largest-looking string.
+		`insert into incarnation values ('GMS Storage 1',3,'` + latestID + `')`,
+		`insert into incarnation values ('GMS Storage 1',1,'` + olderID1 + `')`,
+		`insert into incarnation values ('GMS Storage 1',2,'` + olderID2 + `')`,
+		`pragma user_version = 3`,
+	}
+	create := exec.Command("sqlite3", append([]string{source}, statements...)...)
+	if out, err := create.CombinedOutput(); err != nil {
+		t.Fatalf("build fixture store: %v (%s)", err, out)
+	}
+
+	root, machines := importOpsRoot(t)
+	if _, err := importOpsRun(ImportOpsDeps{Store: root}, source); err != nil {
+		t.Fatalf("import-ops from a real store: %v", err)
+	}
+	files := adoptFiles(t, machines)
+	if len(files) != 1 {
+		t.Fatalf("machines files = %v; want the one card", files)
+	}
+	path := filepath.Join(machines, files[0])
+	card := adoptDecode(t, path)
+	if len(card.Incarnations) != 1 || card.Incarnations[0].N != 1 || card.Incarnations[0].ProviderID != latestID {
+		t.Fatalf("incarnations = %+v; want exactly one entry, N 1, id %q (one entry, the latest id)", card.Incarnations, latestID)
+	}
+	if card.Observed.ProviderID != latestID {
+		t.Errorf("observed.provider_id = %q; want the latest incarnation %q", card.Observed.ProviderID, latestID)
+	}
+	if card.Scope != nil {
+		t.Errorf("imported card scope = %+v; want nil: the source has no account or region", card.Scope)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(data, []byte("scope:")) {
+		t.Fatalf("imported card carries a scope block the frozen source cannot support:\n%s", data)
+	}
+	for _, old := range []string{olderID1, olderID2} {
+		if bytes.Contains(data, []byte(old)) {
+			t.Errorf("imported card carries the historical id %q; the seed is the latest one only", old)
+		}
+	}
+}

@@ -16,9 +16,9 @@ criteria:
     evidence: '"func TestScopeAndIncarnationsRoundTrip(t *testing.T) {" -- internal/model/card_test.go:193'
   - id: "R32.2"
     text: "a successful billed apply appends an incarnation and the importer seeds the latest observed id"
-    state: failed
-    evidence_level: none
-    evidence: "no Incarnation reference in internal/cmd or internal/opsimport at 14db75d: storage and show projection exist, no producer"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestBilledApplyAppendsIncarnationOnNewProviderID(t *testing.T) {" -- internal/cmd/start_test.go:728'
 body: |
   ## Statement
 

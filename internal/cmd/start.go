@@ -431,11 +431,16 @@ func applyPlan(c *cobra.Command, deps ActionDeps, p *prepared, op string, f acti
 	// Render the post-apply card in memory BEFORE the billed call. A gate that
 	// fires here (terminal state, field ownership, destroyed without a reason)
 	// must refuse without ever billing the provider.
+	previousID := p.card.Observed.ProviderID
 	updatedBody, err := mutate(p, f)
 	if err != nil {
 		return err
 	}
 	p.body = updatedBody
+	// R32.2: a successful apply that yields a provider id the card has not
+	// recorded appends exactly one incarnation. The append happens here, before
+	// the billed call, so a refused or failed apply still writes nothing at all.
+	recordIncarnation(&p.card, p.obs.Facts["provider_id"], previousID)
 	data, err := renderAppliedCard(p)
 	if err != nil {
 		return err
@@ -548,6 +553,33 @@ func assignObserved(card *model.Card, name, value string) error {
 	}
 	return refuseText("unknown_field", name, "no observed field has that name",
 		"propose only fields owned by observe")
+}
+
+// recordIncarnation appends one incarnation when the provider id an apply
+// yielded is new to the card (R32.2). yielded is the id the observation the
+// apply committed to returned; previous is the card's observed.provider_id
+// before this apply, the baseline for a card that has no history yet. The list
+// is append-only and N is 1-based: len(existing)+1. An empty yielded id, or
+// one the card already records as its latest incarnation, appends nothing, so
+// a plain start or stop of the same instance leaves the card untouched. No
+// timestamp, credential or cost is invented here: an incarnation is an id and
+// its place in the sequence, nothing else.
+func recordIncarnation(card *model.Card, yielded, previous string) {
+	id := strings.TrimSpace(yielded)
+	if id == "" {
+		return
+	}
+	last := strings.TrimSpace(previous)
+	if n := len(card.Incarnations); n != 0 {
+		last = strings.TrimSpace(card.Incarnations[n-1].ProviderID)
+	}
+	if id == last {
+		return
+	}
+	card.Incarnations = append(card.Incarnations, model.Incarnation{
+		N:          len(card.Incarnations) + 1,
+		ProviderID: id,
+	})
 }
 
 // renderCard writes one complete card with preserved Markdown body. It is
