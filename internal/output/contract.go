@@ -62,11 +62,11 @@ func Registry() Contract {
 			"instance_id", "changes", "summary",
 		}},
 		{Name: "set", Fields: []string{"card", "field", "value"}},
-		{Name: "show", Fields: []string{"card", "body", "section", "cost_per_day", "findings"}},
+		{Name: "show", Fields: []string{"card", "body", "section", "cost_per_day", "findings", "derived"}},
 		{Name: "ssh", Fields: []string{"argv", "host", "port", "user", "key_path"}},
 		{Name: "status", Fields: []string{
 			"total", "counts", "costs", "stale", "mismatches",
-			"findings", "derived_findings", "next",
+			"findings", "derived_findings", "next", "derived",
 		}},
 		// One row per card, selected by the --by-card flag on `status`. The
 		// registry names the wire surface, not the flag spelling: the envelope

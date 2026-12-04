@@ -11,14 +11,14 @@ blocked: false
 criteria:
   - id: "R35.1"
     text: "set watch.* declares and clears watch configuration with a change-log entry"
-    state: failed
-    evidence_level: none
-    evidence: "no watch field in the A4 field table and no watch verb at 14db75d; JMS-63 is still ready"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestSetWatchDeclaresAndClears(t *testing.T) {" -- internal/cmd/set_test.go:629'
   - id: "R35.2"
     text: "show and status JSON expose a top-level derived member while keeping derived_findings"
-    state: failed
-    evidence_level: none
-    evidence: "internal/output/contract.go:57-79 registers no derived member on show or status; only text --section derived exists"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestStatusJSONDerivedMatchesTextAfterSet(t *testing.T) {" -- internal/cmd/status_test.go:509'
 body: |
   ## Statement
 
@@ -31,3 +31,11 @@ body: |
   ## Acceptance
 
   R35 is whole-wave review finding 3: no watch field in the A4 table or watch verb; JMS-63 still ready; no derived envelope member in internal/output/contract.go:57-79.
+
+  ## Contract change (JMS-63)
+
+  The `derived` member is additive, so `ContractVersion` stays 1. Two JSON goldens move, and only in this way: `testdata/json/show.json` gains a trailing `derived` object (`{"card","liveness","freshness","service_set"}`) after `findings`, and `testdata/json/status.json` gains a trailing `derived` array of the same row shape after `next`. Their `.txt` field-order lines gain `,derived`, and the `show`/`status` rows of `docs/json-contract.md` gain the member. `derived_findings` keeps its position and shape.
+
+  ## Implementation (JMS-63)
+
+  `set` accepts `watch.paths`, `watch.processes`, `watch.services` and `watch.freshness` (comma-separated lists, a positive Go duration, empty clears) and records the existing `set` change-log entry. The four are A4 rows under a `watch` owner whose only writer is `set`; `liveness`, `freshness` and `service_set` stay writerless. A non-absolute path, an empty element and a non-positive or unparsable window refuse with `watch_invalid`; a credential-shaped element refuses with `secret_value_refused`; all before the card is read. `show --json` carries one `derived` object and `status --json` one row per selected card, both projected from the same `status.Derive` result the text row prints.

@@ -19,7 +19,13 @@ type Owner string
 const (
 	Declared Owner = "declared"
 	Observed Owner = "observed"
-	Derived  Owner = "derived"
+	// Watch is the root-level `watch:` block (F9/R22). Its members are owner
+	// declaration written only by `set`, like the declared class, but they sit
+	// beside `declared:` rather than inside it (A4/R35). Giving the block its
+	// own class keeps fields.Names(Declared) — and the A3 schema drift check
+	// that compares it with the shipped schema — exact.
+	Watch   Owner = "watch"
+	Derived Owner = "derived"
 )
 
 // Verb is a field-writing verb. Only these two verbs write fields; `new`
@@ -56,6 +62,11 @@ func table() []Field {
 		{"monthly_rate", Declared, "declared monthly cost rate from a named source"},
 		{"rate_source", Declared, "named source of the rates: api, catalog or manual"},
 		{"desired_build", Declared, "desired build tag"},
+		// Watch: the root-level declared section, `set` only (F9/R22/R35).
+		{"watch.paths", Watch, "remote paths whose newest mtime is watched"},
+		{"watch.processes", Watch, "process matchers that must be seen running"},
+		{"watch.services", Watch, "service names reported when seen running"},
+		{"watch.freshness", Watch, "freshness window as a positive Go duration, e.g. 30m"},
 		// Observed: what was seen, `observe` only, with --how.
 		{"state", Observed, "observed machine state"},
 		{"address", Observed, "observed address"},
@@ -107,7 +118,7 @@ func Writer(name string) Verb {
 	if !ok || f.Owner == Derived {
 		return ""
 	}
-	if f.Owner == Declared {
+	if f.Owner == Declared || f.Owner == Watch {
 		return Set
 	}
 	return Observe
