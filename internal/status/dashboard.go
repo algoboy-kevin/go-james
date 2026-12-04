@@ -86,7 +86,7 @@ func Build(in Input) Dashboard {
 		}
 		out.Costs = append(out.Costs, row)
 
-		if in.MaxAge > 0 && Stale(lastObservation(item.Card), in.MaxAge, in.Now) {
+		if in.MaxAge > 0 && Stale(LastObservation(item.Card), in.MaxAge, in.Now) {
 			out.Stale = append(out.Stale, item.Path)
 		}
 		if f := MismatchFinding(item.Path, item.Card.Declared.DesiredBuild, item.Card.Observed.RunningBuild); f.Code != "" {
@@ -105,11 +105,13 @@ func Build(in Input) Dashboard {
 	return out
 }
 
-// lastObservation returns the newest observe timestamp on a card. It applies
+// LastObservation returns the newest observe timestamp on a card. It applies
 // the same rule as gates.lastObservation, which is read-only here: derived.go
 // is outside this card's write roots, so the rule is repeated in this file
 // rather than by editing the merged file. The clock stays with the caller.
-func lastObservation(card model.Card) string {
+// LastObservation is the newest truthful observe timestamp on a card, or
+// an empty string when none exists. Read verbs share this one rule.
+func LastObservation(card model.Card) string {
 	var latest time.Time
 	stamp := ""
 	for _, change := range card.ChangeLog {

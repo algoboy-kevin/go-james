@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
@@ -21,6 +22,11 @@ import (
 
 // setName is the verb name used in envelopes and diagnostics.
 const setName = "set"
+
+// scopeImmutableCode refuses every scope assignment: scope is written once by
+// the verb that created the card and never rewritten (v1.3.0 W-1, E-2; JMS-78).
+// A legacy card's scope is initialized by `adopt`, never by `set` (JMS-87).
+const scopeImmutableCode = "scope_immutable"
 
 // NewSetVerb builds the set command. The ownership gate is internal/fields:
 // this file never restates which verb owns a field, and a refusal happens
@@ -61,6 +67,15 @@ func NewSetVerb() *cobra.Command {
 		}
 		name, value, ok := splitAssignment(args[1])
 		if !ok {
+			// An empty value clears a watch member (R35.1): "watch.paths=" is
+			// a clearing write, not a malformed assignment. Every other field
+			// keeps the usage refusal, because `set` never took an empty value
+			// for a flat field.
+			if cleared, found := watchClear(args[1]); found {
+				name, value, ok = cleared, "", true
+			}
+		}
+		if !ok {
 			return refuse("usage",
 				fmt.Sprintf("set needs a <field>=<value> assignment, got %q", args[1]),
 				"run 'james set <card> <field>=<value>'")
@@ -73,6 +88,17 @@ func NewSetVerb() *cobra.Command {
 		if model.IsR22Derived(name) {
 			refusal := model.R22DerivedFinding(path, name, name)
 			return refuse(refusal.Code, refusal.Message, refusal.Fix)
+		}
+
+		// scope is creation-time only (v1.3.0 W-1, E-2): the block is written
+		// once by the verb that created the card and never rewritten, so every
+		// scope assignment is refused here — before the card is read, so the
+		// refusal cannot touch a byte. CheckWrite stays the ownership gate for
+		// every other name, including the unknown-field rule.
+		if name == "scope" || strings.HasPrefix(name, "scope.") {
+			return refuse(scopeImmutableCode,
+				fmt.Sprintf("%s is written once when the card is created and is immutable; a card's scope is never rewritten", name),
+				"create a new card with the account and region it lives in; fix a card once, at creation")
 		}
 
 		// The gate comes first: fields.CheckWrite is the single source of
@@ -153,29 +179,135 @@ type setProblem struct {
 
 func (e *setProblem) Error() string { return e.Message }
 
-// inlineKeyShaped catches key material the shared adapter guard can miss,
-// e.g. an inline ssh key whose blob contains slashes and dots. These are
-// patterns, never credential values.
-func inlineKeyShaped(value string) bool {
-	for _, marker := range []string{"-----BEGIN", "PRIVATE KEY", "ssh-rsa ", "ssh-ed25519 ", "ecdsa-sha2-"} {
-		if strings.Contains(value, marker) {
-			return true
+// watchInvalidCode is the stable code the read verbs already use for a watch
+// block whose values cannot be probed (status.CodeWatchInvalid). The set verb
+// keeps the same spelling so a refusal and a read-time UNKNOWN name one rule.
+const watchInvalidCode = "watch_invalid"
+
+// watchClear accepts the one empty assignment `set` takes: "watch.<member>=".
+// It is a clearing write (R35.1), not a malformed assignment, and every other
+// field keeps the usage refusal.
+func watchClear(arg string) (string, bool) {
+	name, found := strings.CutSuffix(arg, "=")
+	if !found || !strings.HasPrefix(name, "watch.") || name == "watch." {
+		return "", false
+	}
+	return name, true
+}
+
+// assignWatch writes one member of the root-level watch block (A4/R35). Lists
+// are comma-separated so one assignment can declare several values; an empty
+// value clears the member, and clearing the last one removes the block rather
+// than leaving an empty `watch:` that would read as configuration.
+func assignWatch(card *model.Card, name, value string) *setProblem {
+	trimmed := strings.TrimSpace(value)
+	switch name {
+	case "watch.paths", "watch.processes", "watch.services":
+		items, problem := watchList(name, value)
+		if problem != nil {
+			return problem
+		}
+		watch := ensureWatch(card)
+		switch name {
+		case "watch.paths":
+			watch.Paths = items
+		case "watch.processes":
+			watch.Processes = items
+		default:
+			watch.Services = items
+		}
+	case "watch.freshness":
+		if trimmed != "" {
+			window, err := time.ParseDuration(trimmed)
+			if err != nil || window <= 0 {
+				return &setProblem{
+					Code:    watchInvalidCode,
+					Message: fmt.Sprintf("%q is not a positive duration for %q", value, name),
+					Fix:     "use a positive Go duration such as 30m, or an empty value to clear it",
+				}
+			}
+		}
+		ensureWatch(card).Freshness = trimmed
+	default:
+		return &setProblem{
+			Code:    "unknown_field",
+			Message: "set cannot write unknown field \"" + name + "\": no verb owns it",
+			Fix:     "remove \"" + name + "\" or add it to the ownership table and the schema",
 		}
 	}
-	return false
+	if watchBlockEmpty(card.Watch) {
+		card.Watch = nil
+	}
+	return nil
+}
+
+// watchList splits one comma-separated assignment. A watched path must be
+// absolute: the probe hands it to `stat` as a single argv element on the
+// remote machine, where no shell expands a relative or `~/` spelling. Every
+// element also passes the R23.3 credential predicate, so a bare token can
+// never be tucked into the block beside a legitimate path.
+func watchList(name, value string) ([]string, *setProblem) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return nil, nil
+	}
+	items := make([]string, 0, 4)
+	for _, part := range strings.Split(trimmed, ",") {
+		item := strings.TrimSpace(part)
+		if item == "" || strings.ContainsAny(item, "\r\n") {
+			return nil, &setProblem{
+				Code:    watchInvalidCode,
+				Message: fmt.Sprintf("%q has an empty or multi-line element for %q", value, name),
+				Fix:     "use one comma-separated value per element, or an empty value to clear it",
+			}
+		}
+		if problem := credentialRefusal(name, item); problem != nil {
+			return nil, problem
+		}
+		if name == "watch.paths" && !strings.HasPrefix(item, "/") {
+			return nil, &setProblem{
+				Code:    watchInvalidCode,
+				Message: fmt.Sprintf("%q is not an absolute path for %q", item, name),
+				Fix:     "name an absolute path on the watched machine, such as /srv/app",
+			}
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+// ensureWatch returns the card's watch block, creating it on the first write.
+// A card that never declared one keeps Watch nil until `set` declares a value.
+func ensureWatch(card *model.Card) *model.WatchConfig {
+	if card.Watch == nil {
+		card.Watch = &model.WatchConfig{}
+	}
+	return card.Watch
+}
+
+// watchBlockEmpty reports whether the block carries no declaration. The
+// MarshalYAML writer renders a non-nil block even when every member is empty,
+// so a fully cleared block must become nil to disappear from the card.
+func watchBlockEmpty(watch *model.WatchConfig) bool {
+	if watch == nil {
+		return true
+	}
+	return len(watch.Paths) == 0 && len(watch.Processes) == 0 &&
+		len(watch.Services) == 0 && strings.TrimSpace(watch.Freshness) == ""
 }
 
 // credentialRefusal is the R23.3 gate for the four declared connection
-// fields. It reuses the existing stable secret code so a credential value is
-// refused identically everywhere, and never echoes the value in the finding.
+// fields. It uses the shared composed predicate in internal/model, the same
+// one `validate` reports a hand-edited card with, so the two surfaces cannot
+// drift, and never echoes the value in the finding.
 func credentialRefusal(name, value string) *setProblem {
 	v := strings.TrimSpace(value)
-	shaped := adapter.SecretShaped(v) || inlineKeyShaped(v)
-	// "user@host" carries an inline login or credential; a pointer names a
-	// path, so that shape is refused in every field but a port (which must
-	// be a number).
-	if name != "port" && strings.Contains(v, "@") {
-		shaped = true
+	shaped := model.CredentialShaped(v)
+	// A port is a number, so "@" there is never an inline login: that field
+	// uses the rule without the user@host arm, while every other credential
+	// shape still refuses.
+	if name == "port" {
+		shaped = model.CredentialMaterialShaped(v)
 	}
 	if !shaped {
 		return nil
@@ -195,6 +327,12 @@ func assignDeclared(card *model.Card, name, value string) *setProblem {
 	// every connection field, including a string where a number is expected.
 	if problem := credentialRefusal(name, value); problem != nil {
 		return problem
+	}
+	// The watch block is a root-level declared section, so its members are
+	// written here rather than through the DeclaredFields reflection walk
+	// (A4/R35). The ownership table has already decided that set owns them.
+	if strings.HasPrefix(name, "watch.") {
+		return assignWatch(card, name, value)
 	}
 	// key_pointer names a relative or `~/`-relative path, never contents.
 	// A relative pointer resolves under the ~/.james store root when it

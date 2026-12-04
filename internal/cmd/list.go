@@ -241,11 +241,17 @@ func findCard(cards []listCardRecord, ref string) (listCardRecord, bool) {
 	return listCardRecord{}, false
 }
 
-// NewListVerb builds the `james list` command: --adapter, --state, --json.
+// NewListVerb builds the `james list` command: --adapter, --state, --account,
+// --region, --stale, --keep, --json. Every filter narrows the same row slice,
+// so the text and JSON surfaces can never select different cards.
 func NewListVerb(deps ReadDeps) *cobra.Command {
 	cmd := &cobra.Command{Use: "list", Short: "print one line per machine card"}
 	cmd.Flags().String("adapter", "", "adapter name or all")
 	cmd.Flags().String("state", "", "filter by state")
+	cmd.Flags().String("account", "", "filter by the card's creation scope account")
+	cmd.Flags().String("region", "", "filter by the card's creation scope region")
+	cmd.Flags().Bool("stale", false, "only cards past the freshness window")
+	cmd.Flags().Bool("keep", false, "only cards inside the freshness window")
 	cmd.Flags().Bool("json", false, "print one versioned JSON envelope")
 	cmd.RunE = func(c *cobra.Command, args []string) error { return runList(c, deps) }
 	return cmd
@@ -253,12 +259,51 @@ func NewListVerb(deps ReadDeps) *cobra.Command {
 
 func newListVerb() *cobra.Command { return NewListVerb(ReadDeps{}) }
 
+// listRow is the one row shape both list surfaces carry. Account, Region and
+// Path come from the card's creation scope and its store path: a card with no
+// scope carries empty strings, never a value read from config.
 type listRow struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
 	Adapter    string `json:"adapter"`
 	State      string `json:"state"`
+	Account    string `json:"account"`
+	Region     string `json:"region"`
+	Path       string `json:"path"`
 	CostPerDay string `json:"cost_per_day"`
+	Stale      bool   `json:"stale"`
+}
+
+// listStaleSet applies the read model's one stale rule (status.Build) to every
+// card in the store, so the --stale/--keep filters and the row's stale marker
+// cannot disagree with `status`. The rule is computed once, over the whole
+// store: a scope filter must not change which cards count as stale.
+func listStaleSet(cards []listCardRecord, maxAge time.Duration, now time.Time) map[string]bool {
+	selected := make([]status.Card, 0, len(cards))
+	for _, item := range cards {
+		selected = append(selected, status.Card{Path: item.name, Card: item.card})
+	}
+	set := make(map[string]bool)
+	for _, path := range status.Build(status.Input{Cards: selected, MaxAge: maxAge, Now: now}).Stale {
+		set[path] = true
+	}
+	return set
+}
+
+// matchesScope reports whether a card satisfies the requested creation scope.
+// Exact match only, and a scopeless card never matches: its location is
+// UNKNOWN, so it cannot be admitted under a named account or region.
+func matchesScope(card model.Card, account, region string) bool {
+	if card.Scope == nil {
+		return false
+	}
+	if account != "" && card.Scope.Account != account {
+		return false
+	}
+	if region != "" && card.Scope.Region != region {
+		return false
+	}
+	return true
 }
 
 func runList(c *cobra.Command, deps ReadDeps) error {
@@ -274,10 +319,33 @@ func runList(c *cobra.Command, deps ReadDeps) error {
 	if err != nil {
 		return err
 	}
+	account, err := c.Flags().GetString("account")
+	if err != nil {
+		return err
+	}
+	region, err := c.Flags().GetString("region")
+	if err != nil {
+		return err
+	}
+	staleOnly, err := c.Flags().GetBool("stale")
+	if err != nil {
+		return err
+	}
+	keepOnly, err := c.Flags().GetBool("keep")
+	if err != nil {
+		return err
+	}
+	resolved, err := resolveDeps(deps)
+	if err != nil {
+		return unreadable("list", err)
+	}
+	deps = resolved
+	now := deps.Now()
 	cards, findings, err := readStore(deps)
 	if err != nil {
 		return unreadable("list", err)
 	}
+	stalePaths := listStaleSet(cards, deps.MaxAge, now)
 
 	rows := make([]listRow, 0, len(cards))
 	for _, item := range cards {
@@ -287,13 +355,33 @@ func runList(c *cobra.Command, deps ReadDeps) error {
 		if state != "" && item.card.Observed.State != state {
 			continue
 		}
-		rows = append(rows, listRow{
+		if (account != "" || region != "") && !matchesScope(item.card, account, region) {
+			continue
+		}
+		// Asking for both freshness filters is a contradiction, not an error:
+		// no card can be stale and inside the window at once, so the union of
+		// the two rules selects nothing.
+		isStale := stalePaths[item.name]
+		if staleOnly && !isStale {
+			continue
+		}
+		if keepOnly && isStale {
+			continue
+		}
+		row := listRow{
 			ID:         item.card.ID,
 			Name:       item.card.Name,
 			Adapter:    item.card.Adapter,
 			State:      item.card.Observed.State,
+			Path:       item.name,
 			CostPerDay: listCost(item),
-		})
+			Stale:      isStale,
+		}
+		if item.card.Scope != nil {
+			row.Account = item.card.Scope.Account
+			row.Region = item.card.Scope.Region
+		}
+		rows = append(rows, row)
 	}
 
 	if asJSON {
@@ -305,8 +393,8 @@ func runList(c *cobra.Command, deps ReadDeps) error {
 		}
 	} else {
 		for _, row := range rows {
-			fmt.Fprintf(c.OutOrStdout(), "%s  %s  %s  %s  %s\n",
-				row.ID, row.Name, row.Adapter, row.State, row.CostPerDay)
+			fmt.Fprintf(c.OutOrStdout(), "card %s  name=%s  adapter=%s  state=%s  account=%s  region=%s  path=%s  per_day=%s  stale=%t\n",
+				row.ID, row.Name, row.Adapter, row.State, row.Account, row.Region, row.Path, row.CostPerDay, row.Stale)
 		}
 		for _, f := range findings {
 			findingText(c.OutOrStdout(), f)

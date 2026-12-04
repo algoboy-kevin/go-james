@@ -196,6 +196,8 @@ func TestOwnerTableHasExactlyOneWriterPerField(t *testing.T) {
 		switch f.Owner {
 		case fields.Declared:
 			want = fields.Set
+		case fields.Watch:
+			want = fields.Set
 		case fields.Observed:
 			want = fields.Observe
 		case fields.Derived:
@@ -208,8 +210,8 @@ func TestOwnerTableHasExactlyOneWriterPerField(t *testing.T) {
 			t.Errorf("Writer(%q) = %q, want %q", f.Name, got, want)
 		}
 	}
-	if len(seen) != 21 {
-		t.Errorf("table has %d fields, want 21", len(seen))
+	if len(seen) != 25 {
+		t.Errorf("table has %d fields, want 25", len(seen))
 	}
 
 	// Table() is a copy: a caller editing it cannot change enforcement.
@@ -236,5 +238,41 @@ func TestCheckWritesCollectsEveryRefusal(t *testing.T) {
 	}
 	if all := fields.CheckWrites(fields.Set, "purpose"); len(all) != 0 {
 		t.Errorf("CheckWrites(set, purpose) = %+v, want no refusal", all)
+	}
+}
+
+// TestWatchMembersAreSetOwned is the R35.1 ownership half: the four watch
+// block members are in the A4 table with `set` as their only writer, while the
+// three R22 derived values stay outside it and keep the derived refusal.
+func TestWatchMembersAreSetOwned(t *testing.T) {
+	want := []string{"watch.paths", "watch.processes", "watch.services", "watch.freshness"}
+	got := fields.Names(fields.Watch)
+	if len(got) != len(want) {
+		t.Fatalf("watch class has %d fields, want %d: %v", len(got), len(want), got)
+	}
+	for i, name := range want {
+		if got[i] != name {
+			t.Fatalf("watch class[%d] = %q, want %q", i, got[i], name)
+		}
+	}
+	for _, name := range want {
+		if _, refused := fields.CheckWrite(fields.Set, name); refused {
+			t.Errorf("set may not write %q", name)
+		}
+		if got := fields.Writer(name); got != fields.Set {
+			t.Errorf("Writer(%q) = %q, want set", name, got)
+		}
+		f, refused := fields.CheckWrite(fields.Observe, name)
+		if !refused || f.Code != "field_owner_violation" {
+			t.Errorf("observe write of %q = (%+v, %v), want a field_owner_violation", name, f, refused)
+		}
+		if want := "james set <card> " + name + "=<value>"; f.Fix != want {
+			t.Errorf("retry for %q = %q, want %q", name, f.Fix, want)
+		}
+	}
+	for _, name := range model.R22DerivedFields() {
+		if _, found := fields.Of(name); found {
+			t.Errorf("derived value %q is in the ownership table: it must have no writer", name)
+		}
 	}
 }

@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/model"
 )
 
@@ -172,30 +171,14 @@ func StateFor(state string) string {
 	}
 }
 
-// CredentialShaped reports whether a value must not reach a card. It reuses
-// the adapter's existing secret rule and adds the markers that rule only
-// checks at the start of a value, so a PEM block or an inline assignment
-// buried in a note is dropped too. It is a pattern check, never a value.
+// CredentialShaped reports whether a value must not reach a card: key
+// material, an inline assignment, a provider token or an inline "user@host"
+// login. The composed rule lives in internal/model so this scrubber and the
+// `set`/`validate` refusal cannot drift; the wrapper keeps the name the
+// importer's callers and tests already use. It is a pattern check, never a
+// value.
 func CredentialShaped(value string) bool {
-	v := strings.TrimSpace(value)
-	if v == "" {
-		return false
-	}
-	if adapter.SecretShaped(v) {
-		return true
-	}
-	lower := strings.ToLower(v)
-	for _, marker := range []string{
-		"-----begin", "private key", "secret_access_key", "access_key_id",
-		"akia", "asia", "ghp_", "gho_", "github_pat_", "sk-live-", "xoxb-", "xoxp-",
-		"api_key=", "apikey=", "api-key=", "password=", "passwd=",
-		"token=", "authorization: bearer",
-	} {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	return false
+	return model.CredentialShaped(value)
 }
 
 // scrub returns the value when it is safe to copy, or "" and dropped=true.
@@ -333,6 +316,16 @@ func CardFor(m Machine, how string) (Plan, error) {
 	observe("size", m.Size)
 	observe("specs", specsFor(m.CPUCount, m.RAMMB))
 	observe("provider_id", m.ProviderID)
+
+	// R32.2: seed exactly one incarnation, from the latest id the read
+	// returned. The frozen store lists every id a machine has been; MachinesSQL
+	// collapses those rows to the highest-numbered (latest) incarnation, so one
+	// entry at N=1 is the whole history james can honestly claim — the source's
+	// older ids were never read and are never invented. A source with no
+	// provider id seeds none. Nothing here stores a scope: E-2 holds.
+	if id := card.Observed.ProviderID; id != "" {
+		card.Incarnations = []model.Incarnation{{N: 1, ProviderID: id}}
+	}
 
 	plan.Card = card
 	return plan, nil

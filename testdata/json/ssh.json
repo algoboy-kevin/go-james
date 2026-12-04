@@ -1,0 +1,1 @@
+{"schema":1,"command":"ssh","ok":true,"argv":["ssh","-o","ConnectTimeout=10","-o","BatchMode=yes","-o","StrictHostKeyChecking=accept-new","-p","22","-i","fixture-key-path","fixture@203.0.113.10"],"host":"203.0.113.10","port":22,"user":"fixture","key_path":"fixture-key-path"}

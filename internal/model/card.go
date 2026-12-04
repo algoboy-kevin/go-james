@@ -16,13 +16,46 @@ import (
 // owned by the single-writer table in internal/fields. Change entries are
 // appended by the writing verb, never rewritten.
 type Card struct {
-	ID        string         `yaml:"id"`
-	Name      string         `yaml:"name"`
-	Adapter   string         `yaml:"adapter"`
-	Declared  DeclaredFields `yaml:"declared"`
-	Observed  ObservedFields `yaml:"observed"`
-	Watch     *WatchConfig   // YAML "watch"; untagged in Go so the A4 ownership reflection test sees no unowned stored field
-	ChangeLog []Change       `yaml:"change_log"`
+	ID           string         `yaml:"id"`
+	Name         string         `yaml:"name"`
+	Adapter      string         `yaml:"adapter"`
+	Declared     DeclaredFields `yaml:"declared"`
+	Observed     ObservedFields `yaml:"observed"`
+	Watch        *WatchConfig   // YAML "watch"; untagged in Go so the A4 ownership reflection test sees no unowned stored field
+	Scope        *Scope         // YAML "scope"; untagged for the same reason as Watch
+	Incarnations []Incarnation  // YAML "incarnations"; untagged for the same reason as Watch
+	ChangeLog    []Change       `yaml:"change_log"`
+}
+
+// Scope is where a card's machine lives: the account (provider profile or
+// named credential profile) and the region the card was created in. It is
+// written once by the creating verb and never rewritten (v1.3.0 W-1,
+// JMS-77); the immutability rule belongs to `set`, not to this pure type.
+// A nil scope means the card predates v1.3.0 and cannot say where it lives:
+// that absence is UNKNOWN, never a guessed default, and a billed verb refuses
+// it at action time (JMS-79) rather than picking the adapter default.
+//
+// The Card member that holds it is untagged for the same reason Watch is: it
+// is a stored section, not a writable field in the A4 ownership table, so the
+// schema/fields reflection checks must not see it as an unowned stored field.
+// The nested member tags pin the A4 snake_case spelling (provider_id, not the
+// lower-cased Go name providerid); they are invisible to those checks because
+// both stop at an untagged Card member.
+type Scope struct {
+	Account string `yaml:"account"`
+	Region  string `yaml:"region"`
+}
+
+// Incarnation is one provider instance a card has been. N is the 1-based
+// sequence number the writer assigns; ProviderID is the provider's id for
+// that instance, the same value Observed.ProviderID carries while it is the
+// current one. The list is append-only: a stopped-then-restarted card keeps
+// the ids of the instances that are gone, and the highest N is the current
+// incarnation. Only a successful billed apply that yields a new provider id
+// appends an entry; this card defines the storage, not the writer (JMS-78).
+type Incarnation struct {
+	N          int    `yaml:"n"`
+	ProviderID string `yaml:"provider_id"`
 }
 
 // WatchConfig is the owner-declared watch block (F9/R22). It is declaration,
@@ -46,22 +79,38 @@ type WatchConfig struct {
 	Freshness string // Go duration, e.g. 30m
 }
 
-// MarshalYAML renders one card with the shipped A4 spellings and omits an
-// unset watch block. It is a value method, so no caller can mutate the card.
+// MarshalYAML renders one card with the shipped A4 spellings and omits the
+// unset optional sections: a nil watch block, and a scope or incarnation list
+// that carries no information. It is a value method, so no caller can mutate
+// the card.
+//
+// The two omission rules are deliberately stricter than `omitempty` alone:
+// `scope:` is rendered only when the pointer is non-nil AND both members are
+// non-empty, so a half-written scope never reaches a card (it would claim a
+// location the card cannot support); `incarnations:` is rendered only when the
+// list is non-empty. A v1.2.1 card carries neither member and therefore
+// renders byte-identically to the pre-v1.3.0 writer.
 func (c Card) MarshalYAML() (any, error) {
+	var scope *Scope
+	if c.Scope != nil && c.Scope.Account != "" && c.Scope.Region != "" {
+		scope = c.Scope
+	}
 	type cardYAML struct {
-		ID        string         `yaml:"id"`
-		Name      string         `yaml:"name"`
-		Adapter   string         `yaml:"adapter"`
-		Declared  DeclaredFields `yaml:"declared"`
-		Observed  ObservedFields `yaml:"observed"`
-		Watch     *WatchConfig   `yaml:"watch,omitempty"`
-		ChangeLog []Change       `yaml:"change_log"`
+		ID           string         `yaml:"id"`
+		Name         string         `yaml:"name"`
+		Adapter      string         `yaml:"adapter"`
+		Declared     DeclaredFields `yaml:"declared"`
+		Observed     ObservedFields `yaml:"observed"`
+		Watch        *WatchConfig   `yaml:"watch,omitempty"`
+		Scope        *Scope         `yaml:"scope,omitempty"`
+		Incarnations []Incarnation  `yaml:"incarnations,omitempty"`
+		ChangeLog    []Change       `yaml:"change_log"`
 	}
 	return cardYAML{
 		ID: c.ID, Name: c.Name, Adapter: c.Adapter,
 		Declared: c.Declared, Observed: c.Observed,
-		Watch: c.Watch, ChangeLog: c.ChangeLog,
+		Watch: c.Watch, Scope: scope, Incarnations: c.Incarnations,
+		ChangeLog: c.ChangeLog,
 	}, nil
 }
 

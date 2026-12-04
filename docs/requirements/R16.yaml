@@ -13,17 +13,17 @@ criteria:
     text: "a machine is never deleted"
     state: passed
     evidence_level: unit
-    evidence: "\"t.Fatalf(\"original card file is gone: %v\", err)\" -- internal/cmd/plan_test.go:479"
+    evidence: '"t.Fatalf("original card file is gone: %v", err)" -- internal/cmd/plan_test.go:550'
   - id: "R16.2"
     text: "it moves to `destroyed` with a reason"
     state: passed
     evidence_level: unit
-    evidence: "\"if !strings.Contains(string(body), reasonBodyPrefix+\" owner retired the machine\") {\" -- internal/cmd/plan_test.go:489"
+    evidence: '"if !strings.Contains(string(body), reasonBodyPrefix+" owner retired the machine") {" -- internal/cmd/plan_test.go:560'
   - id: "R16.3"
     text: "its change log is kept"
     state: passed
     evidence_level: unit
-    evidence: "\"if card.ChangeLog[0] != fx.card.ChangeLog[0] {\" -- internal/cmd/plan_test.go:495"
+    evidence: '"if card.ChangeLog[0] != fx.card.ChangeLog[0] {" -- internal/cmd/plan_test.go:566'
 body: |
   ## Acceptance
 

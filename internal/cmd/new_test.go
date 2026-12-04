@@ -15,6 +15,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/catalog"
 	"github.com/algoboy-kevin/go-james/internal/ids"
 	"github.com/algoboy-kevin/go-james/internal/validate"
@@ -23,8 +24,32 @@ import (
 // runNew executes the new verb against a temp store and writes through the
 // real no-clobber writer. Every path is under t.TempDir(), so no test writes
 // to the real ~/.james/.
+//
+// Since JMS-78 an aws draft needs a named account, so this helper supplies the
+// test profile "default" when a case names none: it is the shared entry point
+// for cases that only need a valid card (two of its call sites — set_test.go
+// and watch_test.go — are outside this card's write roots). A case about the
+// account gate itself uses runNewRaw, which supplies nothing.
 func runNew(t *testing.T, store string, args ...string) (stdout, stderr string, err error, plans []NewPlan) {
-	return runNewWithCatalog(t, store, "", "", args...)
+	return runNewWithCatalog(t, store, "", "", withTestAccount(args)...)
+}
+
+// withTestAccount prepends the account an aws draft requires when the case did
+// not name one. Every other adapter is left exactly as the caller wrote it.
+func withTestAccount(args []string) []string {
+	draft := false
+	for i, arg := range args {
+		if arg == "--account" || strings.HasPrefix(arg, "--account=") {
+			return args
+		}
+		if strings.HasPrefix(arg, "--adapter=aws") || (arg == "--adapter" && i+1 < len(args) && args[i+1] == "aws") {
+			draft = true
+		}
+	}
+	if !draft {
+		return args
+	}
+	return append([]string{"--account", "default"}, args...)
 }
 
 // runNewWithCatalog injects both catalog paths so a spec test can pin the
@@ -448,7 +473,7 @@ func TestNewVerbWithSpecEnrichesDraft(t *testing.T) {
 
 	store := newTestStore(t)
 	_, _, err, plans := runNewWithCatalog(t, store, "", "",
-		"--adapter", "aws", "--spec", "t4g.small", "prod web")
+		"--adapter", "aws", "--account", "default", "--spec", "t4g.small", "prod web")
 	if err != nil {
 		t.Fatalf("new --spec: %v", err)
 	}
@@ -506,7 +531,7 @@ func TestNewVerbWithSpecEnrichesDraft(t *testing.T) {
 func TestNewVerbWithSpecUnknownRefuses(t *testing.T) {
 	store := newTestStore(t)
 	_, stderr, err, plans := runNewWithCatalog(t, store, "", "",
-		"--adapter", "aws", "--spec", "definitely.not.a.spec", "prod web")
+		"--adapter", "aws", "--account", "default", "--spec", "definitely.not.a.spec", "prod web")
 	if err == nil {
 		t.Fatal("unknown spec was accepted")
 	}
@@ -535,7 +560,7 @@ func TestNewVerbWithSpecUnknownRefuses(t *testing.T) {
 func TestNewVerbWithSpecMissingPriceRefuses(t *testing.T) {
 	store := newTestStore(t)
 	_, _, err, plans := runNewWithCatalog(t, store, "", "",
-		"--adapter", "aws", "--spec", "t4g.small", "--region", "no-such-region", "prod web")
+		"--adapter", "aws", "--account", "default", "--spec", "t4g.small", "--region", "no-such-region", "prod web")
 	if err == nil {
 		t.Fatal("missing regional price was accepted")
 	}
@@ -554,7 +579,7 @@ func TestNewVerbWithoutSpecUnchanged(t *testing.T) {
 	store := newTestStore(t)
 	_, _, err, plans := runNewWithCatalog(t, store,
 		filepath.Join(store, "absent-seed.json"), filepath.Join(store, "absent-user.json"),
-		"--adapter", "aws", "plain")
+		"--adapter", "aws", "--account", "default", "plain")
 	if err != nil {
 		t.Fatalf("new without --spec: %v", err)
 	}
@@ -575,4 +600,132 @@ func TestNewVerbWithoutSpecUnchanged(t *testing.T) {
 	}
 	assertNoTempFiles(t, store)
 	assertNoProviderPath(t)
+}
+
+// --- JMS-78: scope is written once, at creation ---------------------------
+
+// runNewRaw executes the verb with exactly the flags the case passes: no
+// account is supplied for it, so a refusal case proves what the verb itself
+// requires rather than what a helper defaulted.
+func runNewRaw(t *testing.T, store string, args ...string) (string, error, []NewPlan) {
+	t.Helper()
+	var plans []NewPlan
+	cmd := newNewVerbWithCatalog(store, listCardNames, func(p NewPlan) error {
+		plans = append(plans, p)
+		return createNoClobber(p.Path, p.Data)
+	}, "", "")
+	var out, errOut bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	cmd.SetArgs(args)
+	err := cmd.Execute()
+	if err != nil {
+		reportError(&errOut, err)
+	}
+	return out.String(), err, plans
+}
+
+// TestNewWritesScopeOnce proves E-2's first arm: --account and --region become
+// the card's creation-only scope, and a scoped card still validates clean.
+func TestNewWritesScopeOnce(t *testing.T) {
+	store := newTestStore(t)
+	_, err, plans := runNewRaw(t, store,
+		"--adapter", "aws", "--account", "prod-profile", "--region", "eu-west-1", "prod web")
+	if err != nil {
+		t.Fatalf("new --account --region: %v", err)
+	}
+	if len(plans) != 1 {
+		t.Fatalf("write plans = %d, want 1", len(plans))
+	}
+	raw := string(mustReadCard(t, plans[0].Path))
+	if !strings.Contains(raw, "scope:") {
+		t.Fatalf("card carries no scope block:\n%s", raw)
+	}
+	doc := frontMatter(t, plans[0].Path)
+	scope, ok := doc["scope"].(map[string]any)
+	if !ok {
+		t.Fatalf("card scope = %v, want one scope block", doc["scope"])
+	}
+	if scope["account"] != "prod-profile" || scope["region"] != "eu-west-1" {
+		t.Fatalf("scope = %v, want account prod-profile in eu-west-1", scope)
+	}
+	if got := findings(t, plans[0].Path); len(got) != 0 {
+		t.Fatalf("scoped card fails validate: %v", got)
+	}
+	assertNoTempFiles(t, store)
+}
+
+// TestNewScopeFlagContracts pins the E-2 surface: --account exists, --region's
+// help text says it now sets both the catalog-price region and the card's
+// lifecycle scope, and the account refusal reuses the adapter's stable code.
+func TestNewScopeFlagContracts(t *testing.T) {
+	cmd := newNewVerbWithCatalog(t.TempDir(), listCardNames, nil, "", "")
+	if cmd.Flags().Lookup("account") == nil {
+		t.Fatal("new has no --account flag")
+	}
+	usage := cmd.Flags().Lookup("region").Usage
+	for _, want := range []string{"scope", "catalog"} {
+		if !strings.Contains(usage, want) {
+			t.Fatalf("--region help %q does not name %q", usage, want)
+		}
+	}
+	if got, want := secretScopeCode, adapter.SecretValueCode; got != want {
+		t.Fatalf("secret refusal code = %q, want the adapter's stable %q", got, want)
+	}
+}
+
+// TestNewRefusesAScopeItCannotName is the no-guess gate: an aws draft with no
+// no region, or a credential-shaped account is refused with a stable
+// code and writes nothing.
+func TestNewRefusesAScopeItCannotName(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		code string
+	}{
+		{"empty region", []string{"--adapter", "aws", "--account", "prod-profile", "--region", "", "prod web"}, regionRequiredCode},
+		{"secret-shaped account", []string{"--adapter", "aws", "--account", "AKIAIOSFODNN7EXAMPLE", "prod web"}, secretScopeCode},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			store := newTestStore(t)
+			_, err, plans := runNewRaw(t, store, tc.args...)
+			if err == nil {
+				t.Fatalf("new %v = nil error; want %q", tc.args, tc.code)
+			}
+			if got := refusalCode(err); got != tc.code {
+				t.Fatalf("refusal code = %q, want %q (err %v)", got, tc.code, err)
+			}
+			if len(plans) != 0 {
+				t.Fatalf("a refused draft reached the write sink: %+v", plans)
+			}
+			names, _ := filepath.Glob(filepath.Join(store, ids.MachinesDir, "*"))
+			if len(names) != 0 {
+				t.Fatalf("a refused draft wrote %v", names)
+			}
+			assertNoTempFiles(t, store)
+		})
+	}
+}
+
+// TestNewResolvesDefaultAccountIntoScope proves that omitting --account is not
+// a refusal: the documented resolver supplies the account and the card records
+// the resolved value once, so billed verbs never need it retyped.
+func TestNewResolvesDefaultAccountIntoScope(t *testing.T) {
+	store := newTestStore(t)
+	_, err, plans := runNewRaw(t, store, "--adapter", "aws", "prod web")
+	if err != nil {
+		t.Fatalf("new without --account: %v", err)
+	}
+	if len(plans) != 1 {
+		t.Fatalf("write plans = %d, want 1", len(plans))
+	}
+	doc := frontMatter(t, plans[0].Path)
+	scope, ok := doc["scope"].(map[string]any)
+	if !ok {
+		t.Fatalf("card scope = %v, want one scope block", doc["scope"])
+	}
+	if scope["account"] != "default" || scope["region"] == "" {
+		t.Fatalf("scope = %v, want resolved account 'default' and a non-empty region", scope)
+	}
 }

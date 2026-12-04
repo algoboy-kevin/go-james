@@ -431,7 +431,7 @@ func TestR23RefusesCredentialValues(t *testing.T) {
 	const pem = "-----BEGIN OPENSSH PRIVATE KEY-----\nbXllaw-example\n-----END OPENSSH PRIVATE KEY-----"
 	const inline = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7EXAMPLEEXAMPLEEXAMPLE"
 	const token = "AKIAABCDEFGHIJKLMNOP"
-	if !adapter.SecretShaped(pem) || !inlineKeyShaped(inline) || !adapter.SecretShaped(token) {
+	if !adapter.SecretShaped(pem) || !model.CredentialMaterialShaped(inline) || !adapter.SecretShaped(token) {
 		t.Fatal("a test value is not credential-shaped; the refusals below would prove nothing")
 	}
 	cases := []struct {
@@ -445,6 +445,11 @@ func TestR23RefusesCredentialValues(t *testing.T) {
 		{"token_route", "route", "ghp_abcdefghijklmnopqrstuvwxyz0123456789"},
 		{"user_at_host_route", "route", "ops@203.0.113.10"},
 		{"token_port", "port", token},
+		// JMS-85: an inline assignment is a credential, not a relative path,
+		// even though the shared adapter prefix rule lets "=" through so a
+		// path stays usable. `validate` already reports this shape at
+		// declared.key_pointer; `set` must refuse exactly the same values.
+		{"password_assignment_key_pointer", "key_pointer", "password=hunter2-not-a-path"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -560,5 +565,213 @@ func TestR23KeyPointerDoesNotRequireAnExistingFile(t *testing.T) {
 	card, _ := decodeCard(t, path)
 	if got := declaredString(card, "key_pointer"); got != value {
 		t.Errorf("key_pointer=%q, want %q", got, value)
+	}
+}
+
+// --- JMS-78: a card's scope is immutable through `set` --------------------
+
+// TestSetRefusesScopeImmutable is JMS-78's write gate: scope is written once by
+// the verb that created the card, so every scope assignment is refused with a
+// stable code before the card is read, and the file stays byte-identical.
+func TestSetRefusesScopeImmutable(t *testing.T) {
+	assignments := []string{"scope.account=other", "scope.region=eu-west-1", "scope=other"}
+	for _, assignment := range assignments {
+		t.Run(assignment, func(t *testing.T) {
+			path, original := newFixture(t)
+			stdout, stderr, code := runSet(t, path, assignment, "--json")
+			if code != ExitFindings {
+				t.Fatalf("exit=%d, want %d; stdout=%q stderr=%q", code, ExitFindings, stdout, stderr)
+			}
+			if stderr != "" {
+				t.Errorf("refusal wrote to stderr: %q", stderr)
+			}
+			h, payload := envelope(t, stdout)
+			if h.Command != setName || h.OK {
+				t.Fatalf("header=%+v, want command=set ok=false", h)
+			}
+			f := findingOf(t, payload["error"])
+			if f.Code != scopeImmutableCode {
+				t.Fatalf("code=%q, want %q", f.Code, scopeImmutableCode)
+			}
+			if !strings.Contains(f.Message, "scope") || f.Fix == "" {
+				t.Errorf("finding %+v; want a scope message and a retry line", f)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(got, original) {
+				t.Errorf("refused scope write changed the card: err=%v equal=%v", err, bytes.Equal(got, original))
+			}
+			entries, err := os.ReadDir(filepath.Dir(path))
+			if err != nil || len(entries) != 1 {
+				t.Errorf("refusal left %d entries (err=%v), want 1", len(entries), err)
+			}
+		})
+	}
+}
+
+// TestSetScopeRefusalRunsBeforeTheRead keeps the gate where the ownership gate
+// is: a scope assignment on an absent card is refused as a scope write, never
+// as an unreadable card, so the refusal never depends on a file existing.
+func TestSetScopeRefusalRunsBeforeTheRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "absent.yaml")
+	_, stderr, code := runSet(t, path, "scope.account=other")
+	if code != ExitFindings {
+		t.Fatalf("exit=%d, want %d", code, ExitFindings)
+	}
+	if !strings.Contains(stderr, "scope") || strings.Contains(stderr, "absent.yaml") {
+		t.Errorf("stderr=%q; want a scope refusal that never opens the missing card", stderr)
+	}
+}
+
+// TestSetWatchDeclaresAndClears is the R35.1 proof through the real verb: the
+// four watch members are declared and each records a set change-log entry,
+// each clearing write removes its member, and clearing the last member removes
+// the block instead of leaving an empty `watch:`.
+func TestSetWatchDeclaresAndClears(t *testing.T) {
+	path, _ := newFixture(t)
+
+	steps := []struct {
+		assignment string
+		want       func(t *testing.T, card model.Card)
+	}{
+		{"watch.paths=/srv/app,/var/log/app.log", func(t *testing.T, card model.Card) {
+			if card.Watch == nil || !reflect.DeepEqual(card.Watch.Paths, []string{"/srv/app", "/var/log/app.log"}) {
+				t.Errorf("watch.paths = %+v", card.Watch)
+			}
+		}},
+		{"watch.processes=nginx", func(t *testing.T, card model.Card) {
+			if card.Watch == nil || !reflect.DeepEqual(card.Watch.Processes, []string{"nginx"}) {
+				t.Errorf("watch.processes = %+v", card.Watch)
+			}
+		}},
+		{"watch.services=nginx,sshd", func(t *testing.T, card model.Card) {
+			if card.Watch == nil || !reflect.DeepEqual(card.Watch.Services, []string{"nginx", "sshd"}) {
+				t.Errorf("watch.services = %+v", card.Watch)
+			}
+		}},
+		{"watch.freshness=30m", func(t *testing.T, card model.Card) {
+			if card.Watch == nil || card.Watch.Freshness != "30m" {
+				t.Errorf("watch.freshness = %+v", card.Watch)
+			}
+		}},
+		{"watch.paths=", func(t *testing.T, card model.Card) {
+			// A cleared member is an empty list after the YAML round trip,
+			// which the read rules treat exactly like an absent one.
+			if card.Watch == nil || len(card.Watch.Paths) != 0 {
+				t.Errorf("cleared watch.paths = %+v", card.Watch)
+			}
+			if !reflect.DeepEqual(card.Watch.Processes, []string{"nginx"}) {
+				t.Errorf("clearing paths changed processes: %+v", card.Watch)
+			}
+		}},
+		{"watch.processes=", func(t *testing.T, card model.Card) {
+			if card.Watch == nil || len(card.Watch.Processes) != 0 {
+				t.Errorf("cleared watch.processes = %+v", card.Watch)
+			}
+		}},
+		{"watch.services=", func(t *testing.T, card model.Card) {
+			if card.Watch == nil || len(card.Watch.Services) != 0 {
+				t.Errorf("cleared watch.services = %+v", card.Watch)
+			}
+		}},
+	}
+
+	for _, step := range steps {
+		before, beforeBody := decodeCard(t, path)
+		stdout, stderr, code := runSet(t, path, step.assignment, "--json")
+		if code != ExitOK || stderr != "" {
+			t.Fatalf("%s: exit=%d stderr=%q stdout=%q", step.assignment, code, stderr, stdout)
+		}
+		h, payload := envelope(t, stdout)
+		if h.Command != setName || !h.OK {
+			t.Fatalf("%s: header=%+v", step.assignment, h)
+		}
+		name := step.assignment[:strings.IndexByte(step.assignment, '=')]
+		if string(payload["field"]) != `"`+name+`"` {
+			t.Errorf("%s: payload field=%s", step.assignment, payload["field"])
+		}
+		after, body := decodeCard(t, path)
+		if body != beforeBody || body != fixtureBody {
+			t.Errorf("%s changed the body: %q", step.assignment, body)
+		}
+		if after.Observed != before.Observed {
+			t.Errorf("%s changed the observed section: %+v", step.assignment, after.Observed)
+		}
+		if len(after.ChangeLog) != len(before.ChangeLog)+1 {
+			t.Fatalf("%s: change_log has %d entries, want %d", step.assignment, len(after.ChangeLog), len(before.ChangeLog)+1)
+		}
+		entry := after.ChangeLog[len(after.ChangeLog)-1]
+		if entry.Field != name || entry.Verb != string(fields.Set) || entry.How != "" {
+			t.Errorf("%s: change entry = %+v, want field=%s verb=set empty how", step.assignment, entry, name)
+		}
+		step.want(t, after)
+	}
+
+	stdout, stderr, code := runSet(t, path, "watch.freshness=", "--json")
+	if code != ExitOK || stderr != "" {
+		t.Fatalf("clear freshness: exit=%d stderr=%q stdout=%q", code, stderr, stdout)
+	}
+	after, _ := decodeCard(t, path)
+	if after.Watch != nil {
+		t.Fatalf("watch block survived a full clear: %+v", after.Watch)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read card: %v", err)
+	}
+	if strings.Contains(string(raw), "\nwatch:") {
+		t.Errorf("cleared card still renders a watch block:\n%s", raw)
+	}
+}
+
+// TestSetWatchRefusals proves each value rule refuses with its stable code and
+// writes nothing: a credential, a non-absolute path, a non-positive window and
+// an empty list element. It also proves the R22 derived names still refuse as
+// derived even though a watch member now carries the `watch.` prefix.
+func TestSetWatchRefusals(t *testing.T) {
+	const token = "ghp_0123456789abcdef"
+	if !adapter.SecretShaped(token) {
+		t.Fatal("the credential sample is not credential-shaped; the refusal below would prove nothing")
+	}
+	cases := []struct {
+		name, assignment, code string
+	}{
+		{"credential_paths", "watch.paths=" + token, adapter.SecretValueCode},
+		{"credential_processes", "watch.processes=" + token, adapter.SecretValueCode},
+		{"relative_path", "watch.paths=srv/app", watchInvalidCode},
+		{"empty_element", "watch.paths=/srv/app,,/var/log/app.log", watchInvalidCode},
+		{"zero_window", "watch.freshness=0", watchInvalidCode},
+		{"negative_window", "watch.freshness=-5m", watchInvalidCode},
+		{"unparsable_window", "watch.freshness=thirty", watchInvalidCode},
+		{"derived_liveness", "liveness=live", model.DerivedTypedCode},
+		{"derived_freshness", "freshness=fresh", model.DerivedTypedCode},
+		{"derived_service_set", "service_set=nginx", model.DerivedTypedCode},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path, original := newFixture(t)
+			stdout, stderr, code := runSet(t, path, tc.assignment, "--json")
+			if code != ExitFindings {
+				t.Fatalf("exit=%d, want %d; stdout=%q stderr=%q", code, ExitFindings, stdout, stderr)
+			}
+			if stderr != "" {
+				t.Errorf("refusal wrote to stderr: %q", stderr)
+			}
+			_, payload := envelope(t, stdout)
+			f := findingOf(t, payload["error"])
+			if f.Code != tc.code {
+				t.Errorf("code=%q, want %q; message=%q", f.Code, tc.code, f.Message)
+			}
+			if strings.Contains(f.Message, token) {
+				t.Errorf("refusal echoed the credential value: %q", f.Message)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(got, original) {
+				t.Errorf("refused write changed the card: err=%v equal=%v", err, bytes.Equal(got, original))
+			}
+			entries, err := os.ReadDir(filepath.Dir(path))
+			if err != nil || len(entries) != 1 {
+				t.Errorf("refusal left %d entries (err=%v), want 1", len(entries), err)
+			}
+		})
 	}
 }

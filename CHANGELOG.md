@@ -4,6 +4,91 @@ All notable changes to `go-james`. Versions follow semantic versioning; the
 version a binary reports comes from the build (`-ldflags -X` or the module
 version), never from a constant in the source.
 
+## v1.3.0 — features (2026-12-04)
+
+Six requirements (R31-R36) over fifteen task PRs, delivered as wave 19. Card scope became the single
+source of account and region for billed verbs; plans, view rows and derived values became
+machine-readable; the carried v1.2.1 debt closed.
+
+**Gates at the cut.** `development` at `0045942` (wave 19, PR #101): `gofmt -l .` empty, `go vet ./...`
+and `go build ./...` clean, `GOFLAGS=-mod=readonly go test -p 1 -count=1 ./...` green, `david validate`
+60 files / 0 problems, `david check` 0 errors / 7 warnings, `david gate --phase 1.3.0` **accepted**.
+Both required CI checks and the acceptance-gate job concluded pass on PR #101 before it merged.
+
+**Binary acceptance** on `make release VERSION=v1.3.0` against a throwaway `HOME`: `james v1.3.0`;
+`new` wrote `scope: {account: default, region: us-east-1}`; `set <card> watch.paths=/srv/app,/var/log`
+wrote the block and a `change_log` entry; `watch.freshness=0s` and `watch.paths=relative/path` refused
+with exit 1; `set liveness=up` and `set scope.account=other` refused; `show --json` emitted
+`derived: {liveness: UNKNOWN, freshness: UNKNOWN, service_set: [UNKNOWN]}`; `status --by-card --json`
+rows carried all thirteen members; `validate` reported no findings and `check --json` was `ok: true`;
+`plan start <card>` left the card's md5 unchanged.
+
+### Features
+
+- **Card scope is written once at creation and consumed by billed verbs (R31).** `new` and `adopt`
+  persist one account and one region; `adopt --existing` initializes a legacy card once; `start`,
+  `stop`, `destroy` and `plan` refuse `scope_mismatch` or `provider_scope_missing` before any provider
+  call, with no config fallback. (JMS-78, JMS-87, JMS-79) Commits: `a69ae76`, `610df92`, `4a39d6c`.
+- **Append-only incarnation history (R32).** The card keeps `incarnations` (`n`, `provider_id`) and a
+  successful billed apply appends one entry when the observed id is new to the card; `import-ops` seeds
+  one entry from the id it reads and still writes no scope. (JMS-77, JMS-88) Commits: `ee379a1`, `d95e44f`.
+- **Machine-readable plans (R33).** `plan <start|stop|destroy> <card> --json` carries `plan_id`, `verb`,
+  `card`, `scope`, `adapter`, `account`, `regions`, `instance_id`, `changes`, `cost_delta`,
+  `expires_at`, `requires_approval`, `source` and `summary`; `--json` on `destroy` and on
+  `ssh`/`tunnel --print`. The plan id is byte-identical to the id the billed verb prints, one provider
+  read is performed and named, and no byte is written. (JMS-80, JMS-90) Commits: `f16c798`, `20118f2`.
+- **One-read per-card view and a scannable CLI (R34).** `status --by-card --json` rows carry the card's
+  name, its own mismatches, its own next action and its last observation; `status --card` filters to
+  one; `list` filters compose; `show` gained a summary head and lower-case JSON keys. (JMS-81, JMS-89,
+  JMS-82, JMS-83) Commits: `2b2a350`, `35cdc7a`, `a64d9bf`, `e9674f1`.
+- **Watch is declarable from the CLI and derived values are visible in JSON (R35).** `set` writes
+  `watch.paths|processes|services|freshness` under a set-only owner class; `show --json` and
+  `status --json` carry an always-present additive `derived` member, `UNKNOWN` when nothing is
+  declared, while `derived_findings` is unchanged. (JMS-63) Commits: `7d830b3`.
+- **Carried debt from v1.2.1 closed (R36).** One credential predicate on both sides of `set` and
+  `validate`, a host-independent awscli fixture test, and a test that runs the documented CLI
+  invocations from a temp store. (JMS-85, JMS-86, JMS-84) Commits: `300fa44`, `00766f0`, `14db75d`.
+
+### Fixes
+
+- The wave's CI ran a hand-rolled Python wrapper in front of the acceptance gate; it now calls the
+  released `david gate --phase <version>` verb directly, scoped to `development`-base PRs. (JMS-91,
+  JMS-92) Commits: `63fad9b`, `7dad213`.
+
+### In scope not yet landed
+
+Nothing. The operations/session journal (#73) and the card-comments half of #81 are out of 1.3.0 by
+recorded ruling, and JMS-62 (billed verbs ignoring a bad JSON response body) stays open on the board.
+
+### Known limits at cut
+
+- No live billed action (`start`/`stop`/`destroy`) was applied to a real instance; every plan/apply
+  proof uses the fake adapter and runner. JMS-59 remains the owner-run live smoke.
+- The incarnation producer records the id the apply's own observation yields: a provider that replaces
+  the instance *during* the billed call is recorded on the next observe/apply, not in that write.
+- `cost_delta` is `0.00` for every priced card, because the one cost rule reads declared rates and no
+  billed plan changes a declared field; a nonzero reclaim needs a per-state rate the card does not
+  carry. `UNKNOWN` is emitted when either side is unpriced.
+- `expires_at` is advisory (plan stamp + 15 minutes). The apply gate compares the plan id, which is
+  stricter, so nothing refuses on the timestamp.
+- No live probe backs `derived` or the `watch.*` acceptances; the fake runner proves the wiring, not a
+  remote machine.
+- `plan <verb> <card> --json` on a failing provider read prints a bare text error with a generic fix
+  instead of the API envelope (JMS-93, found in this cut's audit and carded, not fixed).
+- Five `evidence_level_low` warnings (R4.2, R8.1, R13.1, R13.3, R28.1) and the accepted
+  `agents_block_missing`/`guide_outdated` warnings are unchanged. `AGENTS.md` is frozen by owner rule,
+  so the missing david block cannot be added.
+
+### Notes
+
+- R33.3 was amended rather than faked: issue #76 asked `plan` to perform no provider call, which is
+  impossible without breaking the one-id contract between `plan` and the billed verb. The criterion now
+  requires the envelope to name its single read, and the deviation is recorded on the issue.
+- README now describes the shipped surface: the billed verbs take their account and region from card
+  scope (no `--account`, no required `--region`), and the profile-resolution chain is documented as
+  applying to read verbs only.
+- `david`: all 36 requirements `done`, 101/101 criteria passed, F13 `shipped`.
+
 ## v1.2.1 — patch (2026-12-03)
 
 Fixes only; no requirement statement was weakened. R27/R28 are clarified (a billed action targets the

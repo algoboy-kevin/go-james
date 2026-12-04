@@ -1,0 +1,33 @@
+id: R32
+title: "incarnations are append-only lifecycle history"
+statement: "The card shall retain append-only incarnation history; a successful billed apply yielding a new provider id shall append an entry, and import-ops shall seed one entry from the highest id it reads."
+rationale: "Issue #75: a stopped/restarted card must not lose its previous provider id in every machine-readable surface (E-4 PM default in spec rev 2)."
+priority: must
+phase: "1.3.0"
+state: done
+features: ["F13"]
+needs: []
+blocked: false
+criteria:
+  - id: "R32.1"
+    text: "the model stores incarnations and show --json exposes them without inventing values"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestScopeAndIncarnationsRoundTrip(t *testing.T) {" -- internal/model/card_test.go:193'
+  - id: "R32.2"
+    text: "a successful billed apply appends an incarnation and the importer seeds the latest observed id"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestBilledApplyAppendsIncarnationOnNewProviderID(t *testing.T) {" -- internal/cmd/start_test.go:728'
+body: |
+  ## Statement
+
+  The card shall retain append-only incarnation history; a successful billed apply yielding a new provider id shall append an entry, and import-ops shall seed one entry from the highest id it reads.
+
+  ## Rationale
+
+  Issue #75: a stopped/restarted card must not lose its previous provider id in every machine-readable surface (E-4 PM default in spec rev 2).
+
+  ## Acceptance
+
+  R32.2 is whole-wave review finding 1 (PR #101 comment 7380213215); JMS-77 shipped storage only. No Incarnation reference in internal/cmd or internal/opsimport at 14db75d.

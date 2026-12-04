@@ -388,6 +388,73 @@ func destroyFixture(t *testing.T) fixture {
 	return fx
 }
 
+// --- JMS-80: the billed plan envelope. ---
+
+// TestDestroyPlanJSONEnvelope is the destroy half of W-2: --json on the plan
+// step prints one versioned envelope with the byte-identical plan id the text
+// step prints, writes nothing and never reaches the billed adapter. A --json
+// apply is refused before any card read or provider call, because the wire
+// surface covers the printed plan, not the applied write.
+func TestDestroyPlanJSONEnvelope(t *testing.T) {
+	fx := destroyFixture(t)
+	before, err := fx.store.Read(fx.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &testAdapter{facts: testFacts()}
+	sink := &recordingSink{}
+	deps := depsFor(fx, sink, a)
+	filesBefore := countFiles(t, fx.root)
+
+	textOut, err := runCommand(newDestroyVerbWith(deps), baseArgs(fx.name)...)
+	if err != nil {
+		t.Fatalf("text destroy plan: %v", err)
+	}
+	textID := planIDFrom(t, textOut)
+
+	out, err := runCommand(newDestroyVerbWith(deps), append(baseArgs(fx.name), "--json")...)
+	if err != nil {
+		t.Fatalf("destroy --json: %v", err)
+	}
+	env := decodePlanEnvelope(t, out)
+	if env.Command != adapter.DestroyOp {
+		t.Fatalf("command = %q; want %q", env.Command, adapter.DestroyOp)
+	}
+	if env.PlanID != textID {
+		t.Fatalf("plan_id = %s; want the text step's %s", env.PlanID, textID)
+	}
+	if env.Verb != adapter.DestroyOp {
+		t.Fatalf("verb = %q; want %q", env.Verb, adapter.DestroyOp)
+	}
+	if env.Card != "jms-1" || env.Adapter != "fake" || env.Account != scopedAccount {
+		t.Fatalf("card/adapter/account = %q/%q/%q; want jms-1/fake/%s", env.Card, env.Adapter, env.Account, scopedAccount)
+	}
+	if len(env.Regions) != 1 || env.Regions[0] != scopedRegion {
+		t.Fatalf("regions = %v; want [%s]", env.Regions, scopedRegion)
+	}
+	if env.InstanceID != "i-0123456789abcdef0" {
+		t.Fatalf("instance_id = %q; want i-0123456789abcdef0", env.InstanceID)
+	}
+	if len(env.Changes) == 0 {
+		t.Fatal("changes is empty; the observed facts differ from the card")
+	}
+	if !strings.HasPrefix(env.Summary, "destroy plan for card jms-1") {
+		t.Fatalf("summary = %q; want the plan's own summary", env.Summary)
+	}
+	if len(sink.Calls) != 0 || a.writes != 0 {
+		t.Fatalf("plan envelope wrote %d file(s) and billed %d time(s); want 0,0", len(sink.Calls), a.writes)
+	}
+	if got := countFiles(t, fx.root); got != filesBefore {
+		t.Fatalf("plan envelope changed file count %d -> %d", filesBefore, got)
+	}
+
+	_, err = runCommand(newDestroyVerbWith(deps), append(baseArgs(fx.name), "--json", "--yes", "--plan", textID)...)
+	assertDestroyRefused(t, err, destroyJSONApplyCode, sink, fx, before)
+	if a.writes != 0 {
+		t.Fatalf("a refused --json apply billed destroy %d time(s); want 0", a.writes)
+	}
+}
+
 // TestDestroyRegionGuardNoPlan proves a destroy never prints a plan for a
 // target it could not apply: terminate-instances names exactly one region, and
 // the plan id commits to that region set.
@@ -397,7 +464,6 @@ func TestDestroyRegionGuardNoPlan(t *testing.T) {
 		args []string
 		code string
 	}{
-		{"no region", []string{"CARD", "--account", "dev-profile", "--how", "fake list instances"}, adapter.RegionRequiredCode},
 		{"two regions", []string{"CARD", "--account", "dev-profile", "--region", "test-region-1", "--region", "test-region-2", "--how", "fake list instances"}, adapter.RegionAmbiguousCode},
 	}
 	for _, tc := range cases {
@@ -486,5 +552,88 @@ func TestDestroyRegisteredOnRoot(t *testing.T) {
 		if destroy.Flags().Lookup(flag) == nil {
 			t.Errorf("destroy on root has no --%s flag", flag)
 		}
+	}
+}
+
+// TestDestroyScopeGateNoCall is JMS-79's destroy half: destroy shares
+// prepareAction, so a scopeless card is refused provider_scope_missing and a
+// flag contradicting the card's scope is refused scope_mismatch — both before
+// the adapter exists, before a plan is printed and before any byte is written.
+// The region flag stays mandatory for destroy at the caller level
+// (destroy.go:41-50), which is why the scopeless case passes one: that guard
+// fires before prepareAction can see the card.
+func TestDestroyScopeGateNoCall(t *testing.T) {
+	cases := []struct {
+		name   string
+		args   []string
+		code   string
+		scoped bool
+	}{
+		{
+			name: "scopeless card",
+			args: []string{"--account", "dev-profile", "--region", "test-region-1", "--how", "fake list instances"},
+			code: "provider_scope_missing",
+		},
+		{
+			name:   "region contradicts the scope",
+			args:   []string{"--account", "dev-profile", "--region", "test-region-2", "--how", "fake list instances"},
+			code:   "scope_mismatch",
+			scoped: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := destroyFixture(t)
+			if !tc.scoped {
+				clearFixtureScope(t, fx)
+			}
+			before, err := fx.store.Read(fx.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sink := &recordingSink{}
+			deps := ActionDeps{
+				Store: fx.store, Sink: sink,
+				NewAdapter: func(name, account string, regions []string) (adapter.Adapter, error) {
+					t.Fatalf("adapter factory called for %q (account %q, regions %q); the scope refusal must precede it", name, account, regions)
+					return nil, err
+				},
+				At: "2026-12-02T12:00:00Z",
+			}
+
+			out, err := runCommand(newDestroyVerbWith(deps), append([]string{fx.name}, tc.args...)...)
+			assertDestroyRefused(t, err, tc.code, sink, fx, before)
+			if planIDPattern.MatchString(out) {
+				t.Fatalf("a refused destroy printed a plan id: %q", out)
+			}
+		})
+	}
+}
+
+// TestDestroyUsesScopeRegionWithoutFlag is a parent review fix: a scoped card
+// must not retype --region just to destroy itself.
+func TestDestroyUsesScopeRegionWithoutFlag(t *testing.T) {
+	fx := destroyFixture(t)
+	before, err := fx.store.Read(fx.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := okDestroyRunner()
+	a := &destroyCmdAdapter{AWS: adapter.NewAWSWithRunner("default", []string{"us-east-1"}, r), facts: testFacts()}
+	sink := &recordingSink{}
+	deps := destroyDepsFor(fx, sink, a)
+	out, err := runCommand(newDestroyVerbWith(deps), fx.name, "--how", "fake list instances")
+	if err != nil {
+		t.Fatalf("destroy from the card's scope alone: %v", err)
+	}
+	if !strings.Contains(out, "regions "+scopedRegion) {
+		t.Errorf("plan %q does not name the scoped region %q", out, scopedRegion)
+	}
+	if a.destroyCalls != 0 {
+		t.Fatalf("plan-only destroy made %d billed calls; want zero", a.destroyCalls)
+	}
+	after, err := fx.store.Read(fx.name)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Errorf("a plan-only destroy changed the card: err=%v", err)
 	}
 }

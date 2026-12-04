@@ -1,0 +1,38 @@
+id: R36
+title: "carried debt from v1.2.1 is closed"
+statement: "The 1.3 wave shall close the carried v1.2.1 defects: one credential predicate on both sides of set, a host-independent awscli fixture test, and a test that runs the documented CLI invocations against a temp store."
+rationale: "Spec W-5; these were genuine defects found while reconciling the viewer issues."
+priority: must
+phase: "1.3.0"
+state: done
+features: ["F13"]
+needs: []
+blocked: false
+criteria:
+  - id: "R36.1"
+    text: "set and validate use one credential-shape predicate and refuse the same values"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestSecretShapedValueRefused(t *testing.T) {" -- internal/adapter/adapter_test.go:151'
+  - id: "R36.2"
+    text: "the awscli fixture test is host-independent without weakening the parse assertion"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestParseDescribeGolden(t *testing.T) {" -- internal/awscli/awscli_test.go:195'
+  - id: "R36.3"
+    text: "documented CLI invocations execute from a temp store with no ambient ~/.james"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestDocumentedInvocationsRunFromTempStore(t *testing.T) {" -- internal/cmd/documented_cli_test.go:203'
+body: |
+  ## Statement
+
+  The 1.3 wave shall close the carried v1.2.1 defects: one credential predicate on both sides of set, a host-independent awscli fixture test, and a test that runs the documented CLI invocations against a temp store.
+
+  ## Rationale
+
+  Spec W-5; these were genuine defects found while reconciling the viewer issues.
+
+  ## Acceptance
+
+  JMS-85 PR #91, JMS-86 PR #92, JMS-84 PR #100 at wave tip 14db75d.
