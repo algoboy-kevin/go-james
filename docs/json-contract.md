@@ -40,4 +40,41 @@ body: |
   | version | schema, command, ok, version | `internal/output/contract.go`, `testdata/json/version.json` |
 
   The ops plugin is a read-only viewer over these envelopes and edits no facts (D5 / PRD §11).
+
+  ## The `list` row carries the machine's shape
+
+  Every object in the `cards` member of the `list` envelope carries `size` and
+  `specs`, copied verbatim from that card's `observed` section. A card that
+  never observed them reports `""` for both — never `null`, never a catalog
+  value, never a default. The row's members are listed here rather than in the
+  registry `Fields`, because they are read-model copies of two stored fields and
+  not a new envelope field. The human `list` text surface is unchanged: the two
+  members exist on the JSON row only, so a v1.3.0 consumer of the text output
+  sees the same bytes.
+
+  ## Two optional card members
+
+  `show --json` renders the whole card, so two optional members appear under
+  `card` with no envelope work of their own:
+
+  - `card.declared.desired_builds` — a map from a workload name to the version
+    it should run. `set` writes one entry per invocation
+    (`james set <card> desired_builds.<name>=<version>`). It cannot be written
+    while `card.declared.desired_build` is non-empty.
+  - `card.observed.workloads` — an ordered list of `{name, version}`, in the
+    order the workloads were observed. `observe` writes one entry per
+    invocation (`james observe <card> workloads.<name>=<version> --how "<read>"`);
+    an empty value removes that entry. It cannot be written while
+    `card.observed.running_build` is non-empty.
+
+  A workload name matches `^[a-z0-9][a-z0-9_-]*$`. Both members are omitted
+  from a rendered card when empty, so a card that carries neither is
+  byte-identical to a v1.3.0 card — including its `show --json` line.
+
+  ## The schema version stays 1
+
+  The envelope header field stays `schema: 1`. This change is additive: no
+  member is renamed, retyped or removed, and the shipped v1.3.0 readers
+  (`list`, `status`, `show`) keep working against a v1.4.0 store. A version
+  bump is reserved for a shape that breaks a v1.3.0 reader (spec S9 §7).
 ---

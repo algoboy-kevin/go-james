@@ -18,7 +18,7 @@ criteria:
     text: "list filters compose and --json returns the same rows as the text surface"
     state: passed
     evidence_level: unit
-    evidence: '"func TestListScopeFilters(t *testing.T) {" -- internal/cmd/list_test.go:146'
+    evidence: '"func TestListScopeFilters(t *testing.T) {" -- internal/cmd/list_test.go:148'
   - id: "R34.3"
     text: "show --json decodes with lower-case keys and the text head names address, next and last observed"
     state: passed

@@ -13,12 +13,12 @@ criteria:
     text: "`observe` requires a `--how` text"
     state: passed
     evidence_level: unit
-    evidence: "\"if !strings.Contains(stdout, tc.code) {\" -- internal/cmd/root_observe_test.go:147"
+    evidence: "\"if !strings.Contains(stdout, tc.code) {\" -- internal/cmd/root_observe_test.go:148"
   - id: "R3.2"
     text: "`observe` writes observed fields only"
     state: passed
     evidence_level: unit
-    evidence: "\"if afterCard.Declared != beforeCard.Declared {\" -- internal/cmd/root_observe_test.go:108"
+    evidence: "\"if !reflect.DeepEqual(afterCard.Declared, beforeCard.Declared) {\" -- internal/cmd/root_observe_test.go:109"
 body: |
   ## Acceptance
 

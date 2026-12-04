@@ -74,6 +74,8 @@ type listWireRow struct {
 	Region     string `json:"region"`
 	Path       string `json:"path"`
 	CostPerDay string `json:"cost_per_day"`
+	Size       string `json:"size"`
+	Specs      string `json:"specs"`
 	Stale      bool   `json:"stale"`
 }
 
@@ -361,5 +363,132 @@ func TestListFiltersDoNotHideStoreFindings(t *testing.T) {
 	}
 	if !strings.Contains(text, "machines/broken.yaml") || !strings.Contains(text, "invalid_yaml") {
 		t.Fatalf("--stale --keep dropped the store finding: %q", text)
+	}
+}
+
+// listShapeCard renders one stored card whose observed section carries the
+// machine shape when size and specs are given, and omits both members when
+// they are empty — the two cards R37 contrasts.
+func listShapeCard(id, size, specs string) string {
+	shape := ""
+	if size != "" || specs != "" {
+		shape = fmt.Sprintf("  size: %s\n  specs: %s\n", size, specs)
+	}
+	return fmt.Sprintf(`---
+id: %s
+name: %s
+adapter: aws
+declared:
+  purpose: test
+  login_user: ubuntu
+  port: 22
+  hourly_rate: "0.10"
+  rate_source: manual
+observed:
+  state: active
+  address: 10.0.0.8
+%schange_log: []
+---
+`, id, id, shape)
+}
+
+// listShapeDeps is a two-card store: "shaped" observed a size and specs,
+// "plain" never observed them. Everything else about the two cards is equal,
+// so the tests below attribute a difference to the shape members alone. The
+// clock is fixed, so both rows share one stale verdict.
+func listShapeDeps() ReadDeps {
+	return ReadDeps{
+		Store: watchMemStore{files: map[string][]byte{
+			"machines/shaped.yaml": []byte(listShapeCard("shaped", "t4g.large", "2 vCPU / 7802 MiB")),
+			"machines/plain.yaml":  []byte(listShapeCard("plain", "", "")),
+		}},
+		Now:    func() time.Time { return time.Unix(watchNow, 0) },
+		MaxAge: 24 * time.Hour,
+	}
+}
+
+func rowsByID(rows []listWireRow) map[string]listWireRow {
+	byID := make(map[string]listWireRow, len(rows))
+	for _, row := range rows {
+		byID[row.ID] = row
+	}
+	return byID
+}
+
+// TestListRowCarriesObservedShape is R37.1: every row copies `size` and `specs`
+// verbatim out of that card's observed section, so a fleet reader needs one
+// `list` rather than one `show` per tile.
+func TestListRowCarriesObservedShape(t *testing.T) {
+	byID := rowsByID(mustListRows(t, listShapeDeps()))
+	shaped, ok := byID["shaped"]
+	if !ok {
+		t.Fatalf("rows = %+v, want one row per card", byID)
+	}
+	if shaped.Size != "t4g.large" || shaped.Specs != "2 vCPU / 7802 MiB" {
+		t.Fatalf("shaped row size=%q specs=%q, want the card's observed values verbatim", shaped.Size, shaped.Specs)
+	}
+}
+
+// TestListRowUnobservedShapeIsEmptyString is R37.2: a card that never observed
+// the shape reports "" for both members — never null, and never a value the
+// catalog could have supplied.
+func TestListRowUnobservedShapeIsEmptyString(t *testing.T) {
+	stdout, err := runListVerb(t, listShapeDeps(), "--json")
+	if err != nil {
+		t.Fatalf("list --json: %v", err)
+	}
+	_, fields, err := output.DecodeEnvelope([]byte(stdout))
+	if err != nil {
+		t.Fatalf("decode list envelope: %v; stdout=%q", err, stdout)
+	}
+	var wire []map[string]json.RawMessage
+	if err := json.Unmarshal(fields["cards"], &wire); err != nil {
+		t.Fatalf("decode cards: %v; raw=%s", err, fields["cards"])
+	}
+	var plain map[string]json.RawMessage
+	for _, row := range wire {
+		var id string
+		if err := json.Unmarshal(row["id"], &id); err != nil {
+			t.Fatalf("decode row id: %v", err)
+		}
+		if id == "plain" {
+			plain = row
+		}
+	}
+	if plain == nil {
+		t.Fatalf("no plain row in %s", fields["cards"])
+	}
+	if string(plain["size"]) != `""` || string(plain["specs"]) != `""` {
+		t.Fatalf("plain row size=%s specs=%s, want empty JSON strings, never null", plain["size"], plain["specs"])
+	}
+}
+
+// listTextFor runs the text `list` surface over one card, observed with the
+// given shape. One card keeps the comparison free of the store's line order.
+func listTextFor(t *testing.T, size, specs string) string {
+	t.Helper()
+	deps := ReadDeps{
+		Store:  watchMemStore{files: map[string][]byte{"machines/one.yaml": []byte(listShapeCard("one", size, specs))}},
+		Now:    func() time.Time { return time.Unix(watchNow, 0) },
+		MaxAge: 24 * time.Hour,
+	}
+	out, err := runListVerb(t, deps)
+	if err != nil {
+		t.Fatalf("list size=%q specs=%q: %v", size, specs, err)
+	}
+	return out
+}
+
+// TestListTextSurfaceIgnoresShape is R37.3: the two new members live on the
+// JSON row only, so the human `list` surface is byte-identical whether or not
+// a card observed a shape.
+func TestListTextSurfaceIgnoresShape(t *testing.T) {
+	withShape := listTextFor(t, "t4g.large", "2 vCPU / 7802 MiB")
+	withoutShape := listTextFor(t, "", "")
+	if withShape != withoutShape {
+		t.Fatalf("list text changed with the observed shape:\nwith=%q\nwithout=%q", withShape, withoutShape)
+	}
+	if strings.Contains(withShape, "t4g.large") || strings.Contains(withShape, "2 vCPU") {
+		t.Fatalf("the text surface printed the shape: %q", withShape)
 	}
 }
