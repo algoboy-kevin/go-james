@@ -137,11 +137,16 @@ func applyDestroy(c *cobra.Command, deps ActionDeps, p *prepared, f actionFlags,
 
 	// Render the post-destroy card in memory before the billed call. A gate
 	// that fires here refuses without ever billing the provider.
+	previousID := p.card.Observed.ProviderID
 	updatedBody, err := mutateDestroy(deps)(p, f)
 	if err != nil {
 		return err
 	}
 	p.body = updatedBody
+	// R32.2: the same producer as applyPlan. A destroy of the card's own
+	// instance yields the id the card already records, so nothing is appended;
+	// a card whose provider replaced the instance records that id once.
+	recordIncarnation(&p.card, p.obs.Facts["provider_id"], previousID)
 	data, err := renderAppliedCard(p)
 	if err != nil {
 		return err

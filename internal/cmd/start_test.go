@@ -676,3 +676,234 @@ func TestBilledVerbsRefuseBadCardInstancesBeforeBilling(t *testing.T) {
 		}
 	}
 }
+
+// --- JMS-88: R32.2 — a successful billed apply appends one incarnation. ---
+
+// incarnationNewID is the id the adapter below observes: one the fixture card
+// does not carry, the shape a card meets when the provider replaced the
+// instance behind it.
+const incarnationNewID = "i-0000aaaa1111bbbb"
+
+// newProviderIDAdapter is the recording fake with one difference: its
+// observation reports a provider id the card does not hold. A start or stop
+// cannot otherwise yield a new id without a real create call, and this card
+// proves the producer, not the provider.
+type newProviderIDAdapter struct {
+	*testAdapter
+	id string
+}
+
+func (a *newProviderIDAdapter) Observe(opt adapter.Options) (adapter.Observation, error) {
+	obs, err := a.testAdapter.Observe(opt)
+	if err != nil {
+		return obs, err
+	}
+	obs.Facts["provider_id"] = a.id
+	return obs, nil
+}
+
+func incarnationDeps(fx fixture, sink writeSink, a *newProviderIDAdapter, at string) ActionDeps {
+	return ActionDeps{
+		Store: fx.store, Sink: sink,
+		NewAdapter: func(name, account string, regions []string) (adapter.Adapter, error) { return a, nil },
+		At:         at,
+	}
+}
+
+// decodeIncarnationCard decodes one written card body, so a case reads the
+// applied card rather than the bytes it hoped for.
+func decodeIncarnationCard(t *testing.T, data []byte, name string) model.Card {
+	t.Helper()
+	var card model.Card
+	if _, findings := yamlio.Decode(name, data, &card); len(findings) != 0 {
+		t.Fatalf("applied card does not decode: %v", findings)
+	}
+	return card
+}
+
+// TestBilledApplyAppendsIncarnationOnNewProviderID is R32.2's producer: one
+// successful billed start whose observation yields a provider id the card does
+// not carry appends exactly one incarnation, numbered 1 (len(existing)+1) and
+// carrying that id and nothing else.
+func TestBilledApplyAppendsIncarnationOnNewProviderID(t *testing.T) {
+	// Both lifecycle verbs share applyPlan's producer, so both are proven.
+	verbs := []struct {
+		name  string
+		verb  func(ActionDeps) *cobra.Command
+		state string
+	}{
+		{"start", NewStartVerb, "stopped"},
+		{"stop", NewStopVerb, "active"},
+	}
+	for _, tc := range verbs {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newActionFixture(t, tc.state)
+			a := &newProviderIDAdapter{testAdapter: &testAdapter{facts: testFacts()}, id: incarnationNewID}
+			sink := &recordingSink{}
+			deps := incarnationDeps(fx, sink, a, "2026-12-02T12:00:00Z")
+
+			out, err := runCommand(tc.verb(deps), baseArgs(fx.name)...)
+			if err != nil {
+				t.Fatalf("plan step: %v", err)
+			}
+			id := planIDFrom(t, out)
+			if len(sink.Calls) != 0 {
+				t.Fatalf("plan step wrote %d time(s); want 0", len(sink.Calls))
+			}
+			if _, err := runCommand(tc.verb(deps), append(baseArgs(fx.name), "--yes", "--plan", id)...); err != nil {
+				t.Fatalf("apply step: %v", err)
+			}
+			if len(sink.Calls) != 1 {
+				t.Fatalf("apply wrote %d time(s); want exactly 1", len(sink.Calls))
+			}
+
+			card := decodeIncarnationCard(t, sink.Calls[0].Data, fx.name)
+			want := []model.Incarnation{{N: 1, ProviderID: incarnationNewID}}
+			if !reflect.DeepEqual(card.Incarnations, want) {
+				t.Fatalf("incarnations = %+v; want exactly %+v", card.Incarnations, want)
+			}
+			if !strings.Contains(string(sink.Calls[0].Data), "incarnations:") {
+				t.Errorf("applied card has no incarnations block:\n%s", sink.Calls[0].Data)
+			}
+		})
+	}
+}
+
+// TestBilledApplySameProviderIDAppendsNoSecondIncarnation is the other side:
+// the same apply run twice against the same provider id appends nothing the
+// second time, so the incarnation block the card carries is byte-identical
+// after the second write. The whole-card bytes are not identical — a billed
+// apply appends its own change-log entry by design (A4/R9) — so the claim is
+// pinned on the block the producer owns.
+func TestBilledApplySameProviderIDAppendsNoSecondIncarnation(t *testing.T) {
+	fx := newActionFixture(t, "stopped")
+	a := &newProviderIDAdapter{testAdapter: &testAdapter{facts: testFacts()}, id: incarnationNewID}
+	sink := &fileSink{root: fx.root}
+	deps := incarnationDeps(fx, sink, a, "2026-12-02T12:00:00Z")
+
+	apply := func(label string) {
+		t.Helper()
+		out, err := runCommand(NewStartVerb(deps), baseArgs(fx.name)...)
+		if err != nil {
+			t.Fatalf("%s plan step: %v", label, err)
+		}
+		id := planIDFrom(t, out)
+		if _, err := runCommand(NewStartVerb(deps), append(baseArgs(fx.name), "--yes", "--plan", id)...); err != nil {
+			t.Fatalf("%s apply step: %v", label, err)
+		}
+	}
+
+	apply("first")
+	first, err := fx.store.Read(fx.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := decodeIncarnationCard(t, first, fx.name).Incarnations; len(got) != 1 || got[0].ProviderID != incarnationNewID {
+		t.Fatalf("after the first apply incarnations = %+v; want one entry for %q", got, incarnationNewID)
+	}
+
+	apply("second")
+	second, err := fx.store.Read(fx.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	card := decodeIncarnationCard(t, second, fx.name)
+	if len(card.Incarnations) != 1 {
+		t.Fatalf("after the second apply incarnations = %+v; want still one entry", card.Incarnations)
+	}
+	if got, want := incarnationBlock(second), incarnationBlock(first); got != want {
+		t.Fatalf("the incarnation block changed on a repeated id:\nfirst:\n%s\nsecond:\n%s", want, got)
+	}
+}
+
+// incarnationBlock returns the YAML block an incarnation list renders as: the
+// "incarnations:" line and its indented lines, up to the next top-level key.
+// It is how a case proves the producer appended nothing without claiming the
+// change log's own append never happened.
+func incarnationBlock(data []byte) string {
+	lines := strings.Split(string(data), "\n")
+	start := -1
+	for i, line := range lines {
+		if line == "incarnations:" {
+			start = i
+			continue
+		}
+		if start < 0 {
+			continue
+		}
+		if line != "" && !strings.HasPrefix(line, " ") {
+			return strings.Join(lines[start:i], "\n")
+		}
+	}
+	if start < 0 {
+		return ""
+	}
+	return strings.Join(lines[start:], "\n")
+}
+
+// TestBilledApplyRefusalAppendsNoIncarnation is R32.2's negative arm: a denied
+// read and a plan mismatch both refuse before the sink, so no incarnation is
+// appended and the card stays byte-identical.
+func TestBilledApplyRefusalAppendsNoIncarnation(t *testing.T) {
+	t.Run("denied read", func(t *testing.T) {
+		fx := newActionFixture(t, "stopped")
+		before, err := fx.store.Read(fx.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := &newProviderIDAdapter{testAdapter: &testAdapter{facts: testFacts(), deny: true}, id: incarnationNewID}
+		sink := &recordingSink{}
+		deps := incarnationDeps(fx, sink, a, "2026-12-02T12:00:00Z")
+
+		_, err = runCommand(NewStartVerb(deps), append(baseArgs(fx.name),
+			"--yes", "--plan", strings.Repeat("0", 64))...)
+		var refusal *actionRefusal
+		if !errors.As(err, &refusal) {
+			t.Fatalf("denied read error = %v (%T); want the shared refusal shape", err, err)
+		}
+		assertNoIncarnationWrite(t, fx, sink, before)
+	})
+
+	t.Run("plan mismatch", func(t *testing.T) {
+		fx := newActionFixture(t, "stopped")
+		before, err := fx.store.Read(fx.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := &newProviderIDAdapter{testAdapter: &testAdapter{facts: testFacts()}, id: incarnationNewID}
+		sink := &recordingSink{}
+		deps := incarnationDeps(fx, sink, a, "2026-12-02T12:00:00Z")
+
+		out, err := runCommand(NewStartVerb(deps), baseArgs(fx.name)...)
+		if err != nil {
+			t.Fatalf("plan step: %v", err)
+		}
+		planIDFrom(t, out)
+		_, err = runCommand(NewStartVerb(deps), append(baseArgs(fx.name),
+			"--yes", "--plan", strings.Repeat("0", 64))...)
+		var refusal *actionRefusal
+		if !errors.As(err, &refusal) || refusal.refusal.Code != "stale_plan" {
+			t.Fatalf("apply error = %v (%T); want the stale_plan refusal", err, err)
+		}
+		assertNoIncarnationWrite(t, fx, sink, before)
+	})
+}
+
+// assertNoIncarnationWrite proves a refused apply wrote nothing and left the
+// card without any incarnation history.
+func assertNoIncarnationWrite(t *testing.T, fx fixture, sink *recordingSink, before []byte) {
+	t.Helper()
+	if len(sink.Calls) != 0 {
+		t.Fatalf("a refused apply wrote %d time(s); want 0", len(sink.Calls))
+	}
+	after, err := fx.store.Read(fx.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatalf("a refused apply changed the card bytes:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+	if got := decodeIncarnationCard(t, after, fx.name).Incarnations; len(got) != 0 {
+		t.Fatalf("a refused apply recorded incarnations %+v; want none", got)
+	}
+}

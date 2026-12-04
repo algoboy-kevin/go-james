@@ -317,6 +317,16 @@ func CardFor(m Machine, how string) (Plan, error) {
 	observe("specs", specsFor(m.CPUCount, m.RAMMB))
 	observe("provider_id", m.ProviderID)
 
+	// R32.2: seed exactly one incarnation, from the latest id the read
+	// returned. The frozen store lists every id a machine has been; MachinesSQL
+	// collapses those rows to the highest-numbered (latest) incarnation, so one
+	// entry at N=1 is the whole history james can honestly claim — the source's
+	// older ids were never read and are never invented. A source with no
+	// provider id seeds none. Nothing here stores a scope: E-2 holds.
+	if id := card.Observed.ProviderID; id != "" {
+		card.Incarnations = []model.Incarnation{{N: 1, ProviderID: id}}
+	}
+
 	plan.Card = card
 	return plan, nil
 }
