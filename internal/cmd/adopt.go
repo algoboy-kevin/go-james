@@ -15,6 +15,12 @@
 //
 // The verb is text-only: it emits no output.Field, so it carries no --json
 // flag and has no entry in the frozen envelope contract.
+//
+// --existing <card-id> is the one-time scope initialization a legacy card
+// needs: the positional provider id still names the single read, the card is
+// found and every refusal is decided before that read, and only the scope
+// block plus one change entry are written (JMS-87). `set scope.*` stays
+// immutable; this flag is the only way an older card gains a scope.
 package cmd
 
 import (
@@ -43,7 +49,12 @@ const adoptName = "adopt"
 const adoptProvider = "aws"
 
 // adoptUsage is the retry text for argument-level refusals.
-const adoptUsage = `james adopt <provider-id> --region <region-id> [--name <name>] [--account <profile>]`
+const adoptUsage = `james adopt <provider-id> --region <region-id> [--name <name>] [--account <profile>] [--existing <card-id>]`
+
+// adoptExistingFlag selects the one-time scope initialization of a legacy
+// card. The positional provider id stays the object of the single read; the
+// flag names the card to initialize.
+const adoptExistingFlag = "existing"
 
 // Stable refusal codes this verb owns. They are additive and never renamed
 // (A9.2); the adapter's codes pass through unchanged.
@@ -60,6 +71,19 @@ const (
 	adoptTerminatedCode = "instance_terminated"
 	// adoptReadMismatchCode refuses a read that did not return the asked id.
 	adoptReadMismatchCode = "read_mismatch"
+	// adoptScopeCode refuses an adoption whose card cannot record a truthful
+	// scope: no named account, or not exactly one region (JMS-78).
+	adoptScopeCode = "scope_unresolved"
+	// adoptExistingMissingCode refuses an --existing card id no card matches.
+	adoptExistingMissingCode = "existing_card_not_found"
+	// adoptScopeSetCode refuses to initialize a scope a card already carries.
+	adoptScopeSetCode = "scope_already_set"
+	// adoptProviderMismatchCode refuses an --existing card whose observed
+	// provider id is not the positional provider id.
+	adoptProviderMismatchCode = "provider_id_mismatch"
+	// adoptNameWithExistingCode refuses a name override on an existing card:
+	// initialization never renames one.
+	adoptNameWithExistingCode = "name_with_existing"
 )
 
 // adoptFacts is one read of exactly one instance: the card facts the AWS read
@@ -104,6 +128,7 @@ func newAdoptVerbWith(deps AdoptDeps) *cobra.Command {
 	cmd.Flags().String(adapter.AccountFlag, "", "named credential profile (never a key, token or password)")
 	cmd.Flags().StringSlice(adapter.RegionFlag, nil, "region the instance is in; repeatable")
 	cmd.Flags().String("name", "", "human-chosen card name; defaults to the instance's Name tag")
+	cmd.Flags().String(adoptExistingFlag, "", "initialize the scope of one existing scopeless card instead of creating a card")
 	cmd.RunE = func(c *cobra.Command, args []string) error { return runAdopt(c, deps, args) }
 	return cmd
 }
@@ -130,6 +155,15 @@ func runAdopt(c *cobra.Command, deps AdoptDeps, args []string) error {
 	if err != nil {
 		return &verbError{name: adoptName, err: err}
 	}
+	existing, err := c.Flags().GetString(adoptExistingFlag)
+	if err != nil {
+		return &verbError{name: adoptName, err: err}
+	}
+	if strings.TrimSpace(existing) != "" && strings.TrimSpace(override) != "" {
+		return refuse(adoptNameWithExistingCode,
+			"--name cannot be combined with --existing; a legacy card keeps its name",
+			"run 'james adopt --existing' without --name, or create a new card to rename it")
+	}
 
 	// The account is resolved once: --account wins, then the store config's aws
 	// entry, then "default". The name gates are the adapter's, so adopt refuses
@@ -143,6 +177,15 @@ func runAdopt(c *cobra.Command, deps AdoptDeps, args []string) error {
 	account, err = resolveAccount(root, account, adoptProvider)
 	if err != nil {
 		return err
+	}
+	// JMS-78 (E-2): the written card records the account and region this one
+	// read runs with, so the scope is pinned here — before the read and before
+	// any write. A read that names no single region cannot become a truthful
+	// scope, so it is refused rather than guessed.
+	account = strings.TrimSpace(account)
+	scopeRegion, code, message, fix := adoptScope(account, regions)
+	if code != "" {
+		return refuse(code, message, fix)
 	}
 	if err := adapter.Validate(adapter.ObserveOp, adapter.Options{
 		Account: account, Regions: regions, How: adoptSource(providerID),
@@ -159,10 +202,34 @@ func runAdopt(c *cobra.Command, deps AdoptDeps, args []string) error {
 			"run 'james init' first, or make the ~/.james store readable, then adopt again")
 	}
 
-	// The overwrite guard runs first and costs no provider call: a card that
-	// already carries the id is the answer, and adopting it again must not
-	// even read the machine (R21.3).
-	if owner, found := adoptOwner(cards, providerID); found {
+	// --existing initializes the scope of one legacy card exactly once. Every
+	// refusal below runs before the provider is called, so a refused call
+	// touches neither the provider nor the store. The positional provider id
+	// stays the object of the single read; the flag only names the card.
+	existingID := strings.TrimSpace(existing)
+	var target *listCardRecord
+	if existingID != "" {
+		record, found := adoptExistingRecord(cards, existingID)
+		if !found {
+			return refuse(adoptExistingMissingCode,
+				"no card with id "+existingID+" exists in the store",
+				"pass the card id or file stem shown by 'james list', then run 'james adopt' again")
+		}
+		if record.card.Scope != nil {
+			return refuse(adoptScopeSetCode,
+				"card "+record.card.ID+" already records a scope; a scope is written once and never rewritten",
+				"run 'james show "+record.card.ID+"' to read the card it already carries")
+		}
+		if got := strings.TrimSpace(record.card.Observed.ProviderID); got != providerID {
+			return refuse(adoptProviderMismatchCode,
+				"card "+record.card.ID+" observes provider id "+got+", not the one asked for",
+				"pass the provider id the card observes, or adopt the instance as a new card")
+		}
+		target = &record
+	} else if owner, found := adoptOwner(cards, providerID); found {
+		// The overwrite guard runs first and costs no provider call: a card
+		// that already carries the id is the answer, and adopting it again
+		// must not even read the machine (R21.3).
 		return refuse(adoptAdoptedCode,
 			"provider id is already card "+owner.card.ID+"; adopt never overwrites a card",
 			"run 'james show "+owner.card.ID+"' to read it, or 'james sync' to refresh it")
@@ -192,6 +259,32 @@ func runAdopt(c *cobra.Command, deps AdoptDeps, args []string) error {
 			"run 'james sync' to see the machine's last state; a terminated machine has no cost to reclaim")
 	}
 
+	// Existing mode writes the scope and one change entry, nothing else: the
+	// card is not a second adoption, so the owner/name/slug guards above are
+	// skipped and declared/observed/identity stay exactly as read. The write
+	// keeps the Markdown body and replaces the file atomically through
+	// writeCard, the same sink `set` uses.
+	if target != nil {
+		card := target.card
+		card.Scope = scopeFor(account, scopeRegion)
+		card.ChangeLog = append(append([]model.Change{}, target.card.ChangeLog...),
+			model.Change{Field: "scope", Verb: "adopt", How: facts.How})
+		data, err := renderAdoptCard(card)
+		if err != nil {
+			return refuse("render_failed", err.Error(),
+				"fix the card content and run 'james adopt --existing' again")
+		}
+		data = append(data, target.body...)
+		path := filepath.Join(root, filepath.FromSlash(target.name))
+		if err := writeCard(path, data); err != nil {
+			return refuse("write_failed", err.Error(),
+				"check the card is a writable regular file and run 'james adopt --existing' again")
+		}
+		fmt.Fprintf(c.OutOrStdout(), "adopt: initialized scope on %s (id %s, account %s, region %s, how: %s)\n",
+			path, card.ID, card.Scope.Account, card.Scope.Region, facts.How)
+		return nil
+	}
+
 	name, code, message, fix := adoptNameFor(override, facts.NameTag)
 	if code != "" {
 		return refuse(code, message, fix)
@@ -217,6 +310,7 @@ func runAdopt(c *cobra.Command, deps AdoptDeps, args []string) error {
 		Adapter:   adoptProvider,
 		Declared:  model.DeclaredFields{RateSource: rateSourceManual},
 		Observed:  model.ObservedFields{},
+		Scope:     scopeFor(account, scopeRegion),
 		ChangeLog: []model.Change{},
 	}
 	for _, field := range adoptObservedFields() {
@@ -270,6 +364,25 @@ func adoptNameFor(override, tag string) (name, code, message, fix string) {
 		"add a Name tag to the instance in the console, then run 'james adopt' again; an id-derived name is not used"
 }
 
+// adoptScope pins the account/region pair the card's scope records. The read
+// is made with the same values, so a card can never claim a location its
+// observation did not use (JMS-78, E-2). A read that names no single region —
+// none, or several — cannot become a truthful scope, so it is refused before
+// the provider is called rather than guessed.
+func adoptScope(account string, regions []string) (region, code, message, fix string) {
+	if strings.TrimSpace(account) == "" {
+		return "", adoptScopeCode,
+			"adopt cannot name the account its read used, so no card was written",
+			"pass --account <profile>; the card records the account its observation used"
+	}
+	if len(regions) != 1 || strings.TrimSpace(regions[0]) == "" {
+		return "", adoptScopeCode,
+			"adopt needs exactly one --region so the card's scope records where the instance lives",
+			"pass one --region <region-id>; a read over no region or several names no single location"
+	}
+	return strings.TrimSpace(regions[0]), "", "", ""
+}
+
 // adoptOwner returns the card that already carries providerID. An empty
 // provider_id never matches, so a scaffolded draft cannot block an adoption.
 func adoptOwner(cards []listCardRecord, providerID string) (listCardRecord, bool) {
@@ -278,6 +391,25 @@ func adoptOwner(cards []listCardRecord, providerID string) (listCardRecord, bool
 			continue
 		}
 		if item.card.Observed.ProviderID == providerID {
+			return item, true
+		}
+	}
+	return listCardRecord{}, false
+}
+
+// adoptExistingRecord returns the card an --existing id names. The card id is
+// tried first, then the file stem, so an owner may pass either the id or the
+// filename the store shows. A card whose id and stem disagree is still found
+// by its id, which is the identity the rest of the verb uses.
+func adoptExistingRecord(cards []listCardRecord, id string) (listCardRecord, bool) {
+	for _, item := range cards {
+		if item.card.ID == id {
+			return item, true
+		}
+	}
+	for _, item := range cards {
+		stem := strings.TrimSuffix(filepath.Base(item.name), filepath.Ext(item.name))
+		if stem == id {
 			return item, true
 		}
 	}

@@ -1,0 +1,1 @@
+schema=1 command=plan ok=true fields=plan_id,verb,card,scope,adapter,account,regions,instance_id,changes,cost_delta,expires_at,requires_approval,source,summary

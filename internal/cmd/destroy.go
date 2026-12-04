@@ -5,9 +5,10 @@
 // difference is the provider id: the card's observed.provider_id is copied
 // into adapter.Options.InstanceID, so terminate-instances targets exactly the
 // instance the plan named. A refusal returns before the single Sink.Write, so
-// the card bytes are unchanged. This verb is text-only and emits no
-// output.Field; it has no --json flag because it is a billed root verb with no
-// wire contract entry (JMS-50).
+// the card bytes are unchanged. Its plan step also carries --json (JMS-80):
+// one versioned envelope with the same plan id the text step prints. That is a
+// deliberate reversal of the earlier text-only rule, paired with a Registry
+// entry and goldens (the wire surface is the plan, not the applied write).
 package cmd
 
 import (
@@ -22,6 +23,11 @@ import (
 	"github.com/algoboy-kevin/go-james/internal/model"
 )
 
+// destroyJSONApplyCode refuses --json on an apply. The wire surface covers the
+// printed plan; an applied write stays text-only so no script can mistake a
+// plan envelope for a completed destroy.
+const destroyJSONApplyCode = "json_apply_unsupported"
+
 // NewDestroyVerb is the production spelling registered on the root command.
 func NewDestroyVerb() *cobra.Command { return newDestroyVerbWith(defaultActionDeps()) }
 
@@ -33,16 +39,30 @@ func newDestroyVerbWith(deps ActionDeps) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 	}
 	bindActionFlags(c, true) // --account, --region, --how, --plan, --yes, --reason
+	c.Flags().Bool("json", false, "print one versioned JSON plan envelope (never with --yes/--plan)")
 	c.RunE = func(c *cobra.Command, args []string) error {
 		f := readActionFlags(c, args, true)
-		// A terminate-instances call targets exactly one region and the plan
-		// id commits to that region set, so the gate is closed before a plan
-		// can be printed for a target that could not be applied.
-		if len(f.regions) == 0 {
-			return refuse(adapter.Refusal{Code: adapter.RegionRequiredCode, Field: adapter.RegionFlag,
-				Message: "a destroy needs the one region the plan named",
-				Fix:     "pass --region <region-id>, for example --region us-east-1"})
+		jsonOut, err := c.Flags().GetBool("json")
+		if err != nil {
+			return &verbError{name: adapter.DestroyOp, err: err}
 		}
+		// The envelope describes a plan, not a completed destroy: refusing
+		// here keeps the wire surface from claiming a write that never
+		// happened, and it refuses before any card read or provider call.
+		if jsonOut && (f.yes || f.planID != "") {
+			return refuse(adapter.Refusal{
+				Code:    destroyJSONApplyCode,
+				Field:   "json",
+				Message: "--json prints a plan; it does not apply one",
+				Fix:     "drop --json to apply the plan, or drop --yes/--plan to print it",
+			})
+		}
+		// A terminate-instances call targets exactly one region and the plan
+		// id commits to that region set. More than one typed region is refused
+		// before any card is read. Zero is NOT refused here: JMS-79 makes the
+		// card's creation-time scope the source, so a scoped card needs no
+		// --region flag. prepareAction refuses a scopeless card before any
+		// provider call and resolves the single region from the scope.
 		if len(f.regions) > 1 {
 			return refuse(adapter.Refusal{Code: adapter.RegionAmbiguousCode, Field: adapter.RegionFlag,
 				Message: "a destroy targets exactly one region",
@@ -53,9 +73,13 @@ func newDestroyVerbWith(deps ActionDeps) *cobra.Command {
 			return err
 		}
 		f.account = p.account
+		f.regions = p.regions
 		plan, err := planFor(adapter.DestroyOp, p, f)
 		if err != nil {
 			return err
+		}
+		if jsonOut {
+			return emitEnvelope(c, adapter.DestroyOp, true, nil, ExitOK, planEnvelopeFields(adapter.DestroyOp, p, plan, deps.At)...)
 		}
 		return applyDestroy(c, deps, p, f, plan)
 	}
@@ -113,11 +137,16 @@ func applyDestroy(c *cobra.Command, deps ActionDeps, p *prepared, f actionFlags,
 
 	// Render the post-destroy card in memory before the billed call. A gate
 	// that fires here refuses without ever billing the provider.
+	previousID := p.card.Observed.ProviderID
 	updatedBody, err := mutateDestroy(deps)(p, f)
 	if err != nil {
 		return err
 	}
 	p.body = updatedBody
+	// R32.2: the same producer as applyPlan. A destroy of the card's own
+	// instance yields the id the card already records, so nothing is appended;
+	// a card whose provider replaced the instance records that id once.
+	recordIncarnation(&p.card, p.obs.Facts["provider_id"], previousID)
 	data, err := renderAppliedCard(p)
 	if err != nil {
 		return err

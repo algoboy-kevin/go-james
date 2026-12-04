@@ -61,6 +61,9 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		// The offline catalog group (JMS-60) is appended after import-ops so
 		// every registration above keeps the line numbers its evidence cites.
 		NewCatalogVerb(),
+		// The machine-readable plan verb (JMS-80) is appended last for the
+		// same reason: every line above keeps its evidence citation.
+		newPlanVerb(),
 	)
 	root.InitDefaultHelpFlag()
 	root.InitDefaultHelpCmd()

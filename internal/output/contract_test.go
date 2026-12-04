@@ -73,14 +73,18 @@ func sampleFinding() output.Finding {
 }
 
 // sampleListRow mirrors internal/cmd.listRow's JSON shape (id, name, adapter,
-// state, cost_per_day) so the golden shows the member order a real card row
-// carries.
+// state, account, region, path, cost_per_day, stale) so the golden shows the
+// member order a real card row carries (JMS-82).
 type sampleListRow struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
 	Adapter    string `json:"adapter"`
 	State      string `json:"state"`
+	Account    string `json:"account"`
+	Region     string `json:"region"`
+	Path       string `json:"path"`
 	CostPerDay string `json:"cost_per_day"`
+	Stale      bool   `json:"stale"`
 }
 
 // sampleCatalogRow mirrors internal/cmd.catalogSpecRow: the spec identity,
@@ -128,6 +132,23 @@ type sampleUnmanaged struct {
 	FrontMatter string `json:"front_matter"`
 }
 
+// samplePlanChange mirrors internal/cmd.planChangeRow's JSON shape: the plan
+// envelope carries proposed changes as a local projection, never the
+// untagged propose.Change.
+type samplePlanChange struct {
+	Field string `json:"field"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+	How   string `json:"how"`
+}
+
+// samplePlanScope mirrors the envelope's scope member: the card's creation-time
+// account and the region set the plan commits to.
+type samplePlanScope struct {
+	Account string   `json:"account"`
+	Regions []string `json:"regions"`
+}
+
 // sampleNextAction mirrors next.Action's JSON shape.
 type sampleNextAction struct {
 	Code   string   `json:"code"`
@@ -136,46 +157,111 @@ type sampleNextAction struct {
 	Steps  []string `json:"steps"`
 }
 
-// sampleCard mirrors model.Card's encoding. Card carries yaml tags only, so
-// encoding/json prints its Go field names; the struct below keeps those keys
-// so the golden is what a real card actually produces.
+// sampleStatusByCardRow mirrors internal/cmd.statusByCardRow's JSON shape: the
+// per-card facts one row of the "status by-card" envelope carries. The four
+// members after findings are additive (JMS-89, R34.1): name, the card's own
+// mismatches, the advice that card alone needs and its newest observation.
+type sampleStatusByCardRow struct {
+	Card           string           `json:"card"`
+	Path           string           `json:"path"`
+	Adapter        string           `json:"adapter"`
+	Account        string           `json:"account"`
+	Region         string           `json:"region"`
+	State          string           `json:"state"`
+	PerDay         string           `json:"per_day"`
+	Stale          bool             `json:"stale"`
+	Findings       []output.Finding `json:"findings"`
+	Name           string           `json:"name"`
+	Mismatches     []string         `json:"mismatches"`
+	Next           sampleNextAction `json:"next"`
+	LastObservedAt string           `json:"last_observed_at"`
+}
+
+// sampleCard mirrors internal/cmd.showCard's local JSON projection: a Go-name
+// payload would have meant model.Card was marshalled directly, so every key is
+// the snake_case spelling a card uses on disk, and the optional sections are
+// null rather than absent (JMS-83).
 type sampleCard struct {
-	ID        string         `json:"ID"`
-	Name      string         `json:"Name"`
-	Adapter   string         `json:"Adapter"`
-	Declared  sampleDeclared `json:"Declared"`
-	Observed  sampleObserved `json:"Observed"`
-	ChangeLog []sampleChange `json:"ChangeLog"`
+	ID           string              `json:"id"`
+	Name         string              `json:"name"`
+	Adapter      string              `json:"adapter"`
+	Declared     sampleDeclared      `json:"declared"`
+	Observed     sampleObserved      `json:"observed"`
+	Watch        *sampleWatch        `json:"watch"`
+	Scope        *sampleScope        `json:"scope"`
+	Incarnations []sampleIncarnation `json:"incarnations"`
+	ChangeLog    []sampleChange      `json:"change_log"`
 }
 
 type sampleDeclared struct {
-	Purpose      string `json:"Purpose"`
-	Notes        string `json:"Notes"`
-	Keep         bool   `json:"Keep"`
-	KeyPointer   string `json:"KeyPointer"`
-	LoginUser    string `json:"LoginUser"`
-	Port         int    `json:"Port"`
-	Route        string `json:"Route"`
-	HourlyRate   string `json:"HourlyRate"`
-	MonthlyRate  string `json:"MonthlyRate"`
-	RateSource   string `json:"RateSource"`
-	DesiredBuild string `json:"DesiredBuild"`
+	Purpose      string `json:"purpose"`
+	Notes        string `json:"notes"`
+	Keep         bool   `json:"keep"`
+	KeyPointer   string `json:"key_pointer"`
+	LoginUser    string `json:"login_user"`
+	Port         int    `json:"port"`
+	Route        string `json:"route"`
+	HourlyRate   string `json:"hourly_rate"`
+	MonthlyRate  string `json:"monthly_rate"`
+	RateSource   string `json:"rate_source"`
+	DesiredBuild string `json:"desired_build"`
 }
 
 type sampleObserved struct {
-	State        string `json:"State"`
-	Address      string `json:"Address"`
-	Size         string `json:"Size"`
-	Specs        string `json:"Specs"`
-	RunningBuild string `json:"RunningBuild"`
-	ProviderID   string `json:"ProviderID"`
+	State        string `json:"state"`
+	Address      string `json:"address"`
+	Size         string `json:"size"`
+	Specs        string `json:"specs"`
+	RunningBuild string `json:"running_build"`
+	ProviderID   string `json:"provider_id"`
+}
+
+// sampleWatch mirrors the declared watch block; nil renders null.
+type sampleWatch struct {
+	Paths     []string `json:"paths"`
+	Processes []string `json:"processes"`
+	Services  []string `json:"services"`
+	Freshness string   `json:"freshness"`
+}
+
+// sampleScope mirrors the card's creation scope; nil renders null for a card
+// that predates v1.3.0 and cannot say where it lives.
+type sampleScope struct {
+	Account string `json:"account"`
+	Region  string `json:"region"`
+}
+
+// sampleIncarnation mirrors one provider incarnation on the wire.
+type sampleIncarnation struct {
+	N          int    `json:"n"`
+	ProviderID string `json:"provider_id"`
 }
 
 type sampleChange struct {
-	Field string `json:"Field"`
-	Verb  string `json:"Verb"`
-	How   string `json:"How,omitempty"`
-	At    string `json:"At,omitempty"`
+	Field string `json:"field"`
+	Verb  string `json:"verb"`
+	How   string `json:"how"`
+	At    string `json:"at"`
+}
+
+// sampleDerived mirrors internal/cmd.derivedJSON: the R35.2 top-level member
+// projected from the same status.DerivedSection the text row prints. The
+// fixture declares no watch block, so the watch-dependent values are the
+// literal UNKNOWN while liveness follows observed.state.
+type sampleDerived struct {
+	Card       string   `json:"card"`
+	Liveness   string   `json:"liveness"`
+	Freshness  string   `json:"freshness"`
+	ServiceSet []string `json:"service_set"`
+}
+
+func sampleDerivedValue() sampleDerived {
+	return sampleDerived{
+		Card:       "fixture",
+		Liveness:   "live",
+		Freshness:  "UNKNOWN",
+		ServiceSet: []string{"UNKNOWN"},
+	}
 }
 
 // sampleCount mirrors status.CountRow's JSON shape.
@@ -212,8 +298,10 @@ func sampleCardValue() sampleCard {
 			RateSource: "manual",
 			HourlyRate: "0.10",
 		},
-		Observed:  sampleObserved{State: "active"},
-		ChangeLog: []sampleChange{{Field: "state", Verb: "observe", How: "fixture"}},
+		Observed:     sampleObserved{State: "active"},
+		Scope:        &sampleScope{Account: "fixture-profile", Region: "us-east-1"},
+		Incarnations: []sampleIncarnation{{N: 1, ProviderID: "i-fixture"}},
+		ChangeLog:    []sampleChange{{Field: "state", Verb: "observe", How: "fixture"}},
 	}
 }
 
@@ -265,6 +353,25 @@ func contractSamples() []sampleCase {
 			payload: []output.Field{{Name: "findings", Value: []output.Finding{sampleFinding()}}},
 		},
 		{
+			verb: "destroy", ok: true,
+			payload: []output.Field{
+				{Name: "plan_id", Value: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+				{Name: "verb", Value: "destroy"},
+				{Name: "card", Value: "fixture"},
+				{Name: "scope", Value: samplePlanScope{Account: "fixture-profile", Regions: []string{"us-east-1"}}},
+				{Name: "adapter", Value: "aws"},
+				{Name: "account", Value: "fixture-profile"},
+				{Name: "regions", Value: []string{"us-east-1"}},
+				{Name: "instance_id", Value: "i-fixture"},
+				{Name: "changes", Value: []samplePlanChange{{Field: "state", From: "active", To: "stopped", How: "fixture"}}},
+				{Name: "cost_delta", Value: "0.00"},
+				{Name: "expires_at", Value: "2026-12-01T12:15:00Z"},
+				{Name: "requires_approval", Value: true},
+				{Name: "source", Value: "aws ec2 describe-instances"},
+				{Name: "summary", Value: "destroy plan for card fixture on adapter aws account fixture-profile regions us-east-1 instance i-fixture"},
+			},
+		},
+		{
 			verb: "doctor", ok: true,
 			payload: []output.Field{
 				{Name: "store_ok", Value: true},
@@ -280,7 +387,7 @@ func contractSamples() []sampleCase {
 		{
 			verb: "list", ok: true,
 			payload: []output.Field{
-				{Name: "cards", Value: []sampleListRow{{ID: "fixture", Name: "fixture", Adapter: "aws", State: "active", CostPerDay: "2.40"}}},
+				{Name: "cards", Value: []sampleListRow{{ID: "fixture", Name: "fixture", Adapter: "aws", State: "active", Account: "dev-profile", Region: "us-east-1", Path: "machines/fixture.yaml", CostPerDay: "2.40", Stale: false}}},
 				{Name: "findings", Value: []output.Finding{}},
 			},
 		},
@@ -294,6 +401,25 @@ func contractSamples() []sampleCase {
 				{Name: "card", Value: "fixture"},
 				{Name: "field", Value: "state"},
 				{Name: "how", Value: "fixture"},
+			},
+		},
+		{
+			verb: "plan", ok: true,
+			payload: []output.Field{
+				{Name: "plan_id", Value: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+				{Name: "verb", Value: "stop"},
+				{Name: "card", Value: "fixture"},
+				{Name: "scope", Value: samplePlanScope{Account: "fixture-profile", Regions: []string{"us-east-1"}}},
+				{Name: "adapter", Value: "aws"},
+				{Name: "account", Value: "fixture-profile"},
+				{Name: "regions", Value: []string{"us-east-1"}},
+				{Name: "instance_id", Value: "i-fixture"},
+				{Name: "changes", Value: []samplePlanChange{{Field: "state", From: "active", To: "stopped", How: "fixture"}}},
+				{Name: "cost_delta", Value: "0.00"},
+				{Name: "expires_at", Value: "2026-12-01T12:15:00Z"},
+				{Name: "requires_approval", Value: true},
+				{Name: "source", Value: "aws ec2 describe-instances"},
+				{Name: "summary", Value: "stop plan for card fixture on adapter aws account fixture-profile regions us-east-1 instance i-fixture"},
 			},
 		},
 		{
@@ -312,6 +438,17 @@ func contractSamples() []sampleCase {
 				{Name: "section", Value: ""},
 				{Name: "cost_per_day", Value: "2.40"},
 				{Name: "findings", Value: []output.Finding{}},
+				{Name: "derived", Value: sampleDerivedValue()},
+			},
+		},
+		{
+			verb: "ssh", ok: true,
+			payload: []output.Field{
+				{Name: "argv", Value: []string{"ssh", "-o", "ConnectTimeout=10", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-p", "22", "-i", "fixture-key-path", "fixture@203.0.113.10"}},
+				{Name: "host", Value: "203.0.113.10"},
+				{Name: "port", Value: 22},
+				{Name: "user", Value: "fixture"},
+				{Name: "key_path", Value: "fixture-key-path"},
 			},
 		},
 		{
@@ -325,6 +462,24 @@ func contractSamples() []sampleCase {
 				{Name: "findings", Value: []output.Finding{}},
 				{Name: "derived_findings", Value: []output.Finding{}},
 				{Name: "next", Value: sampleNextActionValue()},
+				{Name: "derived", Value: []sampleDerived{sampleDerivedValue()}},
+			},
+		},
+		{
+			verb: "status by-card", ok: true,
+			payload: []output.Field{
+				{Name: "cards", Value: []sampleStatusByCardRow{{
+					Card: "fixture", Path: "fixture.yaml", Adapter: "aws",
+					Account: "fixture-profile", Region: "us-east-1",
+					State: "active", PerDay: "2.40",
+					Findings:       []output.Finding{},
+					Name:           "fixture",
+					Mismatches:     []string{},
+					Next:           sampleNextActionValue(),
+					LastObservedAt: "2026-01-02T03:04:05Z",
+				}}},
+				{Name: "findings", Value: []output.Finding{}},
+				{Name: "next", Value: sampleNextActionValue()},
 			},
 		},
 		{
@@ -337,6 +492,17 @@ func contractSamples() []sampleCase {
 				{Name: "proposals", Value: []sampleSyncProposal{{Card: "fixture", Field: "state", From: "stopped", To: "active", How: "fixture"}}},
 				{Name: "skipped", Value: []string{}},
 				{Name: "findings", Value: []output.Finding{}},
+			},
+		},
+		{
+			verb: "tunnel", ok: true,
+			payload: []output.Field{
+				{Name: "argv", Value: []string{"ssh", "-o", "ConnectTimeout=10", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-N", "-L", "15432:127.0.0.1:5432", "-p", "22", "-i", "fixture-key-path", "fixture@203.0.113.10"}},
+				{Name: "host", Value: "203.0.113.10"},
+				{Name: "port", Value: 22},
+				{Name: "user", Value: "fixture"},
+				{Name: "key_path", Value: "fixture-key-path"},
+				{Name: "forward", Value: "15432:127.0.0.1:5432"},
 			},
 		},
 		{
@@ -393,6 +559,28 @@ func sameNames(got, want []string) bool {
 	return true
 }
 
+// wireAliasParent reports whether name is a flag-selected wire surface:
+// "<command path> <flag>" where the parent resolves on the root and declares a
+// bool --<flag>. The registry names wire surfaces, so a second envelope emitted
+// by a flag on a real command ("status by-card") is registered under the name
+// its header prints, even though cobra serves it as `status --by-card`. The
+// second result is true only when the parent also carries --json.
+func wireAliasParent(root *cobra.Command, name string) (*cobra.Command, bool) {
+	idx := strings.LastIndex(name, " ")
+	if idx <= 0 {
+		return nil, false
+	}
+	parent, _, err := root.Find(strings.Fields(name[:idx]))
+	if err != nil || parent == nil {
+		return nil, false
+	}
+	flag := parent.Flags().Lookup(name[idx+1:])
+	if flag == nil || flag.Value.Type() != "bool" {
+		return nil, false
+	}
+	return parent, parent.Flags().Lookup("json") != nil
+}
+
 // TestContractCoversAllJSONVerbs fails if a JSON-capable verb is born without a
 // contract entry, or if the contract names a verb the root does not serve.
 // This is the "no verb born outside the contract" gate: adding --json to any
@@ -415,7 +603,10 @@ func TestContractCoversAllJSONVerbs(t *testing.T) {
 	for _, verb := range registry.Verbs {
 		found, _, err := root.Find(strings.Fields(verb.Name))
 		if err != nil || found == nil || found.Name() != verb.Name[strings.LastIndex(verb.Name, " ")+1:] {
-			t.Fatalf("registry verb %q is not on the root: %v", verb.Name, err)
+			if _, alias := wireAliasParent(root, verb.Name); !alias {
+				t.Fatalf("registry verb %q is neither on the root nor a --json flag-selected wire name: %v", verb.Name, err)
+			}
+			continue
 		}
 		if found.Flags().Lookup("json") == nil {
 			t.Fatalf("registry verb %q has no --json flag on the root", verb.Name)
@@ -423,14 +614,35 @@ func TestContractCoversAllJSONVerbs(t *testing.T) {
 	}
 
 	// The registry is the whole surface: exactly the root's JSON verbs, no
-	// duplicates and no entries for verbs the root does not serve.
+	// duplicates and no entries for verbs the root does not serve. A
+	// flag-selected wire name is served by its parent command and is compared
+	// through that parent, never as a second root verb.
 	rootNames := jsonVerbNames(t)
 	registryNames := make([]string, 0, len(registry.Verbs))
 	for _, verb := range registry.Verbs {
+		if _, alias := wireAliasParent(root, verb.Name); alias {
+			continue
+		}
 		registryNames = append(registryNames, verb.Name)
 	}
 	if !sameNames(rootNames, registryNames) {
 		t.Fatalf("contract does not match the root: root --json verbs = %v, registry = %v", rootNames, registryNames)
+	}
+}
+
+// TestWireAliasNeedsABoolFlag makes the alias rule discriminating: only a real
+// command that carries --json and declares the named bool flag is a wire
+// surface. A missing parent, a missing flag, a non-bool flag and a parent
+// without --json all fall back to "not a verb".
+func TestWireAliasNeedsABoolFlag(t *testing.T) {
+	root := cmd.NewRootCmd(io.Discard, io.Discard)
+	if parent, ok := wireAliasParent(root, "status by-card"); !ok || parent.Name() != "status" {
+		t.Fatalf("status by-card is not recognised as a flag-selected wire name (parent %v, ok %v)", parent, ok)
+	}
+	for _, name := range []string{"status", "status no-such-flag", "check by-card", "no-such-verb by-card"} {
+		if _, ok := wireAliasParent(root, name); ok {
+			t.Errorf("%q was accepted as a flag-selected wire name", name)
+		}
 	}
 }
 
@@ -624,17 +836,13 @@ func TestContractFieldsMatchSource(t *testing.T) {
 	}
 }
 
-// TestUnregisteredVerbsHaveNoContractEntry pins the wave-14 decision (JMS-48):
-// destroy, ssh and tunnel are implemented verbs that are deliberately not on
-// the root command, so Registry must not name them. Registry enumerates verbs
-// that carry --json on the ROOT command and emit output.Field values; destroy
-// is text-only (its --json flag is flag-surface parity) and ssh/tunnel are off
-// the front door, so an entry would claim a wire surface that does not exist
-// and TestContractFieldsMatchSource would look for a payload nobody emits.
-// The name list is the three verbs under test, not a second enumeration of the
-// surface. When a later card opens the front door it must add the command and
-// its contract entry together: this case then stops exempting that verb, and
-// TestContractCoversAllJSONVerbs takes over the pairing.
+// TestUnregisteredVerbsHaveNoContractEntry keeps the pairing guard for the
+// three verbs wave 14 exempted. JMS-80 lifted that exemption: destroy, ssh and
+// tunnel carry --json on the root and emit output.Field payloads, so each must
+// now have a Registry entry. The body keeps both directions — an entry for a
+// verb absent from the root is still refused, and a JSON-capable verb on the
+// root demands an entry — while TestContractCoversAllJSONVerbs re-enumerates
+// the whole surface.
 func TestUnregisteredVerbsHaveNoContractEntry(t *testing.T) {
 	root := cmd.NewRootCmd(io.Discard, io.Discard)
 	registry := output.Registry()

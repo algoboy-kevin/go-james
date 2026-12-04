@@ -13,17 +13,17 @@ criteria:
     text: "`adopt` creates one card with observed fields"
     state: passed
     evidence_level: unit
-    evidence: '"if len(files) != 1 || files[0] != "gms-storage-1.yaml" {" -- internal/cmd/adopt_test.go:167'
+    evidence: '"if len(files) != 1 || files[0] != "gms-storage-1.yaml" {" -- internal/cmd/adopt_test.go:168'
   - id: "R21.2"
     text: "the `--how` is truthful"
     state: passed
     evidence_level: unit
-    evidence: '"if change.Verb != "observe" || change.How != wantArgv {" -- internal/cmd/adopt_test.go:197'
+    evidence: '"if change.Verb != "observe" || change.How != wantArgv {" -- internal/cmd/adopt_test.go:198'
   - id: "R21.3"
     text: "an existing card is not overwritten"
     state: passed
     evidence_level: unit
-    evidence: '"t.Errorf("card %s changed after the refused second adopt", name)" -- internal/cmd/adopt_test.go:229'
+    evidence: '"t.Errorf("card %s changed after the refused second adopt", name)" -- internal/cmd/adopt_test.go:230'
 body: |
   ## Acceptance
 

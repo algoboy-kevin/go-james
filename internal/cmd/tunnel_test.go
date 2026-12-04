@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -517,23 +518,98 @@ func writePointerFixtures(t *testing.T, home string, shapes []model.KeyPointerSh
 	}
 }
 
-// TestNewTunnelVerbTextOnly proves the verb is text-only: it declares no
-// --json flag, and its source emits no output.Field payload, so
-// TestContractFieldsMatchSource has nothing new to register. The JSON envelope
-// for this verb is JMS-48's card, not this one.
-func TestNewTunnelVerbTextOnly(t *testing.T) {
+// TestNewTunnelVerbJSONSurface proves the verb carries --json and emits an
+// output.Field payload. JMS-80 deliberately replaces the JMS-48 text-only
+// expectation: the print step is now a contract surface paired with a
+// Registry entry and goldens, not an exemption.
+func TestNewTunnelVerbJSONSurface(t *testing.T) {
 	cmd := NewTunnelVerb()
-	if flag := cmd.Flags().Lookup("json"); flag != nil {
-		t.Fatalf("tunnel declares --json; this verb is text-only until JMS-48")
+	if flag := cmd.Flags().Lookup("json"); flag == nil {
+		t.Fatal("tunnel has no --json flag; JMS-80 opened the print envelope")
 	}
 	src, err := os.ReadFile("tunnel.go")
 	if err != nil {
 		t.Fatalf("read tunnel.go: %v", err)
 	}
-	if strings.Contains(string(src), "output.Field") {
-		t.Fatal("tunnel.go emits an output.Field payload; that is JMS-48's contract")
+	if !strings.Contains(string(src), "output.Field") {
+		t.Fatal("tunnel.go emits no output.Field payload; its contract entry would claim a surface nobody produces")
 	}
-	if strings.Contains(string(src), `"json"`) {
-		t.Fatal("tunnel.go references a json flag or payload")
+	if !strings.Contains(string(src), `"json"`) {
+		t.Fatal("tunnel.go does not register a json flag; the contract entry would be unreachable")
+	}
+}
+
+// --- JMS-80: the print envelope. ---
+
+// TestTunnelPrintJSONEnvelope proves `tunnel --print --json` prints one
+// versioned envelope naming the exact argv, the resolved target and the -L
+// spec, leaks no key contents, and starts no process even with a runner wired.
+func TestTunnelPrintJSONEnvelope(t *testing.T) {
+	_, keyPath := fixtureKeyFile(t)
+	fake := &tunnelRecordingRunner{}
+	out, errOut, err := runTunnel(t, fake,
+		"--print", "--json",
+		"--local", "15432:127.0.0.1:5432",
+		"--user", "ops",
+		"--port", "2222",
+		"--key", "keys/jms-65-key.pem",
+		"203.0.113.10",
+	)
+	if err != nil {
+		t.Fatalf("tunnel --print --json: %v (stderr %q)", err, errOut)
+	}
+	if len(fake.calls) != 0 {
+		t.Fatalf("--json --print ran %d process(es); want 0", len(fake.calls))
+	}
+	trimmed := strings.TrimSuffix(out, "\n")
+	if strings.Contains(trimmed, "\n") {
+		t.Fatalf("--json printed more than one line: %q", out)
+	}
+	var env struct {
+		Schema  int      `json:"schema"`
+		Command string   `json:"command"`
+		OK      bool     `json:"ok"`
+		Argv    []string `json:"argv"`
+		Host    string   `json:"host"`
+		Port    int      `json:"port"`
+		User    string   `json:"user"`
+		KeyPath string   `json:"key_path"`
+		Forward string   `json:"forward"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &env); err != nil {
+		t.Fatalf("decode envelope %q: %v", trimmed, err)
+	}
+	if env.Schema != 1 || env.Command != "tunnel" || !env.OK {
+		t.Fatalf("header = (%d, %q, %v); want (1, tunnel, true)", env.Schema, env.Command, env.OK)
+	}
+	wantArgv := tunnelArgv(tunnelOptions{
+		Host: "203.0.113.10", User: "ops", Port: 2222,
+		KeyPointer: keyPath, Forward: "15432:127.0.0.1:5432",
+	})
+	if !reflect.DeepEqual(env.Argv, wantArgv) {
+		t.Fatalf("argv = %#v; want %#v", env.Argv, wantArgv)
+	}
+	if env.Host != "203.0.113.10" || env.Port != 2222 || env.User != "ops" {
+		t.Fatalf("target = %s/%d/%s; want 203.0.113.10/2222/ops", env.Host, env.Port, env.User)
+	}
+	if env.KeyPath != keyPath {
+		t.Fatalf("key_path = %q; want the resolved %q", env.KeyPath, keyPath)
+	}
+	if env.Forward != "15432:127.0.0.1:5432" {
+		t.Fatalf("forward = %q; want the validated -L spec", env.Forward)
+	}
+	if strings.Contains(out, "not key material") {
+		t.Fatalf("envelope leaked key file contents: %q", out)
+	}
+}
+
+// TestTunnelJSONRequiresPrint proves --json never becomes a reason to start a
+// process: without --print it is refused with a stable code first.
+func TestTunnelJSONRequiresPrint(t *testing.T) {
+	fake := &tunnelRecordingRunner{}
+	_, _, err := runTunnel(t, fake, "--json", "--local", "15432:127.0.0.1:5432", "203.0.113.10")
+	tunnelRefusal(t, err, "json_requires_print")
+	if len(fake.calls) != 0 {
+		t.Fatalf("a refused --json run started %d process(es); want 0", len(fake.calls))
 	}
 }

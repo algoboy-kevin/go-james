@@ -246,3 +246,22 @@ func TestRefusalMappingIsExhaustive(t *testing.T) {
 		}
 	}
 }
+
+// TestScopeRefusalCodesAreStable pins the two additive v1.3.0 scope codes
+// (W-1, rulings D-4/D-5; JMS-79) to their exact wire strings and proves the
+// stability predicate accepts them. A rename would silently change what a
+// script or a viewer keys on, so the literals are asserted here, not derived.
+func TestScopeRefusalCodesAreStable(t *testing.T) {
+	pinned := map[string]string{
+		"provider_scope_missing": adapter.ProviderScopeMissingCode,
+		"scope_mismatch":         adapter.ScopeMismatchCode,
+	}
+	for wire, code := range pinned {
+		if code != wire {
+			t.Errorf("scope refusal code = %q; the stable contract string must stay %q", code, wire)
+		}
+		if !adapter.RefusalCodeStable(code) {
+			t.Errorf("RefusalCodeStable(%q) = false; an additive scope code must be stable", code)
+		}
+	}
+}

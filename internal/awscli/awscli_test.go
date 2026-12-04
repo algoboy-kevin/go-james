@@ -5,16 +5,10 @@ package awscli
 
 import (
 	"errors"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
 )
-
-// pluginFixturePath is the authoritative plugin's describe-instances payload.
-// It is read at test time when present; CI runs on a host without it, so the
-// same first instance is also carried inline by embeddedDescribe.
-const pluginFixturePath = "/Users/kevin/.hermes/plugins/ops/tests/fixtures/aws-describe-instance.json"
 
 // embeddedDescribe is a three-instance payload: a running instance matching the
 // plugin fixture, a terminated one and a pending one with no optional fields.
@@ -213,34 +207,6 @@ func TestParseDescribeGolden(t *testing.T) {
 		if got[id] != want {
 			t.Errorf("instance %s = %#v, want %#v", id, got[id], want)
 		}
-	}
-}
-
-// TestParseDescribePluginFixture pins parity with the authoritative plugin
-// payload when it is readable. On a host without it (CI) the inline copy of the
-// same instance is used, so the test still runs.
-func TestParseDescribePluginFixture(t *testing.T) {
-	data, err := os.ReadFile(pluginFixturePath)
-	if err != nil {
-		t.Logf("plugin fixture unreadable (%v); using inline equivalent", err)
-		data = []byte(embeddedDescribe)
-	}
-	got, err := ParseDescribe(data)
-	if err != nil {
-		t.Fatalf("ParseDescribe returned error: %v", err)
-	}
-	instance, ok := got["i-080a2beab250eb953"]
-	if !ok {
-		t.Fatalf("fixture instance missing; got %d instances", len(got))
-	}
-	want := Instance{
-		ID: "i-080a2beab250eb953", Name: "gms-storage1-fit",
-		State: "active", Transitioning: false,
-		Size: "t4g.large", Specs: "t4g.large", CPU: 2,
-		Address: "203.0.113.54", LaunchedAt: "2026-11-26T13:35:43Z",
-	}
-	if instance != want {
-		t.Fatalf("fixture instance = %#v, want %#v", instance, want)
 	}
 }
 

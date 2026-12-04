@@ -1,0 +1,44 @@
+id: R33
+title: "machine-readable plans and billed JSON envelopes"
+statement: "The system shall expose james plan <verb> <card> --json and --json on destroy and ssh/tunnel print, carrying the named plan facts in a versioned envelope while keeping the plan id byte-identical."
+rationale: "Issue #76 and spec W-2; binding correction: bare apply with no card is non-invertible and stays out."
+priority: must
+phase: "1.3.0"
+state: done
+features: ["F13"]
+needs: []
+blocked: false
+criteria:
+  - id: "R33.1"
+    text: "plan --json emits a versioned envelope whose plan_id equals the human plan step and writes nothing"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestPlanVerbPrintsEnvelope(t *testing.T) {" -- internal/cmd/plan_test.go:1019'
+  - id: "R33.2"
+    text: "destroy and ssh/tunnel print --json surfaces are registered in the output contract and goldens"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestDestroyPlanJSONEnvelope(t *testing.T) {" -- internal/cmd/destroy_test.go:398'
+  - id: "R33.3"
+    text: "the plan envelope carries the card scope, a cost delta, `expires_at` and `requires_approval`, names the one read it performs, and writes no bytes"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestPlanEnvelopeCarriesR333Facts(t *testing.T) {" -- internal/cmd/plan_test.go:1326'
+body: |
+  ## Statement
+
+  The system shall expose james plan <verb> <card> --json and --json on destroy and ssh/tunnel print, carrying the named plan facts in a versioned envelope while keeping the plan id byte-identical.
+
+  ## Rationale
+
+  Issue #76 and spec W-2; binding correction: bare apply with no card is non-invertible and stays out.
+
+  ## Acceptance
+
+  R33.3 is whole-wave review finding 4. The envelope now carries `scope` (the card's creation-time account and region set, W-1), `cost_delta`, `expires_at`, `requires_approval` and `source`, beside the members it already carried, and the `plan` verb still writes zero bytes and keeps the text output and plan id byte-identical.
+
+  **Recorded deviation (issue #76, PM ruling 2026-12-04).** The "performs no provider call" half is not implementable without breaking the one-id contract between `plan` and the billed verb. `adapter.BuildPlan` (`internal/adapter/plan.go:178-197`) derives the plan id from `PlanID` over the observation's facts and the proposals `Propose` derives from that observation, so the observation is an id input; the billed verb prints its id after `prepareAction` observes the provider, and `applyPlan` (`internal/cmd/start.go`) re-derives the id from a fresh observation and refuses `stale_plan` on mismatch. A read-free `plan` would therefore print an id the billed verb could never match unless the whole apply path switched to stored (possibly stale) observations, which would weaken exactly the drift refusal that makes `--plan` safe. The envelope names the single read it performs (`source`, including the aws default `--how` JMS-74 sets) instead of claiming it performs none, and the no-writes guarantee stands.
+
+  **`cost_delta`.** The per-day change from the card's named rate source only. With no named source, no rate, or a rate that is not a number, the value is the literal `UNKNOWN` — never a guessed number and never zero. When the card is priced, both sides come from `status.CostPerDay`, the one cost rule `list`, `show` and `status` print, and a billed start, stop or destroy changes no declared field, so the figure is `0.00`: the plan re-prices nothing. Recording a nonzero reclaim would need a stopped or destroyed rate the card does not carry, and A5 / PRD §7 forbid inventing one.
+
+  **`expires_at`.** RFC3339 UTC, the injected plan stamp plus a documented 15-minute TTL. It is advisory: the apply gate compares the plan id, which is stronger than a timestamp (a plan whose cloud inputs moved derives a different id), so nothing refuses on the expiry alone.

@@ -9,6 +9,7 @@ package adapter
 import (
 	"strings"
 
+	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/propose"
 )
 
@@ -181,34 +182,12 @@ func secretRefusal(field string) Refusal {
 }
 
 // SecretShaped reports whether a value looks like a credential rather than a
-// human-chosen name. The prefixes are patterns, never credential values. The
-// generic rule catches a long unbroken mixed-case-and-digit token while
-// allowing ordinary profile names and region ids such as "us-east-1".
+// human-chosen name. The rule lives in internal/model so `set`, `validate` and
+// the adapters share one predicate; this wrapper keeps the exported symbol the
+// adapter contract has always offered. It stays deliberately narrow (no rule
+// for "=" or ":") so a path or a URI passed to an adapter keeps working.
 func SecretShaped(value string) bool {
-	v := strings.TrimSpace(value)
-	if v == "" {
-		return false
-	}
-	for _, prefix := range []string{"AKIA", "ASIA", "ghp_", "gho_", "github_pat_", "sk-", "xoxb-", "xoxp-", "-----BEGIN"} {
-		if strings.HasPrefix(v, prefix) {
-			return true
-		}
-	}
-	if len(v) < 24 || strings.ContainsAny(v, " \t\r\n/:=.") {
-		return false
-	}
-	var upper, lower, digit bool
-	for _, r := range v {
-		switch {
-		case r >= 'A' && r <= 'Z':
-			upper = true
-		case r >= 'a' && r <= 'z':
-			lower = true
-		case r >= '0' && r <= '9':
-			digit = true
-		}
-	}
-	return upper && lower && digit
+	return model.SecretShaped(value)
 }
 
 // Observation is what one read-only observe call saw, plus the command or API

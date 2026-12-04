@@ -1,0 +1,43 @@
+id: R31
+title: "scope is written once at creation and consumed by billed verbs"
+statement: "When a card is created or a legacy card is initialized, the system shall persist one account and one region as creation-time scope; billed verbs shall use that scope and refuse a scopeless card or a contradictory flag before any provider call."
+rationale: "Owner ruling on issues #74 and #73: account/region are card identity, not a global default; D-4 forbids config fallback."
+priority: must
+phase: "1.3.0"
+state: done
+features: ["F13"]
+needs: []
+blocked: false
+criteria:
+  - id: "R31.1"
+    text: "new and adopt persist the resolved account and region once, at creation"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestAdoptWritesTheScopeTheReadUsed(t *testing.T) {" -- internal/cmd/adopt_test.go:342'
+  - id: "R31.2"
+    text: "billed verbs resolve scope and refuse scope_mismatch or provider_scope_missing with zero writes and zero provider calls"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestDestroyScopeGateNoCall(t *testing.T) {" -- internal/cmd/destroy_test.go:565'
+  - id: "R31.3"
+    text: "adopt --existing initializes scope once on a legacy card and refuses a second attempt or an id mismatch with zero writes"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestAdoptExistingInitializesScopeOnce(t *testing.T) {" -- internal/cmd/adopt_test.go:445'
+  - id: "R31.4"
+    text: "import-ops deliberately writes no scope (E-2) and a scopeless card renders byte-identically to v1.2.1"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestImportOpsWritesNoScope(t *testing.T) {" -- internal/cmd/importops_test.go:462'
+body: |
+  ## Statement
+
+  When a card is created or a legacy card is initialized, the system shall persist one account and one region as creation-time scope; billed verbs shall use that scope and refuse a scopeless card or a contradictory flag before any provider call.
+
+  ## Rationale
+
+  Owner ruling on issues #74 and #73: account/region are card identity, not a global default; D-4 forbids config fallback.
+
+  ## Acceptance
+
+  R31.1-R31.4: creation, adopt, billed-gate and importer tests at wave tip 14db75d; JMS-77/78/79/87, PRs #90/#93/#95/#94.

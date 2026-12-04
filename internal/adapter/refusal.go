@@ -56,6 +56,20 @@ func PermissionDeniedRefusal() Refusal {
 	return refusal
 }
 
+// Scope refusal codes are the billed verb's creation-time scope gate (v1.3.0
+// W-1, rulings D-4/D-5; JMS-79). A card with no scope cannot say where its
+// machine lives, so a billed verb refuses it rather than falling back to a
+// config default; a flag that contradicts the scope is refused rather than
+// silently overriding the card. Both are additive stable codes: they are
+// reported exactly as spelled and never renumbered or renamed.
+const (
+	// ProviderScopeMissingCode refuses a billed verb on a scopeless card.
+	ProviderScopeMissingCode = "provider_scope_missing"
+	// ScopeMismatchCode refuses an --account/--region that contradicts the
+	// account and region the card records.
+	ScopeMismatchCode = "scope_mismatch"
+)
+
 // stableRefusalCodes is every stable refusal code this package reports. Codes
 // are additive: an entry is never renamed or removed, because an owner or a
 // viewer may key on it.
@@ -82,6 +96,9 @@ var stableRefusalCodes = []string{
 	ConfirmationRequiredCode,
 	CardIDRequiredCode,
 	AdapterRequiredCode,
+	// Creation-time scope gate for the billed verbs (v1.3.0 W-1, JMS-79).
+	ProviderScopeMissingCode,
+	ScopeMismatchCode,
 }
 
 // RefusalCodeStable reports whether code is one of the additive stable refusal

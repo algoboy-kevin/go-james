@@ -408,3 +408,41 @@ func TestConfigAccountMustBeAProfileName(t *testing.T) {
 		}
 	})
 }
+
+// TestScopeStorageValidatesCleanly is the v1.3.0 compatibility half of the
+// scope/incarnation storage card (JMS-77). A v1.2.1 card carries neither
+// member and must still yield zero findings; a card that carries both must
+// strict-decode and validate just as cleanly, because the two members are
+// storage, not checks. The refusal for a missing scope belongs to the billed
+// verbs (JMS-79), never to `validate`.
+func TestScopeStorageValidatesCleanly(t *testing.T) {
+	withScope := strings.Replace(validCard, "change_log:", `scope:
+  account: prod-profile
+  region: us-east-1
+incarnations:
+  - n: 1
+    provider_id: i-123
+  - n: 2
+    provider_id: i-456
+change_log:`, 1)
+
+	cases := []struct {
+		name string
+		body string
+	}{
+		{"v1.2.1 card", validCard},
+		{"card with scope and incarnations", withScope},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if strings.Contains(validCard, "scope:") {
+				t.Fatal("the v1.2.1 fixture gained a scope: the compatibility case would prove nothing")
+			}
+			dir := t.TempDir()
+			path := write(t, dir, "aws-prod-01.md", tc.body)
+			if findings := validate.File(path); len(findings) != 0 {
+				t.Fatalf("findings = %+v, want none", findings)
+			}
+		})
+	}
+}

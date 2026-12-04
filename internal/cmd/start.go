@@ -145,7 +145,8 @@ type prepared struct {
 	obs        adapter.Observation
 	proposals  []adapter.Proposal
 	account    string
-	how        string // the source the observation was made with, after the default
+	regions    []string // the card's creation-time scope, already validated
+	how        string   // the source the observation was made with, after the default
 	newAdapter func() (adapter.Adapter, error)
 }
 
@@ -185,6 +186,53 @@ func resolveCardRef(store cardReader, ref string) (string, error) {
 		"run 'james list' to find the card, then pass its name, file name, stem or id")
 }
 
+// resolveActionScope is the one creation-time scope gate for every billed
+// verb (v1.3.0 W-1; rulings D-4 and D-5, JMS-79). A card's scope records the
+// account and region the card was created in; a billed plan must name those,
+// not whatever the caller typed or the adapter's default. A card with no
+// scope (or a half-written one, which the card writer never emits) predates
+// v1.3.0 and cannot say where its machine lives: that absence is UNKNOWN, so
+// the verb refuses rather than guessing, and names the one-time `adopt` path
+// that can record a scope (JMS-87). An explicit --account or --region that
+// contradicts the card is refused too: silently overriding it would bill the
+// wrong account or region for a card that already says where it lives. The
+// refused value is never echoed; only the card's recorded name is.
+func resolveActionScope(name string, card model.Card, f actionFlags) (string, []string, error) {
+	cardID := strings.TrimSpace(card.ID)
+	if cardID == "" {
+		cardID = name
+	}
+	if card.Scope == nil || strings.TrimSpace(card.Scope.Account) == "" || strings.TrimSpace(card.Scope.Region) == "" {
+		return "", nil, refuse(adapter.Refusal{
+			Code:    adapter.ProviderScopeMissingCode,
+			Field:   "scope",
+			Message: fmt.Sprintf("card %q has no scope, so its account and region are UNKNOWN", cardID),
+			Fix:     fmt.Sprintf("run 'james adopt <provider-id> --existing %s --account <profile> --region <id>' once to record where the card lives", cardID),
+		})
+	}
+	scopeAccount := strings.TrimSpace(card.Scope.Account)
+	scopeRegion := strings.TrimSpace(card.Scope.Region)
+	if f.account != "" && f.account != scopeAccount {
+		return "", nil, refuse(adapter.Refusal{
+			Code:    adapter.ScopeMismatchCode,
+			Field:   adapter.AccountFlag,
+			Message: fmt.Sprintf("card %q was created in account %q, so --account names a different account", cardID, scopeAccount),
+			Fix:     fmt.Sprintf("drop --account; the card's scope supplies %q", scopeAccount),
+		})
+	}
+	for _, region := range f.regions {
+		if strings.TrimSpace(region) != scopeRegion {
+			return "", nil, refuse(adapter.Refusal{
+				Code:    adapter.ScopeMismatchCode,
+				Field:   adapter.RegionFlag,
+				Message: fmt.Sprintf("card %q was created in region %q, so --region names a different region", cardID, scopeRegion),
+				Fix:     fmt.Sprintf("drop --region; the card's scope supplies %q", scopeRegion),
+			})
+		}
+	}
+	return scopeAccount, []string{scopeRegion}, nil
+}
+
 // prepareAction validates the wiring, reads one card and observes it through
 // the injected provider. A denied read is reported as UNKNOWN through the
 // shared gate and never lowers the state to stopped or absent.
@@ -215,9 +263,23 @@ func prepareAction(deps ActionDeps, f actionFlags) (*prepared, error) {
 		return nil, refuseText("invalid_card", "front_matter", decodeFindings[0].Message, decodeFindings[0].Fix)
 	}
 
+	// The card's creation-time scope is the only source of the account and
+	// region a billed plan commits to (W-1, D-4/D-5). This runs before the
+	// adapter factory, before the config fallback and before the observation,
+	// so a scopeless card or a contradicting flag refuses with zero provider
+	// calls, no printed plan and no bytes written.
+	scopeAccount, scopeRegions, err := resolveActionScope(name, card, f)
+	if err != nil {
+		return nil, err
+	}
+	f.account, f.regions = scopeAccount, scopeRegions
+
 	factory := func() (adapter.Adapter, error) {
 		return deps.NewAdapter(card.Adapter, f.account, f.regions)
 	}
+	// An explicit value now equals the scope, so the resolver is a no-op here;
+	// it stays because it is the one place a missing name is refused and the
+	// store config is read for the account this verb bills.
 	account, err := resolveAccount(deps.Root, f.account, card.Adapter)
 	if err != nil {
 		return nil, err
@@ -271,14 +333,22 @@ func prepareAction(deps ActionDeps, f actionFlags) (*prepared, error) {
 	}
 	return &prepared{
 		name: name, card: card, body: body, obs: obs,
-		proposals: proposals, account: account, how: f.how, newAdapter: factory,
+		proposals: proposals, account: account, regions: scopeRegions,
+		how: f.how, newAdapter: factory,
 	}, nil
 }
 
 // planFor derives the exact printed id from the current cloud inputs. It is
 // called again at apply time, so a changed fact, proposal, account, region,
 // operation or card id yields a different id and the apply is refused.
-func planFor(op string, p *prepared, f actionFlags) (adapter.Plan, error) {
+//
+// The account and regions come from the prepared card, not from the caller's
+// flags: prepareAction takes its actionFlags by value, so the scope it
+// resolved cannot travel back through the caller's copy, and every verb would
+// otherwise derive the plan from an empty --region. The flags argument is kept
+// so the four call sites stay unchanged; the resolved scope is the only
+// trustworthy source (W-1, JMS-79).
+func planFor(op string, p *prepared, _ actionFlags) (adapter.Plan, error) {
 	id := p.card.ID
 	if strings.TrimSpace(id) == "" {
 		id = p.name
@@ -287,8 +357,8 @@ func planFor(op string, p *prepared, f actionFlags) (adapter.Plan, error) {
 		Operation:   op,
 		CardID:      id,
 		Adapter:     p.card.Adapter,
-		Account:     f.account,
-		Regions:     f.regions,
+		Account:     p.account,
+		Regions:     p.regions,
 		Proposals:   p.proposals,
 		Observation: p.obs,
 		InstanceID:  strings.TrimSpace(p.card.Observed.ProviderID),
@@ -321,8 +391,13 @@ func applyPlan(c *cobra.Command, deps ActionDeps, p *prepared, op string, f acti
 	}
 	// The apply step must record and validate the same source the printed plan
 	// was observed with, including the aws default --how prepareAction chose
-	// (the caller's flags are a copy). JMS-74.
+	// (the caller's flags are a copy). JMS-74. The account and region are the
+	// card's scope for the same reason: planFor derived the id from it, so the
+	// confirmed options must name it or the id would never match a plan
+	// printed without --account/--region (JMS-79).
 	f.how = p.how
+	f.account = p.account
+	f.regions = p.regions
 
 	if finding := gates.PlanRequiredGate(p.name, op, f.yes, f.planID); finding.Code != "" {
 		return refuse(adapter.Refusal{
@@ -356,11 +431,16 @@ func applyPlan(c *cobra.Command, deps ActionDeps, p *prepared, op string, f acti
 	// Render the post-apply card in memory BEFORE the billed call. A gate that
 	// fires here (terminal state, field ownership, destroyed without a reason)
 	// must refuse without ever billing the provider.
+	previousID := p.card.Observed.ProviderID
 	updatedBody, err := mutate(p, f)
 	if err != nil {
 		return err
 	}
 	p.body = updatedBody
+	// R32.2: a successful apply that yields a provider id the card has not
+	// recorded appends exactly one incarnation. The append happens here, before
+	// the billed call, so a refused or failed apply still writes nothing at all.
+	recordIncarnation(&p.card, p.obs.Facts["provider_id"], previousID)
 	data, err := renderAppliedCard(p)
 	if err != nil {
 		return err
@@ -473,6 +553,33 @@ func assignObserved(card *model.Card, name, value string) error {
 	}
 	return refuseText("unknown_field", name, "no observed field has that name",
 		"propose only fields owned by observe")
+}
+
+// recordIncarnation appends one incarnation when the provider id an apply
+// yielded is new to the card (R32.2). yielded is the id the observation the
+// apply committed to returned; previous is the card's observed.provider_id
+// before this apply, the baseline for a card that has no history yet. The list
+// is append-only and N is 1-based: len(existing)+1. An empty yielded id, or
+// one the card already records as its latest incarnation, appends nothing, so
+// a plain start or stop of the same instance leaves the card untouched. No
+// timestamp, credential or cost is invented here: an incarnation is an id and
+// its place in the sequence, nothing else.
+func recordIncarnation(card *model.Card, yielded, previous string) {
+	id := strings.TrimSpace(yielded)
+	if id == "" {
+		return
+	}
+	last := strings.TrimSpace(previous)
+	if n := len(card.Incarnations); n != 0 {
+		last = strings.TrimSpace(card.Incarnations[n-1].ProviderID)
+	}
+	if id == last {
+		return
+	}
+	card.Incarnations = append(card.Incarnations, model.Incarnation{
+		N:          len(card.Incarnations) + 1,
+		ProviderID: id,
+	})
 }
 
 // renderCard writes one complete card with preserved Markdown body. It is

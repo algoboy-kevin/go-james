@@ -183,3 +183,191 @@ func TestKeyPointerShapesAreAcceptedAndResolve(t *testing.T) {
 		}
 	}
 }
+
+// TestScopeAndIncarnationsRoundTrip proves the two v1.3.0 storage members
+// survive strict encode/decode unchanged: the scope a creation verb wrote once
+// and the append-only incarnation history stay readable from the card alone.
+// Both are untagged Card members, so this is the only place the YAML spelling
+// ("scope"/"incarnations", with account/region and n/provider_id inside) is
+// pinned; the schema and A4 reflection tables cannot see them by design.
+func TestScopeAndIncarnationsRoundTrip(t *testing.T) {
+	card := model.Card{
+		ID: "web-1", Name: "web", Adapter: "aws",
+		Declared: model.DeclaredFields{LoginUser: "ubuntu", Port: 22},
+		Observed: model.ObservedFields{State: "running", Address: "10.0.0.8", ProviderID: "i-222"},
+		Scope:    &model.Scope{Account: "prod-profile", Region: "us-east-1"},
+		Incarnations: []model.Incarnation{
+			{N: 1, ProviderID: "i-111"},
+			{N: 2, ProviderID: "i-222"},
+		},
+	}
+	front, err := yaml.Marshal(&card)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	rendered := string(front)
+	for _, want := range []string{
+		"scope:\n    account: prod-profile\n    region: us-east-1\n",
+		// go.yaml.in/yaml/v3 quotes the plain scalar "n" because YAML 1.1 reads
+		// it as a boolean; the key is still the incarnation number.
+		"incarnations:\n    - \"n\": 1\n      provider_id: i-111\n    - \"n\": 2\n      provider_id: i-222\n",
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Fatalf("rendered card does not contain %q:\n%s", want, rendered)
+		}
+	}
+
+	document := append(append([]byte("---\n"), front...), []byte("---\n")...)
+	var decoded model.Card
+	if _, findings := yamlio.Decode("web-1.yaml", document, &decoded); len(findings) != 0 {
+		t.Fatalf("strict decode findings = %+v", findings)
+	}
+	if !reflect.DeepEqual(decoded.Scope, card.Scope) {
+		t.Fatalf("round trip scope = %+v, want %+v", decoded.Scope, card.Scope)
+	}
+	if !reflect.DeepEqual(decoded.Incarnations, card.Incarnations) {
+		t.Fatalf("round trip incarnations = %+v, want %+v", decoded.Incarnations, card.Incarnations)
+	}
+
+	// A hand-written card spells the same key without quotes; both forms must
+	// decode to the same history, so the writer's quoting is cosmetic only.
+	plain := []byte(strings.Replace(rendered, `"n": 1`, "n: 1", 1))
+	var plainDecoded model.Card
+	plainDocument := append(append([]byte("---\n"), plain...), []byte("---\n")...)
+	if _, findings := yamlio.Decode("web-1.yaml", plainDocument, &plainDecoded); len(findings) != 0 {
+		t.Fatalf("strict decode of a plain `n:` key found %+v", findings)
+	}
+	if !reflect.DeepEqual(plainDecoded.Incarnations, card.Incarnations) {
+		t.Fatalf("plain `n:` round trip incarnations = %+v, want %+v", plainDecoded.Incarnations, card.Incarnations)
+	}
+
+	// The members are independent: a card with a history but no scope keeps
+	// the history and stays decodable.
+	card.Scope = nil
+	front, err = yaml.Marshal(&card)
+	if err != nil {
+		t.Fatalf("marshal without scope: %v", err)
+	}
+	if strings.Contains(string(front), "scope:") {
+		t.Fatalf("absent scope block was rendered:\n%s", front)
+	}
+	if !strings.Contains(string(front), "provider_id: i-222") {
+		t.Fatalf("incarnation history was dropped with the scope:\n%s", front)
+	}
+}
+
+// v121CardYAML is the exact byte rendering of a v1.2.1 card, captured from the
+// writer at 98a376c before scope/incarnations existed. It is a literal on
+// purpose: any change to the key order, indentation or an accidentally
+// defaulted optional member shows up as a diff in this test.
+const v121CardYAML = `id: web-1
+name: web
+adapter: aws
+declared:
+    purpose: web tier
+    notes: ""
+    keep: true
+    key_pointer: ""
+    login_user: ubuntu
+    port: 22
+    route: ""
+    hourly_rate: "0.10"
+    monthly_rate: "72.00"
+    rate_source: catalog
+    desired_build: ""
+observed:
+    state: running
+    address: 10.0.0.8
+    size: t3.small
+    specs: 2cpu
+    running_build: v1
+    provider_id: i-123
+change_log:
+    - field: state
+      verb: observe
+      how: aws ec2 describe-instances
+      at: "2026-12-01T00:00:00Z"
+`
+
+// v121Card is the fixture v121CardYAML was rendered from: a card written
+// before v1.3.0, so it carries neither scope nor incarnations.
+func v121Card() model.Card {
+	return model.Card{
+		ID: "web-1", Name: "web", Adapter: "aws",
+		Declared: model.DeclaredFields{
+			Purpose: "web tier", Keep: true, LoginUser: "ubuntu", Port: 22,
+			HourlyRate: "0.10", MonthlyRate: "72.00", RateSource: "catalog",
+		},
+		Observed: model.ObservedFields{
+			State: "running", Address: "10.0.0.8", Size: "t3.small",
+			Specs: "2cpu", RunningBuild: "v1", ProviderID: "i-123",
+		},
+		ChangeLog: []model.Change{{
+			Field: "state", Verb: "observe",
+			How: "aws ec2 describe-instances", At: "2026-12-01T00:00:00Z",
+		}},
+	}
+}
+
+// TestScopelessCardRendersByteIdenticalToV121 is the compatibility gate: a
+// card holding neither member must render exactly the bytes the v1.2.1 writer
+// produced, and must strict-decode back with no findings and no members.
+func TestScopelessCardRendersByteIdenticalToV121(t *testing.T) {
+	card := v121Card()
+	front, err := yaml.Marshal(&card)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if string(front) != v121CardYAML {
+		t.Fatalf("v1.2.1 card rendering changed:\n--- got ---\n%s\n--- want ---\n%s", front, v121CardYAML)
+	}
+	for _, key := range []string{"scope:", "incarnations:"} {
+		if strings.Contains(string(front), key) {
+			t.Fatalf("v1.2.1 card rendered an empty optional section %q:\n%s", key, front)
+		}
+	}
+
+	document := append(append([]byte("---\n"), front...), []byte("---\n")...)
+	var decoded model.Card
+	if _, findings := yamlio.Decode("web-1.md", document, &decoded); len(findings) != 0 {
+		t.Fatalf("strict decode of a v1.2.1 card found %+v", findings)
+	}
+	if decoded.Scope != nil {
+		t.Errorf("v1.2.1 card decoded scope = %+v, want nil", decoded.Scope)
+	}
+	if len(decoded.Incarnations) != 0 {
+		t.Errorf("v1.2.1 card decoded incarnations = %+v, want none", decoded.Incarnations)
+	}
+}
+
+// TestIncompleteScopeRendersNoBlock pins the half-written rule: a scope the
+// card cannot support (no account, no region, or no pointer) is omitted
+// entirely rather than rendered as `account: ""`. Absence means UNKNOWN, so a
+// billed verb refuses it; a half-written block would instead claim a location.
+func TestIncompleteScopeRendersNoBlock(t *testing.T) {
+	cases := []struct {
+		name  string
+		scope *model.Scope
+	}{
+		{"no scope", nil},
+		{"no account", &model.Scope{Region: "us-east-1"}},
+		{"no region", &model.Scope{Account: "prod-profile"}},
+		{"neither member", &model.Scope{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			card := v121Card()
+			card.Scope = tc.scope
+			front, err := yaml.Marshal(&card)
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			if strings.Contains(string(front), "scope:") {
+				t.Fatalf("incomplete scope %+v was rendered:\n%s", tc.scope, front)
+			}
+			if string(front) != v121CardYAML {
+				t.Fatalf("dropping an incomplete scope changed the rest of the card:\n%s", front)
+			}
+		})
+	}
+}
