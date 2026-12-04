@@ -2,6 +2,7 @@ package output_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -74,9 +75,8 @@ func sampleFinding() output.Finding {
 
 // sampleListRow mirrors internal/cmd.listRow's JSON shape (id, name, adapter,
 // state, account, region, path, cost_per_day, size, specs, stale) so the golden
-// shows the R37 members verbatim and in order.
-// state, account, region, path, cost_per_day, stale) so the golden shows the
-// member order a real card row carries (JMS-82).
+// shows the R37 members verbatim and in order, and the member order a real card
+// row carries (JMS-82).
 type sampleListRow struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
@@ -702,6 +702,30 @@ func TestContractGoldenEnvelopes(t *testing.T) {
 				t.Fatalf("%s payload fields = %v, contract = %v", path, names, verb.Fields)
 			}
 		})
+	}
+}
+
+// TestListGoldenCarriesRowShape is R37.4: the checked-in `list` golden records
+// the two row members R37 adds, and its `schema` stays 1 because the addition
+// breaks no v1.3.0 reader (S9 §7).
+func TestListGoldenCarriesRowShape(t *testing.T) {
+	raw := mustRead(t, goldenPath("list", "json"))
+	h, fields, err := output.DecodeEnvelope(bytes.TrimSuffix(raw, []byte("\n")))
+	if err != nil {
+		t.Fatalf("decode list golden: %v", err)
+	}
+	var rows []map[string]json.RawMessage
+	if err := json.Unmarshal(fields["cards"], &rows); err != nil {
+		t.Fatalf("decode golden cards: %v; raw=%s", err, fields["cards"])
+	}
+	if len(rows) != 1 {
+		t.Fatalf("golden carries %d rows, want 1: %s", len(rows), fields["cards"])
+	}
+	_, hasSize := rows[0]["size"]
+	_, hasSpecs := rows[0]["specs"]
+	if h.Schema != 1 || !hasSize || !hasSpecs {
+		t.Fatalf("list golden schema=%d size=%v specs=%v: want schema 1 carrying both row members (contract version %d)",
+			h.Schema, hasSize, hasSpecs, output.SchemaVersion)
 	}
 }
 

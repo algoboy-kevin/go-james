@@ -1,0 +1,28 @@
+---
+id: aws-wave-shape-1
+name: wave shape
+adapter: aws
+declared:
+    purpose: ""
+    notes: ""
+    keep: false
+    key_pointer: ""
+    login_user: ""
+    port: 0
+    route: ""
+    hourly_rate: ""
+    monthly_rate: ""
+    rate_source: manual
+    desired_build: ""
+observed:
+    state: ""
+    address: ""
+    size: ""
+    specs: ""
+    running_build: ""
+    provider_id: ""
+scope:
+    account: default
+    region: us-east-1
+change_log: []
+---
