@@ -2,7 +2,7 @@
 id: F13
 title: "Card scope, plan and one-read views for v1.3"
 layer: ""
-state: in_progress
+state: shipped
 needs: []
 optional_needs: []
 specs: ["S8"]
