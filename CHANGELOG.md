@@ -38,12 +38,9 @@ card-comments half of #81 stay out of 1.4.0 by recorded ruling (S9, R37/R38 boun
 
 ### Known limits at cut
 
-- **Open defect: `set` cannot clear a per-workload expectation.** `james set <card>
-  desired_builds.gms=` is refused with the generic `usage` refusal by the verb's argument parser, so
-  the removal branch in `assignDesiredBuild` is unreachable from the CLI; S9 §4 and R38.3 require an
-  empty value to remove that one entry. The observed half (`observe workloads.gms=`) works and is
-  proven. Found while writing the R38.3 evidence; carried as a finding on JMS-95 and not patched in
-  this close-out.
+- The clearing write is proven through the front door for both halves: `set <card>
+  desired_builds.gms=` and `observe <card> workloads.gms= --how …` remove that one entry, and clearing
+  the last entry drops the member so the card renders as it did before v1.4.0.
 - The wave is proven on throwaway stores with the real verbs; no live host was carded with four
   workloads, so the four-workload acceptance in R38 is exercised as a fixture, not against a running
   machine.

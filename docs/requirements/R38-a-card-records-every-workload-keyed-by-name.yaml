@@ -40,7 +40,7 @@ criteria:
   - id: "R38.8"
     text: "a card with neither member renders and prints byte-identically to a v1.3.0 card"
     state: not_run
-    evidence_level: unit
+    evidence_level: integration
 body: |
   ## Acceptance
 

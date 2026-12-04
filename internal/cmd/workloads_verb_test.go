@@ -116,12 +116,10 @@ func TestObserveClearsOneWorkloadAndDropsTheMember(t *testing.T) {
 // entry at a time, replacing an existing entry in place, and the bare member is
 // refused because one assignment writes one entry.
 //
-// The second half of R38.3 is NOT proven here: `set <card>
-// desired_builds.gms=` is refused by the verb's argument parser with the
-// generic "usage" refusal, before assignDesiredBuild (which does implement the
-// removal) can run, so no empty value clears an entry. S9 §4 requires the
-// clearing write; the failing output is reported on JMS-95 as a defect in the
-// shipped writer rather than papered over here.
+// The clearing half is proven here too: `set <card> desired_builds.gms=`
+// removes that one entry (the parser accepts the keyed empty assignment and
+// hands it to assignDesiredBuild), and clearing the last entry drops the member
+// so the card renders without `desired_builds:` at all (S9 §4).
 func TestSetWritesOneDesiredBuildEntry(t *testing.T) {
 	path := seedCard(t)
 	setDeclared(t, path, "desired_builds.gms=v0.1.2-dev-aff9ff8")
@@ -142,6 +140,21 @@ func TestSetWritesOneDesiredBuildEntry(t *testing.T) {
 	}
 	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, before) {
 		t.Fatalf("a refused bare write changed the card: err=%v", err)
+	}
+
+	// An empty value removes that one entry and leaves the others alone.
+	setDeclared(t, path, "desired_builds.gms=")
+	card, _, raw = readSeededCard(t, path)
+	if !reflect.DeepEqual(card.Declared.DesiredBuilds, map[string]string{"gmd": "v0.3.1"}) {
+		t.Fatalf("after clearing gms, desired_builds = %+v, want gmd only", card.Declared.DesiredBuilds)
+	}
+
+	// Clearing the last entry drops the member: the card goes back to the
+	// no-workloads form rather than keeping an empty `desired_builds:`.
+	setDeclared(t, path, "desired_builds.gmd=")
+	card, _, raw = readSeededCard(t, path)
+	if card.Declared.DesiredBuilds != nil || bytes.Contains(raw, []byte("desired_builds:")) {
+		t.Fatalf("after clearing the last entry: map=%+v raw has the member=%v, want both gone", card.Declared.DesiredBuilds, bytes.Contains(raw, []byte("desired_builds:")))
 	}
 }
 

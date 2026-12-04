@@ -74,6 +74,13 @@ func NewSetVerb() *cobra.Command {
 			if cleared, found := watchClear(args[1]); found {
 				name, value, ok = cleared, "", true
 			}
+			// A keyed member takes the same clearing write (R38/S9 §4):
+			// "desired_builds.gms=" removes that one entry, and clearing the
+			// last entry drops the member. Without this the empty value would
+			// die in the usage refusal before assignDesiredBuild could run.
+			if cleared, found := keyedClear(args[1]); found {
+				name, value, ok = cleared, "", true
+			}
 		}
 		if !ok {
 			return refuse("usage",
@@ -194,6 +201,21 @@ const workloadKeyCode = "workload_key_required"
 func watchClear(arg string) (string, bool) {
 	name, found := strings.CutSuffix(arg, "=")
 	if !found || !strings.HasPrefix(name, "watch.") || name == "watch." {
+		return "", false
+	}
+	return name, true
+}
+
+// keyedClear accepts the one empty assignment a keyed member takes:
+// "<member>.<key>=" removes that entry (R38/S9 §4). Only the members whose
+// writer owns a key are accepted; every other empty value keeps the usage
+// refusal.
+func keyedClear(arg string) (string, bool) {
+	name, found := strings.CutSuffix(arg, "=")
+	if !found {
+		return "", false
+	}
+	if _, _, keyed := fields.Keyed(name); !keyed {
 		return "", false
 	}
 	return name, true

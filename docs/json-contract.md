@@ -59,8 +59,9 @@ body: |
 
   - `card.declared.desired_builds` — a map from a workload name to the version
     it should run. `set` writes one entry per invocation
-    (`james set <card> desired_builds.<name>=<version>`). It cannot be written
-    while `card.declared.desired_build` is non-empty.
+    (`james set <card> desired_builds.<name>=<version>`); an empty value removes
+    that entry, and clearing the last entry drops the member. It cannot be
+    written while `card.declared.desired_build` is non-empty.
   - `card.observed.workloads` — an ordered list of `{name, version}`, in the
     order the workloads were observed. `observe` writes one entry per
     invocation (`james observe <card> workloads.<name>=<version> --how "<read>"`);
