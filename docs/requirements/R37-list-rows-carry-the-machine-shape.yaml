@@ -1,0 +1,53 @@
+id: "R37"
+title: "list rows carry the machine's shape"
+statement: "When `james list --json` runs, every card row shall carry `size` and `specs` copied verbatim from that card's `observed` section, shall report an empty string for a card that never observed them, and shall leave the human `james list` text surface unchanged."
+rationale: "go-james#108: a fleet reader cannot show what a machine is without one `show` per tile — N subprocess spawns per page load — and a viewer that cannot name the shape is a wall of names. The row is a read model, so the change is a two-member addition to an existing envelope, not a new verb."
+priority: should
+phase: "1.4.0"
+state: done
+features: ["F14"]
+needs: []
+blocked: false
+criteria:
+  - id: "R37.1"
+    text: "each row carries `size` and `specs` copied verbatim from the card's `observed` section"
+    state: passed
+    evidence: '"if shaped.Size != "t4g.large" || shaped.Specs != "2 vCPU / 7802 MiB" {" -- internal/cmd/list_test.go:427'
+    evidence_level: unit
+  - id: "R37.2"
+    text: "a card that never observed them reports an empty string, never `null` and never a catalog guess"
+    state: passed
+    evidence: '"if string(plain["size"]) != `""` || string(plain["specs"]) != `""` {" -- internal/cmd/list_test.go:461'
+    evidence_level: unit
+  - id: "R37.3"
+    text: "the human `list` text surface stays byte-identical"
+    state: passed
+    evidence: '"if withShape != withoutShape {" -- internal/cmd/list_test.go:488'
+    evidence_level: unit
+  - id: "R37.4"
+    text: "the JSON golden records the two members and `schema` stays 1, because the change is additive"
+    state: passed
+    evidence: '"if h.Schema != 1 || !hasSize || !hasSpecs {" -- internal/output/contract_test.go:726'
+    evidence_level: unit
+body: |
+  ## Acceptance
+
+  A store with one card that observed `size: t4g.large` and `specs: 2 vCPU / 7802 MiB` prints
+  both on its `list --json` row; a card that observed neither prints `""` for both; `james list`
+  text output is unchanged; `testdata/json/list.json` carries the members.
+
+  ## Why the row and not the tile
+
+  The Ops viewer's tile is fed by `GET /cards` → `list --json`. `size`/`specs` exist only on
+  `show.card.observed`, so a tile grid would need one `show` per tile. The probe that settled it
+  is the row's own key dump:
+
+  ```
+  ["account","adapter","cost_per_day","id","name","path","region","stale","state"]
+  ```
+
+  ## Boundaries
+
+  No `purpose` on the row (a separate decision, not filed), no per-workload count (that follows
+  R38 and is not required by the tile), and no catalog join: the row copies what the card holds.
+  `ContractVersion`/`schema` stays 1 — the addition breaks no v1.3.0 reader (S9 §7).

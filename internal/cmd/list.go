@@ -271,7 +271,13 @@ type listRow struct {
 	Region     string `json:"region"`
 	Path       string `json:"path"`
 	CostPerDay string `json:"cost_per_day"`
-	Stale      bool   `json:"stale"`
+	// Size and Specs are the machine's declared shape, copied verbatim from the
+	// card's observed section (R37/S9 §7): "" when the card never observed
+	// them, never null and never a catalog guess. The row is a read model, so
+	// no read verb gains a provider call for this.
+	Size  string `json:"size"`
+	Specs string `json:"specs"`
+	Stale bool   `json:"stale"`
 }
 
 // listStaleSet applies the read model's one stale rule (status.Build) to every
@@ -375,6 +381,8 @@ func runList(c *cobra.Command, deps ReadDeps) error {
 			State:      item.card.Observed.State,
 			Path:       item.name,
 			CostPerDay: listCost(item),
+			Size:       item.card.Observed.Size,
+			Specs:      item.card.Observed.Specs,
 			Stale:      isStale,
 		}
 		if item.card.Scope != nil {

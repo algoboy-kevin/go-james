@@ -1,1 +1,1 @@
-{"schema":1,"command":"list","ok":true,"cards":[{"id":"fixture","name":"fixture","adapter":"aws","state":"active","account":"dev-profile","region":"us-east-1","path":"machines/fixture.yaml","cost_per_day":"2.40","stale":false}],"findings":[]}
+{"schema":1,"command":"list","ok":true,"cards":[{"id":"fixture","name":"fixture","adapter":"aws","state":"active","account":"dev-profile","region":"us-east-1","path":"machines/fixture.yaml","cost_per_day":"2.40","size":"t4g.small","specs":"2 vCPU / 2048 MiB","stale":false}],"findings":[]}

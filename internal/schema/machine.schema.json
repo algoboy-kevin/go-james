@@ -58,7 +58,8 @@
           "hourly_rate",
           "monthly_rate",
           "rate_source",
-          "desired_build"
+          "desired_build",
+          "desired_builds"
         ]
       },
       "properties": {
@@ -72,7 +73,12 @@
         "hourly_rate": { "type": "string" },
         "monthly_rate": { "type": "string" },
         "rate_source": { "type": "string", "enum": ["api", "catalog", "manual"] },
-        "desired_build": { "type": "string" }
+        "desired_build": { "type": "string" },
+        "desired_builds": {
+          "type": "object",
+          "description": "per-workload desired version keyed by workload name (R38/S9)",
+          "additionalProperties": { "type": "string" }
+        }
       }
     },
     "observed": {
@@ -94,6 +100,7 @@
           "size",
           "specs",
           "running_build",
+          "workloads",
           "provider_id"
         ]
       },
@@ -103,6 +110,19 @@
         "size": { "type": "string" },
         "specs": { "type": "string" },
         "running_build": { "type": "string" },
+        "workloads": {
+          "type": "array",
+          "description": "one observed version per workload, keyed by name (R38/S9)",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "version"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+              "version": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
         "provider_id": { "type": "string" }
       }
     },

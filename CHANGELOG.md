@@ -4,6 +4,69 @@ All notable changes to `go-james`. Versions follow semantic versioning; the
 version a binary reports comes from the build (`-ldflags -X` or the module
 version), never from a constant in the source.
 
+## v1.4.0 — features (2026-12-04)
+
+Two requirements (R37, R38) delivered as wave 20. A card can record one version per workload, keyed
+by workload name, and every `list --json` row carries the machine's `size` and `specs`. Both changes
+are additive: `schema` stays `1` and no v1.3.0 reader changes.
+
+**Gates at the cut.** `development` at `ba0e0e2` (wave 20, PRs #111 and #112): `gofmt -l .` empty,
+`go vet ./...` and `go build ./...` clean, `GOFLAGS=-mod=readonly go test -p 1 -count=1 ./...` green,
+`david validate` 64 files / 0 problems, `david check` 0 errors / 7 warnings (the frozen `AGENTS.md`
+and guide warnings plus the five pre-existing `evidence_level_low` ones), `david gate --phase 1.4.0`
+**accepted**, R37.1–R37.4 and R38.1–R38.8 passed with quoted lines. Both required CI checks and the
+acceptance-gate job concluded pass on #111 and on #112 before each merged.
+
+**Binary acceptance** on `make release VERSION=v1.4.0` against a throwaway `HOME`: `james v1.4.0`;
+`new` wrote neither new member; `observe <card> workloads.gms=…` and `workloads.gmd=…` each wrote one
+entry; `observe <card> size=t4g.large` and `specs="2 vCPU / 7802 MiB"` reached the `list --json` row
+verbatim; `set <card> desired_builds.gms=v0.2.0` wrote the map and `set … desired_builds.gms=` removed
+it; `show --json` carried `desired_builds` and `workloads`; `check` reported one `mismatch` on
+`observed.workloads.gms.version` and `workload_absent` for a declared-but-unobserved workload;
+`observe running_build=…` on a card with workloads was refused `workloads_conflict`; `validate`
+reported no findings.
+
+**Two defects the acceptance run found, both fixed in the wave:** `set <card> desired_builds.gms=`
+died in the usage refusal, so S9 §4's clearing write was unreachable (`keyedClear`, #111); and
+`show --json` did not project the two new members at all, because `show` builds a hand-written
+projection (`showDeclared`/`showObserved`) rather than encoding the model (#112). Both now have
+tests, and both would have been invisible to the unit suite alone.
+
+### Features
+
+- **A card records every workload it runs, keyed by name (R38).** `observed.workloads` is an ordered
+  list of `{name, version}` and `declared.desired_builds` is a name-keyed map; each writer takes one
+  key at a time (`james observe <card> workloads.gms=<version> --how "…"`,
+  `james set <card> desired_builds.gms=<version>`), replacing an entry in place and never reordering
+  the list. A name outside `^[a-z0-9][a-z0-9_-]*$` is refused as `workload_name_invalid`, two entries
+  with one name as `workload_name_duplicate`, and a scalar build plus a workload collection on one
+  card as `workloads_conflict`. `check` reports one `build_mismatch` per drifted workload with
+  `field: observed.workloads.<name>.version`, and `workload_absent` for a desired workload that was
+  never observed. (go-james#109)
+- **List rows carry the machine's shape (R37).** Every `list --json` row gained `size` and `specs`,
+  copied verbatim from the card's `observed` section and `""` when the card never observed them —
+  never `null`, never a catalog guess. The human `james list` text surface is byte-identical, so the
+  fleet tile feed stops needing one `show` per tile. (go-james#108)
+
+### In scope not yet landed
+
+Nothing. Ports (grafana 3000 / prometheus 9090), container identity, a fleet-tile renderer and the
+card-comments half of #81 stay out of 1.4.0 by recorded ruling (S9, R37/R38 boundaries).
+
+### Known limits at cut
+
+- The clearing write is proven through the front door for both halves: `set <card>
+  desired_builds.gms=` and `observe <card> workloads.gms= --how …` remove that one entry, and clearing
+  the last entry drops the member so the card renders as it did before v1.4.0.
+- The wave is proven on throwaway stores with the real verbs; no live host was carded with four
+  workloads, so the four-workload acceptance in R38 is exercised as a fixture, not against a running
+  machine.
+- `running_build` and `desired_build` keep their v1.3.0 behaviour untouched; a card that carries
+  either of them still produces exactly today's findings (no `workload_absent`, no per-key mismatch).
+- The pre-existing `david check` warnings are unchanged: `agents_block_missing` and `guide_outdated`
+  on the frozen `AGENTS.md` and the local guides, plus five `evidence_level_low` warnings
+  (R4.2, R8.1, R13.1, R13.3, R28.1).
+
 ## v1.3.0 — features (2026-12-04)
 
 Six requirements (R31-R36) over fifteen task PRs, delivered as wave 19. Card scope became the single

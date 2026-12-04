@@ -93,6 +93,14 @@ func Build(in Input) Dashboard {
 			out.Mismatches = append(out.Mismatches, item.Path)
 			out.Findings = append(out.Findings, f)
 		}
+		// A per-workload drift is the same mismatch for a summary reader
+		// (R38/S9 §6): one card name in the list, one finding per workload.
+		for _, workload := range item.Card.Observed.Workloads {
+			if f := WorkloadMismatchFinding(item.Path, workload.Name, item.Card.Declared.DesiredBuilds[workload.Name], workload.Version); f.Code != "" {
+				out.Mismatches = append(out.Mismatches, item.Path)
+				out.Findings = append(out.Findings, f)
+			}
+		}
 	}
 
 	for state, count := range counts {

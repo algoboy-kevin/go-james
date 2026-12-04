@@ -11,7 +11,11 @@
 // the A4/ops semantics without ruling a new schema.
 package fields
 
-import "github.com/algoboy-kevin/go-james/internal/model"
+import (
+	"strings"
+
+	"github.com/algoboy-kevin/go-james/internal/model"
+)
 
 // Owner is one field class of the A4 table.
 type Owner string
@@ -62,6 +66,7 @@ func table() []Field {
 		{"monthly_rate", Declared, "declared monthly cost rate from a named source"},
 		{"rate_source", Declared, "named source of the rates: api, catalog or manual"},
 		{"desired_build", Declared, "desired build tag"},
+		{"desired_builds", Declared, "per-workload desired version keyed by workload name (R38)"},
 		// Watch: the root-level declared section, `set` only (F9/R22/R35).
 		{"watch.paths", Watch, "remote paths whose newest mtime is watched"},
 		{"watch.processes", Watch, "process matchers that must be seen running"},
@@ -73,6 +78,7 @@ func table() []Field {
 		{"size", Observed, "observed size"},
 		{"specs", Observed, "observed specs"},
 		{"running_build", Observed, "build tag observed running"},
+		{"workloads", Observed, "per-workload observed version keyed by workload name (R38)"},
 		{"provider_id", Observed, "provider incarnation id"},
 		// Derived: computed at read time; no writer, never typed on a card.
 		{"cost_per_day", Derived, "cost/day from a named rate source"},
@@ -88,10 +94,35 @@ func Table() []Field {
 	return append([]Field(nil), table()...)
 }
 
-// Of looks up one field by its exact YAML spelling.
+// keyedMembers are the fields whose writer takes a key: "<member>.<name>" is
+// one entry of that member (R38/S9 section 4). They are listed here rather than
+// as a Field member so the ownership table's positional rows stay exact.
+var keyedMembers = map[string]bool{
+	"workloads":      true,
+	"desired_builds": true,
+}
+
+// Keyed splits "<member>.<key>" into the member and the key. It reports false
+// when the name is not a keyed write, so an unknown spelling keeps the ordinary
+// unknown_field refusal instead of being read as a key.
+func Keyed(name string) (member, key string, ok bool) {
+	member, key, found := strings.Cut(name, ".")
+	if !found || key == "" || !keyedMembers[member] {
+		return "", "", false
+	}
+	return member, key, true
+}
+
+// Of looks up one field by its exact YAML spelling, or by the member half of a
+// keyed spelling: "workloads.gms" resolves to the "workloads" row so ownership,
+// the refusal text and the retry command keep one source (R38).
 func Of(name string) (Field, bool) {
+	lookup := name
+	if member, _, ok := Keyed(name); ok {
+		lookup = member
+	}
 	for _, f := range table() {
-		if f.Name == name {
+		if f.Name == lookup {
 			return f, true
 		}
 	}
