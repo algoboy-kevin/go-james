@@ -4,7 +4,7 @@ statement: "A card shall be able to store one version per workload under `observ
 rationale: "go-james#109: the planned EC2 runs the gms and gmd engines alongside grafana and prometheus. `running_build` is a scalar and the mismatch gate is one equality, so carding that host records one version and loses three — a `check` that cannot see grafana drift reports a healthy host. The name is the key because it is the vocabulary `watch.services` already uses."
 priority: should
 phase: "1.4.0"
-state: approved
+state: done
 features: ["F14"]
 needs: []
 blocked: false

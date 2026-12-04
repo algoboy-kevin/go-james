@@ -4,7 +4,7 @@ statement: "When `james list --json` runs, every card row shall carry `size` and
 rationale: "go-james#108: a fleet reader cannot show what a machine is without one `show` per tile — N subprocess spawns per page load — and a viewer that cannot name the shape is a wall of names. The row is a read model, so the change is a two-member addition to an existing envelope, not a new verb."
 priority: should
 phase: "1.4.0"
-state: approved
+state: done
 features: ["F14"]
 needs: []
 blocked: false

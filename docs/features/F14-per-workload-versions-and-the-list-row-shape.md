@@ -2,7 +2,7 @@
 id: F14
 title: "Per-workload versions and the list-row shape for v1.4"
 layer: ""
-state: in_progress
+state: shipped
 needs: []
 optional_needs: []
 specs: ["S9"]
