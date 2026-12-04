@@ -79,7 +79,7 @@ func newDestroyVerbWith(deps ActionDeps) *cobra.Command {
 			return err
 		}
 		if jsonOut {
-			return emitEnvelope(c, adapter.DestroyOp, true, nil, ExitOK, planEnvelopeFields(adapter.DestroyOp, p, plan)...)
+			return emitEnvelope(c, adapter.DestroyOp, true, nil, ExitOK, planEnvelopeFields(adapter.DestroyOp, p, plan, deps.At)...)
 		}
 		return applyDestroy(c, deps, p, f, plan)
 	}

@@ -142,6 +142,13 @@ type samplePlanChange struct {
 	How   string `json:"how"`
 }
 
+// samplePlanScope mirrors the envelope's scope member: the card's creation-time
+// account and the region set the plan commits to.
+type samplePlanScope struct {
+	Account string   `json:"account"`
+	Regions []string `json:"regions"`
+}
+
 // sampleNextAction mirrors next.Action's JSON shape.
 type sampleNextAction struct {
 	Code   string   `json:"code"`
@@ -345,11 +352,16 @@ func contractSamples() []sampleCase {
 				{Name: "plan_id", Value: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
 				{Name: "verb", Value: "destroy"},
 				{Name: "card", Value: "fixture"},
+				{Name: "scope", Value: samplePlanScope{Account: "fixture-profile", Regions: []string{"us-east-1"}}},
 				{Name: "adapter", Value: "aws"},
 				{Name: "account", Value: "fixture-profile"},
 				{Name: "regions", Value: []string{"us-east-1"}},
 				{Name: "instance_id", Value: "i-fixture"},
 				{Name: "changes", Value: []samplePlanChange{{Field: "state", From: "active", To: "stopped", How: "fixture"}}},
+				{Name: "cost_delta", Value: "0.00"},
+				{Name: "expires_at", Value: "2026-12-01T12:15:00Z"},
+				{Name: "requires_approval", Value: true},
+				{Name: "source", Value: "aws ec2 describe-instances"},
 				{Name: "summary", Value: "destroy plan for card fixture on adapter aws account fixture-profile regions us-east-1 instance i-fixture"},
 			},
 		},
@@ -391,11 +403,16 @@ func contractSamples() []sampleCase {
 				{Name: "plan_id", Value: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
 				{Name: "verb", Value: "stop"},
 				{Name: "card", Value: "fixture"},
+				{Name: "scope", Value: samplePlanScope{Account: "fixture-profile", Regions: []string{"us-east-1"}}},
 				{Name: "adapter", Value: "aws"},
 				{Name: "account", Value: "fixture-profile"},
 				{Name: "regions", Value: []string{"us-east-1"}},
 				{Name: "instance_id", Value: "i-fixture"},
 				{Name: "changes", Value: []samplePlanChange{{Field: "state", From: "active", To: "stopped", How: "fixture"}}},
+				{Name: "cost_delta", Value: "0.00"},
+				{Name: "expires_at", Value: "2026-12-01T12:15:00Z"},
+				{Name: "requires_approval", Value: true},
+				{Name: "source", Value: "aws ec2 describe-instances"},
 				{Name: "summary", Value: "stop plan for card fixture on adapter aws account fixture-profile regions us-east-1 instance i-fixture"},
 			},
 		},

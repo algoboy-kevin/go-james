@@ -1203,3 +1203,299 @@ func TestProviderScopeMissingRefused(t *testing.T) {
 		})
 	}
 }
+
+// --- JMS-90: the plan envelope's scope, cost delta, expiry and named read. ---
+
+// planFactEnvelope decodes every member R33.3 names, beside the identity
+// members the frozen surface already carried. It is spelled here, not taken
+// from the command's own types, so a renamed or dropped wire member fails.
+type planFactEnvelope struct {
+	Schema  int    `json:"schema"`
+	Command string `json:"command"`
+	OK      bool   `json:"ok"`
+	PlanID  string `json:"plan_id"`
+	Verb    string `json:"verb"`
+	Card    string `json:"card"`
+	Scope   struct {
+		Account string   `json:"account"`
+		Regions []string `json:"regions"`
+	} `json:"scope"`
+	Account          string   `json:"account"`
+	Regions          []string `json:"regions"`
+	CostDelta        string   `json:"cost_delta"`
+	ExpiresAt        string   `json:"expires_at"`
+	RequiresApproval bool     `json:"requires_approval"`
+	Source           string   `json:"source"`
+	Summary          string   `json:"summary"`
+}
+
+// decodePlanFactEnvelope asserts out is exactly one envelope line with the
+// expected command header and decodes it.
+func decodePlanFactEnvelope(t *testing.T, out, command string) planFactEnvelope {
+	t.Helper()
+	trimmed := strings.TrimSuffix(out, "\n")
+	if strings.Contains(trimmed, "\n") {
+		t.Fatalf("output is not exactly one line: %q", out)
+	}
+	var env planFactEnvelope
+	if err := json.Unmarshal([]byte(trimmed), &env); err != nil {
+		t.Fatalf("decode plan envelope %q: %v", trimmed, err)
+	}
+	if env.Schema != 1 || env.Command != command || !env.OK {
+		t.Fatalf("header = (schema %d, command %q, ok %v); want (1, %q, true)", env.Schema, env.Command, env.OK, command)
+	}
+	return env
+}
+
+// setFixtureRate rewrites the fixture card's declared rate so its cost/day is
+// priced from a named source, exactly the inputs list, show and status derive
+// the same figure from.
+func setFixtureRate(t *testing.T, fx fixture, source, hourly string) {
+	t.Helper()
+	data, err := fx.store.Read(fx.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var card model.Card
+	body, findings := yamlio.Decode(fx.name, data, &card)
+	if len(findings) != 0 {
+		t.Fatalf("fixture does not decode: %v", findings)
+	}
+	card.Declared.RateSource = source
+	card.Declared.HourlyRate = hourly
+	writeCardFile(t, filepath.Join(fx.root, filepath.FromSlash(fx.name)), card, string(body))
+}
+
+// treeSnapshot renders every entry under root as one deterministic string
+// (relative path, mode, bytes). A plan that writes a byte or creates a file
+// changes it, which is what "writes zero bytes" has to mean.
+func treeSnapshot(t *testing.T, root string) string {
+	t.Helper()
+	var buf bytes.Buffer
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		buf.WriteString(rel + " " + info.Mode().String())
+		if d.IsDir() {
+			buf.WriteString(" dir\n")
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		buf.WriteString(" " + string(data) + "\n")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return buf.String()
+}
+
+// planFactVerbs is the three billed operations the plan verb serves, each with
+// the billed verb that prints the same plan as text.
+type planFactVerb struct {
+	op   string
+	from string
+	verb func(ActionDeps) *cobra.Command
+}
+
+func planFactVerbs() []planFactVerb {
+	return []planFactVerb{
+		{adapter.StartOp, "stopped", NewStartVerb},
+		{adapter.StopOp, "active", NewStopVerb},
+		{adapter.DestroyOp, "active", newDestroyVerbWith},
+	}
+}
+
+// TestPlanEnvelopeCarriesR333Facts is R33.3's acceptance: `plan --json` carries
+// the card's scope, a cost delta, expires_at and requires_approval, and names
+// the one read it performed — each equal to the value its named source yields
+// (the card's creation-time scope, the derived cost rule, the injected plan
+// stamp, the A9 gate, and the observation's --how).
+func TestPlanEnvelopeCarriesR333Facts(t *testing.T) {
+	for _, tc := range planFactVerbs() {
+		t.Run(tc.op, func(t *testing.T) {
+			fx := newActionFixture(t, tc.from)
+			// $1.00/h is $24.00/day from the named source, so the card is
+			// priced and the delta is a real figure rather than UNKNOWN.
+			setFixtureRate(t, fx, "manual", "1.00")
+			a := &testAdapter{facts: testFacts()}
+			sink := &recordingSink{}
+			deps := depsFor(fx, sink, a)
+
+			out, err := runCommand(newPlanVerbWith(deps), append([]string{tc.op}, append(baseArgs(fx.name), "--json")...)...)
+			if err != nil {
+				t.Fatalf("plan %s --json: %v", tc.op, err)
+			}
+			env := decodePlanFactEnvelope(t, out, planCommand)
+
+			// scope: the account and region the card was created in (W-1),
+			// repeated by the account/regions members that stay as they were.
+			if env.Scope.Account != scopedAccount {
+				t.Fatalf("scope.account = %q; want the card's scope %q", env.Scope.Account, scopedAccount)
+			}
+			if len(env.Scope.Regions) != 1 || env.Scope.Regions[0] != scopedRegion {
+				t.Fatalf("scope.regions = %v; want [%s]", env.Scope.Regions, scopedRegion)
+			}
+			if env.Account != env.Scope.Account || len(env.Regions) != 1 || env.Regions[0] != env.Scope.Regions[0] {
+				t.Fatalf("account/regions = %q/%v; want the scope's %q/%v", env.Account, env.Regions, env.Scope.Account, env.Scope.Regions)
+			}
+
+			// cost_delta: both sides are the card's named rate, and a billed
+			// start, stop or destroy changes no declared field, so the plan
+			// re-prices nothing. A priced card says 0.00, not UNKNOWN.
+			if env.CostDelta != "0.00" {
+				t.Fatalf("cost_delta = %q; want 0.00 for a card priced from its named source", env.CostDelta)
+			}
+
+			// expires_at: the injected plan stamp plus the 15-minute TTL.
+			if env.ExpiresAt != "2026-12-01T12:15:00Z" {
+				t.Fatalf("expires_at = %q; want the plan stamp 2026-12-01T12:00:00Z + 15m", env.ExpiresAt)
+			}
+
+			// requires_approval: the A9 gate demands --yes for an apply.
+			if !env.RequiresApproval {
+				t.Fatal("requires_approval = false; the apply gate requires --yes")
+			}
+
+			// source: the read the plan performed, exactly the --how it used.
+			if env.Source != "fake list instances" {
+				t.Fatalf("source = %q; want the observation's --how", env.Source)
+			}
+		})
+	}
+}
+
+// TestPlanCostDeltaUnknownWithoutNamedCost pins the second half of the cost
+// rule: a card the named sources cannot price reports the literal UNKNOWN and
+// no number is invented. The value carries no digit at all, so a 0 or a
+// plausible-looking figure fails here.
+func TestPlanCostDeltaUnknownWithoutNamedCost(t *testing.T) {
+	cases := []struct {
+		name    string
+		source  string
+		hourly  string
+		wantWhy string
+	}{
+		{"no rate at all", "", "", "a card with no named source is unpriced"},
+		{"source but no rate", "manual", "", "a named source with no rate is unpriced"},
+		{"unusable rate", "manual", "not-a-number", "a rate that is not a number is refused, not rounded"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newActionFixture(t, "active")
+			setFixtureRate(t, fx, tc.source, tc.hourly)
+			a := &testAdapter{facts: testFacts()}
+			deps := depsFor(fx, &recordingSink{}, a)
+
+			out, err := runCommand(newPlanVerbWith(deps), append([]string{adapter.StopOp}, append(baseArgs(fx.name), "--json")...)...)
+			if err != nil {
+				t.Fatalf("plan stop --json: %v", err)
+			}
+			env := decodePlanFactEnvelope(t, out, planCommand)
+			if env.CostDelta != "UNKNOWN" {
+				t.Fatalf("cost_delta = %q; want UNKNOWN (%s)", env.CostDelta, tc.wantWhy)
+			}
+			if strings.ContainsAny(env.CostDelta, "0123456789") {
+				t.Fatalf("cost_delta = %q carries a digit; an unknown cost must never become a number", env.CostDelta)
+			}
+		})
+	}
+}
+
+// TestPlanVerbWritesNoBytes proves the no-writes guarantee on the fixture tree
+// itself: the same bytes, the same modes and the same set of files before and
+// after both the JSON and the text plan step.
+func TestPlanVerbWritesNoBytes(t *testing.T) {
+	for _, tc := range planFactVerbs() {
+		t.Run(tc.op, func(t *testing.T) {
+			fx := newActionFixture(t, tc.from)
+			a := &testAdapter{facts: testFacts()}
+			sink := &recordingSink{}
+			deps := depsFor(fx, sink, a)
+			before := treeSnapshot(t, fx.root)
+
+			if _, err := runCommand(newPlanVerbWith(deps), append([]string{tc.op}, append(baseArgs(fx.name), "--json")...)...); err != nil {
+				t.Fatalf("plan %s --json: %v", tc.op, err)
+			}
+			if _, err := runCommand(newPlanVerbWith(deps), append([]string{tc.op}, baseArgs(fx.name)...)...); err != nil {
+				t.Fatalf("plan %s (text): %v", tc.op, err)
+			}
+
+			if after := treeSnapshot(t, fx.root); after != before {
+				t.Fatalf("the plan verb changed the fixture tree:\nbefore:\n%s\nafter:\n%s", before, after)
+			}
+			if len(sink.Calls) != 0 || a.writes != 0 {
+				t.Fatalf("plan wrote %d file(s) and billed %d time(s); want 0,0", len(sink.Calls), a.writes)
+			}
+		})
+	}
+}
+
+// TestPlanVerbPerformsExactlyOneRead makes "the envelope names the one read it
+// performs" a measured fact: one `plan --json` invocation is exactly one
+// adapter observation, no more and no fewer.
+func TestPlanVerbPerformsExactlyOneRead(t *testing.T) {
+	for _, tc := range planFactVerbs() {
+		t.Run(tc.op, func(t *testing.T) {
+			fx := newActionFixture(t, tc.from)
+			a := &testAdapter{facts: testFacts()}
+			deps := depsFor(fx, &recordingSink{}, a)
+
+			out, err := runCommand(newPlanVerbWith(deps), append([]string{tc.op}, append(baseArgs(fx.name), "--json")...)...)
+			if err != nil {
+				t.Fatalf("plan %s --json: %v", tc.op, err)
+			}
+			if a.reads != 1 {
+				t.Fatalf("plan %s performed %d adapter read(s); want exactly 1", tc.op, a.reads)
+			}
+			if out == "" {
+				t.Fatal("plan printed no envelope")
+			}
+		})
+	}
+}
+
+// TestPlanVerbIDMatchesBilledVerbID is the one-id contract: the id the plan
+// envelope prints is the id the billed verb's own plan step prints for the same
+// card and the same observation, so `--plan <id>` can never be refused as
+// stale for a plan the owner was just shown.
+func TestPlanVerbIDMatchesBilledVerbID(t *testing.T) {
+	for _, tc := range planFactVerbs() {
+		t.Run(tc.op, func(t *testing.T) {
+			fx := newActionFixture(t, tc.from)
+			a := &testAdapter{facts: testFacts()}
+			sink := &recordingSink{}
+			deps := depsFor(fx, sink, a)
+
+			billedOut, err := runCommand(tc.verb(deps), baseArgs(fx.name)...)
+			if err != nil {
+				t.Fatalf("billed %s plan step: %v", tc.op, err)
+			}
+			billedID := planIDFrom(t, billedOut)
+
+			out, err := runCommand(newPlanVerbWith(deps), append([]string{tc.op}, append(baseArgs(fx.name), "--json")...)...)
+			if err != nil {
+				t.Fatalf("plan %s --json: %v", tc.op, err)
+			}
+			env := decodePlanFactEnvelope(t, out, planCommand)
+			if env.PlanID != billedID {
+				t.Fatalf("plan_id = %s; want the billed verb's %s", env.PlanID, billedID)
+			}
+			if len(sink.Calls) != 0 || a.writes != 0 {
+				t.Fatalf("planning billed %d time(s) and wrote %d file(s); want 0,0", a.writes, len(sink.Calls))
+			}
+		})
+	}
+}

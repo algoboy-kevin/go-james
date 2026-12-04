@@ -20,10 +20,10 @@ criteria:
     evidence_level: unit
     evidence: '"func TestDestroyPlanJSONEnvelope(t *testing.T) {" -- internal/cmd/destroy_test.go:398'
   - id: "R33.3"
-    text: "the plan envelope carries scope, cost delta and expiry, and plan generation performs no provider call"
-    state: failed
-    evidence_level: none
-    evidence: "planEnvelopeFields at internal/cmd/plan.go:71-81 omits scope, cost_delta and expires_at; prepareAction at plan.go:112 performs one provider read"
+    text: "the plan envelope carries the card scope, a cost delta, `expires_at` and `requires_approval`, names the one read it performs, and writes no bytes"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestPlanEnvelopeCarriesR333Facts(t *testing.T) {" -- internal/cmd/plan_test.go:1326'
 body: |
   ## Statement
 
@@ -35,4 +35,10 @@ body: |
 
   ## Acceptance
 
-  R33.3 is whole-wave review finding 4: planEnvelopeFields at internal/cmd/plan.go:71-81 omits scope/cost_delta/expires_at; prepareAction at plan.go:112 performs one provider read.
+  R33.3 is whole-wave review finding 4. The envelope now carries `scope` (the card's creation-time account and region set, W-1), `cost_delta`, `expires_at`, `requires_approval` and `source`, beside the members it already carried, and the `plan` verb still writes zero bytes and keeps the text output and plan id byte-identical.
+
+  **Recorded deviation (issue #76, PM ruling 2026-12-04).** The "performs no provider call" half is not implementable without breaking the one-id contract between `plan` and the billed verb. `adapter.BuildPlan` (`internal/adapter/plan.go:178-197`) derives the plan id from `PlanID` over the observation's facts and the proposals `Propose` derives from that observation, so the observation is an id input; the billed verb prints its id after `prepareAction` observes the provider, and `applyPlan` (`internal/cmd/start.go`) re-derives the id from a fresh observation and refuses `stale_plan` on mismatch. A read-free `plan` would therefore print an id the billed verb could never match unless the whole apply path switched to stored (possibly stale) observations, which would weaken exactly the drift refusal that makes `--plan` safe. The envelope names the single read it performs (`source`, including the aws default `--how` JMS-74 sets) instead of claiming it performs none, and the no-writes guarantee stands.
+
+  **`cost_delta`.** The per-day change from the card's named rate source only. With no named source, no rate, or a rate that is not a number, the value is the literal `UNKNOWN` — never a guessed number and never zero. When the card is priced, both sides come from `status.CostPerDay`, the one cost rule `list`, `show` and `status` print, and a billed start, stop or destroy changes no declared field, so the figure is `0.00`: the plan re-prices nothing. Recording a nonzero reclaim would need a stopped or destroyed rate the card does not carry, and A5 / PRD §7 forbid inventing one.
+
+  **`expires_at`.** RFC3339 UTC, the injected plan stamp plus a documented 15-minute TTL. It is advisory: the apply gate compares the plan id, which is stronger than a timestamp (a plan whose cloud inputs moved derives a different id), so nothing refuses on the expiry alone.
