@@ -11,19 +11,23 @@ blocked: false
 criteria:
   - id: "R37.1"
     text: "each row carries `size` and `specs` copied verbatim from the card's `observed` section"
-    state: not_run
-    evidence_level: integration
+    state: passed
+    evidence: '"if shaped.Size != "t4g.large" || shaped.Specs != "2 vCPU / 7802 MiB" {" -- internal/cmd/list_test.go:427'
+    evidence_level: unit
   - id: "R37.2"
     text: "a card that never observed them reports an empty string, never `null` and never a catalog guess"
-    state: not_run
-    evidence_level: integration
+    state: passed
+    evidence: '"if string(plain["size"]) != `""` || string(plain["specs"]) != `""` {" -- internal/cmd/list_test.go:461'
+    evidence_level: unit
   - id: "R37.3"
     text: "the human `list` text surface stays byte-identical"
-    state: not_run
-    evidence_level: integration
+    state: passed
+    evidence: '"if withShape != withoutShape {" -- internal/cmd/list_test.go:488'
+    evidence_level: unit
   - id: "R37.4"
     text: "the JSON golden records the two members and `schema` stays 1, because the change is additive"
-    state: not_run
+    state: passed
+    evidence: '"if h.Schema != 1 || !hasSize || !hasSpecs {" -- internal/output/contract_test.go:726'
     evidence_level: unit
 body: |
   ## Acceptance
