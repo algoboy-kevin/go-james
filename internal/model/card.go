@@ -2,6 +2,8 @@ package model
 
 import (
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -165,6 +167,11 @@ type DeclaredFields struct {
 	MonthlyRate  string `yaml:"monthly_rate"`
 	RateSource   string `yaml:"rate_source"` // api | catalog | manual
 	DesiredBuild string `yaml:"desired_build"`
+	// DesiredBuilds is the per-workload expectation (R38/S9): workload name to
+	// the version it should run. A map because expectations are a set with no
+	// order; YAML renders its keys sorted, so the file is deterministic. It
+	// cannot be set alongside the scalar DesiredBuild (BuildConflicts).
+	DesiredBuilds map[string]string `yaml:"desired_builds,omitempty"`
 }
 
 // Stable value codes for the R23 pointer fields. The secret code lives in
@@ -310,13 +317,133 @@ func KeyPointerArgv(pointer, home string) string {
 // ObservedFields is what an adapter actually saw: only `observe` may write
 // these fields, and every write must carry a truthful --how (A4/A5). ProviderID
 // is the provider's incarnation id for this machine, not a reused local ID.
+//
+// Workloads is the per-workload form of RunningBuild (R38/S9): one version per
+// process or service the machine runs, keyed by name. It is a list, not a map,
+// so the order entries were observed in survives a write; the writer replaces
+// an entry in place and never reorders. The two members cannot both be set
+// (BuildConflicts), so a card never carries two answers to "which build runs".
 type ObservedFields struct {
-	State        string `yaml:"state"`
-	Address      string `yaml:"address"`
-	Size         string `yaml:"size"`
-	Specs        string `yaml:"specs"`
-	RunningBuild string `yaml:"running_build"`
-	ProviderID   string `yaml:"provider_id"`
+	State        string     `yaml:"state"`
+	Address      string     `yaml:"address"`
+	Size         string     `yaml:"size"`
+	Specs        string     `yaml:"specs"`
+	RunningBuild string     `yaml:"running_build"`
+	Workloads    []Workload `yaml:"workloads,omitempty"`
+	ProviderID   string     `yaml:"provider_id"`
+}
+
+// Workload is one process or service a card's machine runs, with the version
+// that was seen. Name is the key: the same vocabulary watch.services uses, so
+// liveness and versions refer to the same words (R38/S9 §3). Version holds a
+// git tag for a first-party engine and a semver for a third-party service;
+// the model never parses it.
+type Workload struct {
+	Name    string `yaml:"name"`
+	Version string `yaml:"version"`
+}
+
+// Stable codes for the R38 workload rules. They are spelled once here so the
+// writers, `validate` and `check` cannot disagree about what a refusal is
+// called (the same pattern as DerivedTypedCode above).
+const (
+	// WorkloadsConflictCode refuses a card that carries both the scalar build
+	// and the per-workload collection: two answers to one question cannot be
+	// checked, so the write is refused instead of reconciled.
+	WorkloadsConflictCode = "workloads_conflict"
+	// WorkloadNameCode refuses a workload name outside the S9 §3 shape.
+	WorkloadNameCode = "workload_name_invalid"
+	// WorkloadDuplicateCode refuses two entries with one name.
+	WorkloadDuplicateCode = "workload_name_duplicate"
+	// WorkloadAbsentCode reports a declared workload that was never observed:
+	// not seen and at-the-desired-version must never collapse.
+	WorkloadAbsentCode = "workload_absent"
+)
+
+// workloadNamePattern is the S9 §3 key shape: a process or service name, the
+// vocabulary watch.services already uses. Upper case is refused so one
+// workload cannot be named two ways.
+var workloadNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+
+// OptionalStoredFields are the stored members a card may omit. Every other
+// member of the ownership table is required by the embedded A3 schema, which is
+// what makes a card fully spelled out; these two carry `omitempty` so a card
+// that never observed (and never expected) a workload renders byte-identically
+// to a v1.3.0 card. The schema drift test subtracts this list from the required
+// set and asserts every name here is owned by the table, so "optional" can never
+// hide an unowned field.
+func OptionalStoredFields() []string { return []string{"desired_builds", "workloads"} }
+
+// ValidWorkloadName reports whether name may key a workload entry.
+func ValidWorkloadName(name string) bool { return workloadNamePattern.MatchString(name) }
+
+// WorkloadIndex returns the position of name in the card's workload list.
+// The list is the source of truth for order; a caller replaces in place.
+func WorkloadIndex(card *Card, name string) (int, bool) {
+	if card == nil {
+		return 0, false
+	}
+	for i, workload := range card.Observed.Workloads {
+		if workload.Name == name {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// BuildConflicts returns every scalar/collection pair that must not both carry
+// a value, in declaration order: running_build with workloads, desired_build
+// with desired_builds. The two halves of one question cannot both be answered.
+func BuildConflicts(card *Card) [][2]string {
+	if card == nil {
+		return nil
+	}
+	var out [][2]string
+	if card.Observed.RunningBuild != "" && len(card.Observed.Workloads) != 0 {
+		out = append(out, [2]string{"running_build", "workloads"})
+	}
+	if card.Declared.DesiredBuild != "" && len(card.Declared.DesiredBuilds) != 0 {
+		out = append(out, [2]string{"desired_build", "desired_builds"})
+	}
+	return out
+}
+
+// WorkloadsConflictFinding refuses a resolved conflict. It names both members
+// and never echoes a value.
+func WorkloadsConflictFinding(path, scalar, collection string) Finding {
+	return Finding{
+		Code:     WorkloadsConflictCode,
+		Severity: SeverityError,
+		Card:     path,
+		Field:    collection,
+		Message:  scalar + " and " + collection + " cannot both be set: one card carries one answer per build question",
+		Fix:      "clear \"" + scalar + "\" or remove " + collection + " from the card; per-workload truth belongs in " + collection,
+	}
+}
+
+// WorkloadNameFinding refuses a name outside the S9 §3 shape.
+func WorkloadNameFinding(path, field, name string) Finding {
+	return Finding{
+		Code:     WorkloadNameCode,
+		Severity: SeverityError,
+		Card:     path,
+		Field:    field,
+		Message:  "workload name " + strconv.Quote(name) + " is not a process or service name",
+		Fix:      "use lower-case letters, digits, '-' or '_', starting with a letter or digit (for example gms, gmd, grafana)",
+	}
+}
+
+// WorkloadDuplicateFinding refuses two entries with one name. A duplicate is a
+// card that cannot say which version is true.
+func WorkloadDuplicateFinding(path, name string) Finding {
+	return Finding{
+		Code:     WorkloadDuplicateCode,
+		Severity: SeverityError,
+		Card:     path,
+		Field:    "workloads",
+		Message:  "workload " + strconv.Quote(name) + " appears more than once",
+		Fix:      "keep one entry per workload name",
+	}
 }
 
 // Change is one append-only entry in a card's change log. Verb is set or

@@ -147,10 +147,15 @@ func TestSetVerbChangesDeclaredFields(t *testing.T) {
 		"desired_build": "v2",
 	}
 	names := fields.Names(fields.Declared)
-	if len(names) != len(values) {
-		t.Fatalf("declared table has %d names, value table has %d", len(names), len(values))
+	if len(names) != len(values)+1 {
+		t.Fatalf("declared table has %d names, value table has %d plus one keyed member", len(names), len(values))
 	}
 	for _, name := range names {
+		// desired_builds is keyed: it has no bare assignment, and its one-entry
+		// write is proven by TestSetWritesOneDesiredBuildEntry (R38.3).
+		if name == "desired_builds" {
+			continue
+		}
 		t.Run(name, func(t *testing.T) {
 			path, _ := newFixture(t)
 			before, beforeBody := decodeCard(t, path)
@@ -180,7 +185,7 @@ func TestSetVerbChangesDeclaredFields(t *testing.T) {
 					t.Errorf("unrelated field %s = %q, want %q", other, got, want)
 				}
 			}
-			if after.Observed != before.Observed {
+			if !reflect.DeepEqual(after.Observed, before.Observed) {
 				t.Errorf("observed section changed: %+v -> %+v", before.Observed, after.Observed)
 			}
 			if body != beforeBody || body != fixtureBody {
@@ -693,7 +698,7 @@ func TestSetWatchDeclaresAndClears(t *testing.T) {
 		if body != beforeBody || body != fixtureBody {
 			t.Errorf("%s changed the body: %q", step.assignment, body)
 		}
-		if after.Observed != before.Observed {
+		if !reflect.DeepEqual(after.Observed, before.Observed) {
 			t.Errorf("%s changed the observed section: %+v", step.assignment, after.Observed)
 		}
 		if len(after.ChangeLog) != len(before.ChangeLog)+1 {

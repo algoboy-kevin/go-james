@@ -197,3 +197,36 @@ func MismatchFinding(card, desired, running string) model.Finding {
 		Fix:      "align declared.desired_build with the running build, or rebuild to the desired tag",
 	}
 }
+
+// WorkloadMismatchFinding is the R38/S9 §6 form of the same rule for the
+// per-workload collection. It returns the stable build_mismatch code (one code,
+// so a reader counts drift once) with a field that names the workload, and it
+// never treats a missing expectation or a missing observation as drift:
+// staleness and workload_absent cover those.
+func WorkloadMismatchFinding(card, workload, desired, running string) model.Finding {
+	if desired == "" || running == "" || desired == running {
+		return model.Finding{}
+	}
+	return model.Finding{
+		Code:     MismatchCode,
+		Severity: model.SeverityWarning,
+		Card:     card,
+		Field:    "observed.workloads." + workload + ".version",
+		Message:  fmt.Sprintf("workload %q runs %q but %q is declared", workload, running, desired),
+		Fix:      "align declared.desired_builds." + workload + " with the running version, or redeploy " + workload,
+	}
+}
+
+// WorkloadAbsentFinding reports a desired workload with no observation. Not seen
+// and at-the-desired-version must never collapse, so the absence is its own code
+// rather than a silent pass (R38/S9 §6).
+func WorkloadAbsentFinding(card, workload string) model.Finding {
+	return model.Finding{
+		Code:     model.WorkloadAbsentCode,
+		Severity: model.SeverityWarning,
+		Card:     card,
+		Field:    "observed.workloads",
+		Message:  fmt.Sprintf("declared workload %q was not observed on this card", workload),
+		Fix:      "observe it (james observe <card> workloads." + workload + "=<version> --how \"<read>\") or remove the expectation",
+	}
+}

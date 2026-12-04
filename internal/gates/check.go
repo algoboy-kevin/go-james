@@ -16,6 +16,7 @@ import (
 
 	"github.com/algoboy-kevin/go-james/internal/fields"
 	"github.com/algoboy-kevin/go-james/internal/model"
+	"github.com/algoboy-kevin/go-james/internal/status"
 	"github.com/algoboy-kevin/go-james/internal/store"
 	"github.com/algoboy-kevin/go-james/internal/yamlio"
 )
@@ -185,6 +186,7 @@ func cardFindings(item cardState, maxAge time.Duration, now time.Time) []model.F
 	out = append(out, UnsupportedStateGate(name, card.Observed.State))
 	out = append(out, DeletedCardGate(name, card.Observed.State, reasonFromBody(item.body), len(card.ChangeLog) != 0))
 	out = append(out, MismatchGate(name, card.Declared.DesiredBuild, card.Observed.RunningBuild))
+	out = append(out, WorkloadGates(name, card)...)
 	if maxAge > 0 {
 		out = append(out, StaleGate(name, lastObservation(card), maxAge, now))
 	}
@@ -338,5 +340,37 @@ func normalise(in []model.Finding) []model.Finding {
 		}
 		return a.Fix < b.Fix
 	})
+	return out
+}
+
+// WorkloadGates applies the R38 per-workload rules whose inputs one card
+// carries: one mismatch per drifted workload (the shared build_mismatch code,
+// a field that names the workload) and workload_absent for a declared workload
+// with no observation. Both are warnings, so a missing observation is reported
+// as drift-free but unproven rather than as a healthy host. The scalar pair is
+// already covered by MismatchGate, so a card with no collection is unchanged.
+func WorkloadGates(path string, card model.Card) []model.Finding {
+	var out []model.Finding
+	seen := make(map[string]bool, len(card.Observed.Workloads))
+	for _, workload := range card.Observed.Workloads {
+		if seen[workload.Name] {
+			out = append(out, model.WorkloadDuplicateFinding(path, workload.Name))
+			continue
+		}
+		seen[workload.Name] = true
+		if finding := status.WorkloadMismatchFinding(path, workload.Name, card.Declared.DesiredBuilds[workload.Name], workload.Version); finding.Code != "" {
+			out = append(out, finding)
+		}
+	}
+	names := make([]string, 0, len(card.Declared.DesiredBuilds))
+	for name := range card.Declared.DesiredBuilds {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if _, observed := model.WorkloadIndex(&card, name); !observed {
+			out = append(out, status.WorkloadAbsentFinding(path, name))
+		}
+	}
 	return out
 }

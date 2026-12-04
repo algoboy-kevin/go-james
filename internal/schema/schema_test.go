@@ -50,6 +50,22 @@ func rule(t *testing.T, file, path string) schema.Rule {
 	return r
 }
 
+// withoutOptional drops the members a card may omit: the embedded schema lists
+// only required members, so those two live in the enum projection alone.
+func withoutOptional(names []string) []string {
+	optional := map[string]bool{}
+	for _, name := range model.OptionalStoredFields() {
+		optional[name] = true
+	}
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		if !optional[name] {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 func equalSet(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
@@ -79,8 +95,8 @@ func TestSchemaDrift(t *testing.T) {
 		want             []string
 	}{
 		{"machine root", schema.MachineFile, "", requiredTags(t, reflect.TypeOf(model.Card{}))},
-		{"declared", schema.MachineFile, "properties.declared", fields.Names(fields.Declared)},
-		{"observed", schema.MachineFile, "properties.observed", fields.Names(fields.Observed)},
+		{"declared", schema.MachineFile, "properties.declared", withoutOptional(fields.Names(fields.Declared))},
+		{"observed", schema.MachineFile, "properties.observed", withoutOptional(fields.Names(fields.Observed))},
 		{"change entry", schema.MachineFile, "properties.change_log.items", requiredTags(t, reflect.TypeOf(model.Change{}))},
 		{"config root", schema.ConfigFile, "", requiredTags(t, reflect.TypeOf(model.Config{}))},
 		{"adapter entry", schema.ConfigFile, "properties.adapters.items", requiredTags(t, reflect.TypeOf(model.AdapterConfig{}))},
@@ -94,6 +110,16 @@ func TestSchemaDrift(t *testing.T) {
 			}
 		})
 	}
+
+	// optional: a member excluded from `required` must still be owned, so the
+	// optional list can never hide a field no verb owns.
+	t.Run("optional/owned", func(t *testing.T) {
+		for _, name := range model.OptionalStoredFields() {
+			if _, ok := fields.Of(name); !ok {
+				t.Errorf("optional field %q is not in the ownership table", name)
+			}
+		}
+	})
 
 	// enum: ownership lives in fields; the schema repeats it only here.
 	enumCases := []struct {
@@ -139,7 +165,7 @@ func TestSchemaDrift(t *testing.T) {
 
 	// additionalProperties: every object in both schemas must be closed.
 	additionalPaths := map[string][]string{
-		schema.MachineFile: {"", "properties.declared", "properties.observed", "properties.change_log.items"},
+		schema.MachineFile: {"", "properties.declared", "properties.observed", "properties.change_log.items", "properties.observed.properties.workloads.items"},
 		schema.ConfigFile:  {"", "properties.adapters.items", "properties.defaults"},
 	}
 	for file, paths := range additionalPaths {

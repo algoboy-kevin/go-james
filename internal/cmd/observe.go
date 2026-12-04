@@ -50,6 +50,20 @@ func Gate(obs Observation) []model.Finding {
 	if finding, refused := fields.CheckWrite(fields.Observe, obs.Field); refused {
 		out = append(out, finding)
 	}
+	// A keyed member is observed one entry at a time and the key is part of the
+	// claim (R38/S9 §4): the bare member has no whole-list assignment, and a
+	// name outside the S9 §3 shape cannot key an entry.
+	if obs.Field == "workloads" {
+		out = append(out, model.Finding{
+			Code: workloadKeyCode, Severity: model.SeverityError, Card: obs.Card, Field: obs.Field,
+			Message: "`workloads` is keyed by workload name: one observation writes one entry",
+			Fix:     "observe one workload at a time, e.g. james observe <card> workloads.gms=<version> --how \"<read>\"",
+		})
+	} else if member, key, keyed := fields.Keyed(obs.Field); keyed && member == "workloads" {
+		if !model.ValidWorkloadName(key) {
+			out = append(out, model.WorkloadNameFinding(obs.Card, obs.Field, key))
+		}
+	}
 	return out
 }
 
@@ -68,6 +82,9 @@ func Apply(card *model.Card, obs Observation) []model.Finding {
 	if len(findings) != 0 {
 		return findings
 	}
+	if finding, refused := workloadConflict(card, obs); refused {
+		return []model.Finding{finding}
+	}
 	setObserved(card, obs.Field, obs.Value)
 	card.ChangeLog = append(card.ChangeLog, model.Change{
 		Field: obs.Field,
@@ -75,6 +92,25 @@ func Apply(card *model.Card, obs Observation) []model.Finding {
 		How:   obs.How,
 	})
 	return nil
+}
+
+// workloadConflict refuses an observation that would leave the card carrying
+// two answers to "which build runs" (R38/S9 §5): the scalar running_build and
+// the per-workload list cannot both be non-empty. The check needs the card, so
+// it sits here rather than in the pure Gate.
+func workloadConflict(card *model.Card, obs Observation) (model.Finding, bool) {
+	if card == nil {
+		return model.Finding{}, false
+	}
+	if member, _, keyed := fields.Keyed(obs.Field); keyed && member == "workloads" {
+		if card.Observed.RunningBuild != "" && strings.TrimSpace(obs.Value) != "" {
+			return model.WorkloadsConflictFinding(obs.Card, "running_build", "workloads"), true
+		}
+	}
+	if obs.Field == "running_build" && strings.TrimSpace(obs.Value) != "" && len(card.Observed.Workloads) != 0 {
+		return model.WorkloadsConflictFinding(obs.Card, "running_build", "workloads"), true
+	}
+	return model.Finding{}, false
 }
 
 // setObserved is struct plumbing only. Whether the field may be written is
@@ -93,7 +129,34 @@ func setObserved(card *model.Card, name, value string) {
 		card.Observed.RunningBuild = value
 	case "provider_id":
 		card.Observed.ProviderID = value
+	default:
+		if member, key, keyed := fields.Keyed(name); keyed && member == "workloads" {
+			setWorkload(card, key, value)
+		}
 	}
+}
+
+// setWorkload writes one entry of the observed workload list in place: an
+// existing name keeps its position, a new name is appended, and an empty value
+// removes that entry. Clearing the last entry drops the list so the card
+// renders exactly as v1.3.0 did (R38/S9 §4).
+func setWorkload(card *model.Card, key, value string) {
+	trimmed := strings.TrimSpace(value)
+	if i, ok := model.WorkloadIndex(card, key); ok {
+		if trimmed == "" {
+			card.Observed.Workloads = append(card.Observed.Workloads[:i], card.Observed.Workloads[i+1:]...)
+			if len(card.Observed.Workloads) == 0 {
+				card.Observed.Workloads = nil
+			}
+			return
+		}
+		card.Observed.Workloads[i].Version = trimmed
+		return
+	}
+	if trimmed == "" {
+		return
+	}
+	card.Observed.Workloads = append(card.Observed.Workloads, model.Workload{Name: key, Version: trimmed})
 }
 
 // NewObserveVerb builds the observe command with an injected write boundary.

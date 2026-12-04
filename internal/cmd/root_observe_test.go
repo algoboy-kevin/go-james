@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -105,7 +106,7 @@ func TestObserveFrontDoorPersistsThroughRoot(t *testing.T) {
 	if !bytes.Equal(beforeBody, afterBody) {
 		t.Errorf("Markdown body changed: before=%q after=%q", beforeBody, afterBody)
 	}
-	if afterCard.Declared != beforeCard.Declared {
+	if !reflect.DeepEqual(afterCard.Declared, beforeCard.Declared) {
 		t.Error("a declared field changed during an observation")
 	}
 }

@@ -190,6 +190,11 @@ func TestObserveRefusesDeclaredFieldWithExactRetry(t *testing.T) {
 
 func TestObserveWritesOnlyObservedField(t *testing.T) {
 	for _, name := range fields.Names(fields.Observed) {
+		// workloads is keyed: one observation writes one entry, proven by
+		// TestObserveWritesOneWorkloadEntry (R38.1).
+		if name == "workloads" {
+			continue
+		}
 		t.Run(name, func(t *testing.T) {
 			card := sampleCard()
 			before := cloneCard(card)
