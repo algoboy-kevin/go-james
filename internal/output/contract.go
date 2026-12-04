@@ -47,8 +47,9 @@ func Registry() Contract {
 		{Name: "catalog show", Fields: []string{"spec", "source", "findings"}},
 		{Name: "check", Fields: []string{"findings"}},
 		{Name: "destroy", Fields: []string{
-			"plan_id", "verb", "card", "adapter", "account", "regions",
-			"instance_id", "changes", "summary",
+			"plan_id", "verb", "card", "scope", "adapter", "account", "regions",
+			"instance_id", "changes", "cost_delta", "expires_at",
+			"requires_approval", "source", "summary",
 		}},
 		{Name: "doctor", Fields: []string{
 			"store_ok", "card_count", "unmanaged_count", "schema_version",
@@ -58,8 +59,9 @@ func Registry() Contract {
 		{Name: "next", Fields: []string{"action"}},
 		{Name: "observe", Fields: []string{"card", "field", "how"}},
 		{Name: "plan", Fields: []string{
-			"plan_id", "verb", "card", "adapter", "account", "regions",
-			"instance_id", "changes", "summary",
+			"plan_id", "verb", "card", "scope", "adapter", "account", "regions",
+			"instance_id", "changes", "cost_delta", "expires_at",
+			"requires_approval", "source", "summary",
 		}},
 		{Name: "set", Fields: []string{"card", "field", "value"}},
 		{Name: "show", Fields: []string{"card", "body", "section", "cost_per_day", "findings", "derived"}},
