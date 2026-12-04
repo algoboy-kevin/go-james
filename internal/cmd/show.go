@@ -187,9 +187,11 @@ func showNextAction(deps ReadDeps, item listCardRecord, now time.Time) next.Acti
 // Markdown front matter carries, under the snake_case spellings a card uses on
 // disk. It lives here rather than as json tags on model.Card because those
 // tags are global: they would silently reshape every other JSON surface and
-// land on the A4 ownership reflection checks (JMS-83 ruling). The key set is
-// frozen — including a scopeless card's `scope: null` — so a consumer can decode
-// the documented shape strictly, and absence is never filled with a default.
+// land on the A4 ownership reflection checks (JMS-83 ruling). The v1.3.0 key
+// set is frozen — including a scopeless card's `scope: null` — so a consumer can
+// decode the documented shape strictly, and absence is never filled with a
+// default. The two R38 members are the exception: they are omitted when empty,
+// because an empty collection is not a fact the card holds (S9 §7).
 type showCard struct {
 	ID           string            `json:"id"`
 	Name         string            `json:"name"`
@@ -215,6 +217,10 @@ type showDeclared struct {
 	MonthlyRate  string `json:"monthly_rate"`
 	RateSource   string `json:"rate_source"`
 	DesiredBuild string `json:"desired_build"`
+	// DesiredBuilds is the R38 per-workload expectation. It is the one declared
+	// member omitted when empty, so a card that declares none keeps the exact
+	// v1.4.0-before wire shape the v1.3.0 golden pins (S9 §7).
+	DesiredBuilds map[string]string `json:"desired_builds,omitempty"`
 }
 
 // showObserved mirrors model.ObservedFields' stored spellings.
@@ -224,7 +230,16 @@ type showObserved struct {
 	Size         string `json:"size"`
 	Specs        string `json:"specs"`
 	RunningBuild string `json:"running_build"`
-	ProviderID   string `json:"provider_id"`
+	// Workloads is the R38 per-workload observation, omitted when the card has
+	// none for the same reason as DesiredBuilds.
+	Workloads  []showWorkload `json:"workloads,omitempty"`
+	ProviderID string         `json:"provider_id"`
+}
+
+// showWorkload mirrors one observed workload entry.
+type showWorkload struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
 }
 
 // showWatch mirrors the declared watch block; null when the card has none.
@@ -247,6 +262,20 @@ type showIncarnation struct {
 	ProviderID string `json:"provider_id"`
 }
 
+// cloneDesiredBuilds copies the per-workload expectations so the envelope can
+// never alias (and so mutate) the decoded card. A nil map stays nil, which is
+// what omits the member from the wire.
+func cloneDesiredBuilds(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for name, version := range in {
+		out[name] = version
+	}
+	return out
+}
+
 // showChange mirrors one append-only change-log entry.
 type showChange struct {
 	Field string `json:"field"`
@@ -263,17 +292,18 @@ func newShowCard(card model.Card) showCard {
 		Name:    card.Name,
 		Adapter: card.Adapter,
 		Declared: showDeclared{
-			Purpose:      card.Declared.Purpose,
-			Notes:        card.Declared.Notes,
-			Keep:         card.Declared.Keep,
-			KeyPointer:   card.Declared.KeyPointer,
-			LoginUser:    card.Declared.LoginUser,
-			Port:         card.Declared.Port,
-			Route:        card.Declared.Route,
-			HourlyRate:   card.Declared.HourlyRate,
-			MonthlyRate:  card.Declared.MonthlyRate,
-			RateSource:   card.Declared.RateSource,
-			DesiredBuild: card.Declared.DesiredBuild,
+			Purpose:       card.Declared.Purpose,
+			Notes:         card.Declared.Notes,
+			Keep:          card.Declared.Keep,
+			KeyPointer:    card.Declared.KeyPointer,
+			LoginUser:     card.Declared.LoginUser,
+			Port:          card.Declared.Port,
+			Route:         card.Declared.Route,
+			HourlyRate:    card.Declared.HourlyRate,
+			MonthlyRate:   card.Declared.MonthlyRate,
+			RateSource:    card.Declared.RateSource,
+			DesiredBuild:  card.Declared.DesiredBuild,
+			DesiredBuilds: cloneDesiredBuilds(card.Declared.DesiredBuilds),
 		},
 		Observed: showObserved{
 			State:        card.Observed.State,
@@ -283,6 +313,9 @@ func newShowCard(card model.Card) showCard {
 			RunningBuild: card.Observed.RunningBuild,
 			ProviderID:   card.Observed.ProviderID,
 		},
+	}
+	for _, workload := range card.Observed.Workloads {
+		out.Observed.Workloads = append(out.Observed.Workloads, showWorkload{Name: workload.Name, Version: workload.Version})
 	}
 	if card.Watch != nil {
 		out.Watch = &showWatch{

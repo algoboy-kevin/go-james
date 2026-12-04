@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
@@ -545,4 +546,34 @@ func findingsWithCode(findings []model.Finding, code string) []model.Finding {
 		}
 	}
 	return out
+}
+
+// TestShowCarriesTheWorkloadMembers is the consumer half of R38: `show --json`
+// projects the two members when the card holds them and omits them when it does
+// not, so a reader can decode the documented shape strictly and an older card's
+// envelope stays byte-identical (S9 §7).
+func TestShowCarriesTheWorkloadMembers(t *testing.T) {
+	path := seedCard(t)
+	ref := strings.TrimSuffix(filepath.Base(path), ".yaml")
+
+	code, stdout, stderr := frontDoor(t, "show", ref, "--json")
+	if code != cmd.ExitOK {
+		t.Fatalf("show on a plain card: exit=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if strings.Contains(stdout, `"workloads"`) || strings.Contains(stdout, `"desired_builds"`) {
+		t.Fatalf("a card with neither member printed one: %s", stdout)
+	}
+
+	setDeclared(t, path, "desired_builds.gms=v0.2.0")
+	observeWorkload(t, "workloads.gms=v0.1.2")
+	code, stdout, stderr = frontDoor(t, "show", ref, "--json")
+	if code != cmd.ExitOK {
+		t.Fatalf("show on a workload card: exit=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout, `"desired_builds":{"gms":"v0.2.0"}`) {
+		t.Fatalf("declared.desired_builds missing from show: %s", stdout)
+	}
+	if !strings.Contains(stdout, `"workloads":[{"name":"gms","version":"v0.1.2"}]`) {
+		t.Fatalf("observed.workloads missing from show: %s", stdout)
+	}
 }
