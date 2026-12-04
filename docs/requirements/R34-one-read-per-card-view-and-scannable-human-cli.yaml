@@ -11,9 +11,9 @@ blocked: false
 criteria:
   - id: "R34.1"
     text: "status --by-card --json returns one row per card with name, mismatches, per-card next and last_observed_at"
-    state: failed
-    evidence_level: none
-    evidence: "statusByCardRow at internal/cmd/status.go:246-256 has card/path/adapter/account/region/state/per_day/stale/findings; next is envelope-level only"
+    state: passed
+    evidence_level: unit
+    evidence: '"func TestStatusByCardRowCarriesPerCardFacts(t *testing.T) {" -- internal/cmd/status_test.go:713'
   - id: "R34.2"
     text: "list filters compose and --json returns the same rows as the text surface"
     state: passed

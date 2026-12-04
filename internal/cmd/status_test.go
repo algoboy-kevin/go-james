@@ -600,3 +600,300 @@ func TestStatusJSONDerivedDeniedProbe(t *testing.T) {
 		t.Errorf("status mutated the card: err=%v equal=%v", err, bytes.Equal(after, before))
 	}
 }
+
+// byCardFactRow is the row shape with the four additive R34.1 members
+// (JMS-89). It embeds the existing mirror so the nine original members are
+// decoded exactly as before, and it stays out of byCardWireRow so the earlier
+// tests keep their cited line numbers.
+type byCardFactRow struct {
+	byCardWireRow
+	Name           string     `json:"name"`
+	Mismatches     []string   `json:"mismatches"`
+	Next           byCardNext `json:"next"`
+	LastObservedAt string     `json:"last_observed_at"`
+}
+
+// byCardNext mirrors next.Action without importing the package into this test
+// file: a row's advice must decode with the same four members the envelope's
+// next carries.
+type byCardNext struct {
+	Code   string   `json:"code"`
+	Reason string   `json:"reason"`
+	Files  []string `json:"files"`
+	Steps  []string `json:"steps"`
+}
+
+// decodeByCardFactRows reads the by-card rows with the R34.1 members present.
+func decodeByCardFactRows(t *testing.T, stdout string) []byCardFactRow {
+	t.Helper()
+	_, fields, err := output.DecodeEnvelope([]byte(stdout))
+	if err != nil {
+		t.Fatalf("decode by-card envelope: %v; stdout=%q", err, stdout)
+	}
+	var rows []byCardFactRow
+	if err := json.Unmarshal(fields["cards"], &rows); err != nil {
+		t.Fatalf("decode cards: %v; raw=%s", err, fields["cards"])
+	}
+	return rows
+}
+
+// preByCardStatusEnvelope is the exact default `status --json` payload for the
+// one-card fixture in TestStatusDefaultEnvelopeBytesUnchangedByByCard, captured
+// from HEAD 7d830b3 before the by-card row gained its R34.1 members (JMS-89).
+// TestStatusDefaultEnvelopeStaysFrozen pins the member names; this pins every
+// byte, so an additive by-card change can never reach the default envelope.
+const preByCardStatusEnvelope = `{"schema":1,"command":"status","ok":true,"total":1,"counts":[{"state":"active","count":1}],"costs":[{"card":"machines/web-1.yaml","per_day":"2.40"}],"stale":["machines/web-1.yaml"],"mismatches":null,"findings":[{"code":"stale","severity":"warning","card":"machines/web-1.yaml","field":"change_log","message":"last observation \"never\" is older than 24h0m0s","fix":"refresh the observation with a named --how command or API read"}],"derived_findings":[{"code":"watch_not_configured","severity":"warning","card":"machines/web-1.yaml","field":"derived.freshness","message":"no watched process or path is declared","fix":"fix the watch source and run the read verb again; UNKNOWN is not a negative result"},{"code":"watch_not_configured","severity":"warning","card":"machines/web-1.yaml","field":"derived.service_set","message":"no service names are declared in the watch block","fix":"fix the watch source and run the read verb again; UNKNOWN is not a negative result"}],"next":{"code":"stale","reason":"last observation \"never\" is older than 24h0m0s","files":["machines/web-1.yaml"],"steps":["read the card's newest change_log observation","refresh it with james observe --how \"\u003ccommand you ran or API you read\u003e\"","run james status --json to confirm the card is no longer stale"]},"derived":[{"card":"machines/web-1.yaml","liveness":"live","freshness":"UNKNOWN","service_set":["UNKNOWN"]}]}`
+
+// TestStatusDefaultEnvelopeBytesUnchangedByByCard is A-4: only the by-card wire
+// entry moves. The default `status --json` bytes are the pre-change golden,
+// byte for byte, with no new member and no re-ordering.
+func TestStatusDefaultEnvelopeBytesUnchangedByByCard(t *testing.T) {
+	deps := byCardDeps(map[string]string{
+		"web-1.yaml": byCardYAML("web-1", "aws-main", "us-east-1", false),
+	})
+	stdout, err := runStatusDirect(t, deps, &watchFakeRunner{}, "--json")
+	if err != nil && ExitCode(err) == 0 {
+		t.Fatalf("status --json: %v; stdout=%q", err, stdout)
+	}
+	if stdout != preByCardStatusEnvelope+"\n" {
+		t.Fatalf("default status --json moved by the by-card change:\n got %s\nwant %s", stdout, preByCardStatusEnvelope)
+	}
+}
+
+// byCardFactCard is one R34.1 fixture card: the identity, scope, build tags,
+// rate and newest observation a per-card row has to report, each optional so a
+// card can be visibly missing one of them.
+type byCardFactCard struct {
+	ID, Name, State, Account, Region string
+	DesiredBuild, RunningBuild       string
+	HourlyRate, RateSource           string
+	ObservedAt                       string
+}
+
+// byCardFactYAML renders one fixture card. An empty ObservedAt writes the empty
+// change_log a never-observed card carries; nothing is filled in for it.
+func byCardFactYAML(f byCardFactCard) string {
+	changeLog := "change_log: []\n"
+	if f.ObservedAt != "" {
+		changeLog = fmt.Sprintf("change_log:\n  - field: state\n    verb: observe\n    how: aws ec2 describe-instances\n    at: %q\n", f.ObservedAt)
+	}
+	return fmt.Sprintf(`---
+id: %s
+name: %s
+adapter: aws
+declared:
+  purpose: test
+  login_user: ubuntu
+  port: 22
+  hourly_rate: %q
+  rate_source: %q
+  desired_build: %q
+observed:
+  state: %s
+  address: 10.0.0.8
+  running_build: %q
+%s%s---`, f.ID, f.Name, f.HourlyRate, f.RateSource, f.DesiredBuild, f.State, f.RunningBuild,
+		byCardScopeBlock(f.Account, f.Region), changeLog)
+}
+
+// byCardRowsByPath indexes rows by their store path so a test reads each card's
+// own facts rather than relying on position alone.
+func byCardRowsByPath(rows []byCardFactRow) map[string]byCardFactRow {
+	out := make(map[string]byCardFactRow, len(rows))
+	for _, row := range rows {
+		out[row.Path] = row
+	}
+	return out
+}
+
+// TestStatusByCardRowCarriesPerCardFacts is R34.1: two cards, each row carrying
+// its own name, mismatches, next and last_observed_at. Every assertion reads one
+// card's row, and the two cards differ on all four facts, so a value copied from
+// the envelope or from a sibling row fails here.
+func TestStatusByCardRowCarriesPerCardFacts(t *testing.T) {
+	deps := byCardDeps(map[string]string{
+		"zeta.yaml": byCardFactYAML(byCardFactCard{
+			ID: "zeta", Name: "edge-one", State: "active",
+			Account: "aws-main", Region: "us-east-1",
+			DesiredBuild: "v1", RunningBuild: "v2",
+			HourlyRate: "0.10", RateSource: "manual",
+			ObservedAt: "2026-01-02T00:00:00Z",
+		}),
+		"alpha.yaml": byCardFactYAML(byCardFactCard{
+			ID: "alpha", Name: "edge-two", State: "stopped",
+			Account: "aws-backup", Region: "eu-west-1",
+			ObservedAt: "2026-03-04T05:06:07Z",
+		}),
+	})
+	stdout, err := runStatusDirect(t, deps, &watchFakeRunner{}, "--json", "--by-card")
+	if err != nil {
+		t.Fatalf("status --by-card --json: %v; stdout=%q", err, stdout)
+	}
+	rows := decodeByCardFactRows(t, stdout)
+	if len(rows) != 2 {
+		t.Fatalf("rows = %d, want 2: %+v", len(rows), rows)
+	}
+	if rows[0].Path != "machines/alpha.yaml" || rows[1].Path != "machines/zeta.yaml" {
+		t.Fatalf("rows are not path-sorted: %+v", rows)
+	}
+	byPath := byCardRowsByPath(rows)
+	zeta, alpha := byPath["machines/zeta.yaml"], byPath["machines/alpha.yaml"]
+
+	// name: each row carries its own card's name, not the file stem and not its
+	// sibling's name.
+	if zeta.Name != "edge-one" || alpha.Name != "edge-two" {
+		t.Fatalf("names = %q/%q, want edge-one/edge-two", zeta.Name, alpha.Name)
+	}
+
+	// mismatches: only the card whose declared and running tags differ carries
+	// one, and an empty result is an empty array, never null.
+	if len(zeta.Mismatches) != 1 || zeta.Mismatches[0] != "observed.running_build" {
+		t.Fatalf("zeta mismatches = %v, want the running_build field", zeta.Mismatches)
+	}
+	if alpha.Mismatches == nil || len(alpha.Mismatches) != 0 {
+		t.Fatalf("alpha mismatches = %v (nil=%v), want an empty array", alpha.Mismatches, alpha.Mismatches == nil)
+	}
+
+	// last_observed_at: the newest observe stamp of each card, never a shared or
+	// synthesized value.
+	if zeta.LastObservedAt != "2026-01-02T00:00:00Z" || alpha.LastObservedAt != "2026-03-04T05:06:07Z" {
+		t.Fatalf("last_observed_at = %q/%q, want each card's own stamp", zeta.LastObservedAt, alpha.LastObservedAt)
+	}
+
+	// next: chosen for this card, from this card's findings, always naming its
+	// own path. The two codes differ, so neither row copied the other's advice.
+	if zeta.Next.Code != status.MismatchCode {
+		t.Fatalf("zeta next = %+v, want the mismatch advice for its own finding", zeta.Next)
+	}
+	if alpha.Next.Code != status.RateSourceCode {
+		t.Fatalf("alpha next = %+v, want the unpriced-rate advice for its own finding", alpha.Next)
+	}
+	if len(zeta.Next.Files) != 1 || zeta.Next.Files[0] != zeta.Path {
+		t.Fatalf("zeta next files = %v, want only its own path", zeta.Next.Files)
+	}
+	if len(alpha.Next.Files) != 1 || alpha.Next.Files[0] != alpha.Path {
+		t.Fatalf("alpha next files = %v, want only its own path", alpha.Next.Files)
+	}
+	if zeta.Next.Code == alpha.Next.Code {
+		t.Fatalf("both rows carry next %q: per-card advice was copied", zeta.Next.Code)
+	}
+
+	// The envelope-level next is a whole-store choice; the unpriced-rate row
+	// must disagree with it, which is the point of a per-card next.
+	var envelopeNext byCardNext
+	_, fields, err := output.DecodeEnvelope([]byte(stdout))
+	if err != nil {
+		t.Fatalf("decode envelope: %v", err)
+	}
+	if err := json.Unmarshal(fields["next"], &envelopeNext); err != nil {
+		t.Fatalf("decode envelope next: %v", err)
+	}
+	if envelopeNext.Code != zeta.Next.Code {
+		t.Fatalf("envelope next = %q, want the whole-store winner %q", envelopeNext.Code, zeta.Next.Code)
+	}
+	if alpha.Next.Code == envelopeNext.Code {
+		t.Fatalf("alpha row next %q equals the envelope next: not per-card", alpha.Next.Code)
+	}
+}
+
+// TestStatusByCardRowMembersAreInContractOrder pins the row's member order: the
+// nine existing members keep their places and the four R34.1 members follow them
+// in the order the brief fixes.
+func TestStatusByCardRowMembersAreInContractOrder(t *testing.T) {
+	deps := byCardDeps(map[string]string{
+		"web-1.yaml": byCardFactYAML(byCardFactCard{
+			ID: "web-1", Name: "edge-one", State: "active",
+			HourlyRate: "0.10", RateSource: "manual", ObservedAt: "2026-01-02T00:00:00Z",
+		}),
+	})
+	stdout, err := runStatusDirect(t, deps, &watchFakeRunner{}, "--json", "--by-card")
+	if err != nil {
+		t.Fatalf("status --by-card --json: %v; stdout=%q", err, stdout)
+	}
+	_, fields, err := output.DecodeEnvelope([]byte(stdout))
+	if err != nil {
+		t.Fatalf("decode envelope: %v", err)
+	}
+	var raw []json.RawMessage
+	if err := json.Unmarshal(fields["cards"], &raw); err != nil || len(raw) != 1 {
+		t.Fatalf("decode cards: %v; raw=%s", err, fields["cards"])
+	}
+	got, err := output.Fields(raw[0])
+	if err != nil {
+		t.Fatalf("row fields: %v", err)
+	}
+	want := []string{
+		"card", "path", "adapter", "account", "region", "state", "per_day",
+		"stale", "findings", "name", "mismatches", "next", "last_observed_at",
+	}
+	names := make([]string, 0, len(got))
+	for _, f := range got {
+		names = append(names, f.Name)
+	}
+	if strings.Join(names, ",") != strings.Join(want, ",") {
+		t.Fatalf("row members = %v, want %v", names, want)
+	}
+}
+
+// TestStatusByCardNeverObservedIsUnknown is A-3: a card with no observation
+// reports the UNKNOWN shape, not a timestamp and not a substituted clock value.
+func TestStatusByCardNeverObservedIsUnknown(t *testing.T) {
+	deps := byCardDeps(map[string]string{
+		"draft-1.yaml": byCardFactYAML(byCardFactCard{
+			ID: "draft-1", Name: "fresh-draft", State: "draft",
+			HourlyRate: "0.10", RateSource: "manual",
+		}),
+	})
+	stdout, err := runStatusDirect(t, deps, &watchFakeRunner{}, "--json", "--by-card")
+	if err != nil {
+		t.Fatalf("status --by-card --json: %v; stdout=%q", err, stdout)
+	}
+	rows := decodeByCardFactRows(t, stdout)
+	if len(rows) != 1 {
+		t.Fatalf("rows = %d, want 1", len(rows))
+	}
+	if rows[0].LastObservedAt != "unknown" {
+		t.Fatalf("last_observed_at = %q, want the literal unknown", rows[0].LastObservedAt)
+	}
+	if _, parseErr := time.Parse(time.RFC3339, rows[0].LastObservedAt); parseErr == nil {
+		t.Fatalf("last_observed_at %q parses as a timestamp; a never-observed card must not carry one", rows[0].LastObservedAt)
+	}
+	if rows[0].Next.Code == "" || len(rows[0].Next.Files) != 1 || rows[0].Next.Files[0] != rows[0].Path {
+		t.Fatalf("never-observed row next = %+v, want advice naming its own path", rows[0].Next)
+	}
+}
+
+// TestStatusByCardRowsPathSortedAndStable proves the row count and order do not
+// depend on the store's listing order: three cards, two runs, both path-sorted
+// and identical to each other.
+func TestStatusByCardRowsPathSortedAndStable(t *testing.T) {
+	cards := map[string]string{
+		"mike.yaml":  byCardFactYAML(byCardFactCard{ID: "mike", Name: "mike", State: "active", HourlyRate: "0.10", RateSource: "manual"}),
+		"zulu.yaml":  byCardFactYAML(byCardFactCard{ID: "zulu", Name: "zulu", State: "active", HourlyRate: "0.10", RateSource: "manual"}),
+		"alpha.yaml": byCardFactYAML(byCardFactCard{ID: "alpha", Name: "alpha", State: "active", HourlyRate: "0.10", RateSource: "manual"}),
+	}
+	var previous []string
+	for run := 0; run < 2; run++ {
+		deps := byCardDeps(cards)
+		stdout, err := runStatusDirect(t, deps, &watchFakeRunner{}, "--json", "--by-card")
+		if err != nil {
+			t.Fatalf("run %d: status --by-card --json: %v; stdout=%q", run, err, stdout)
+		}
+		rows := decodeByCardFactRows(t, stdout)
+		if len(rows) != 3 {
+			t.Fatalf("run %d rows = %d, want 3", run, len(rows))
+		}
+		paths := make([]string, 0, len(rows))
+		for _, row := range rows {
+			paths = append(paths, row.Path)
+		}
+		want := []string{"machines/alpha.yaml", "machines/mike.yaml", "machines/zulu.yaml"}
+		if strings.Join(paths, ",") != strings.Join(want, ",") {
+			t.Fatalf("run %d paths = %v, want path-sorted %v", run, paths, want)
+		}
+		if run > 0 && strings.Join(paths, ",") != strings.Join(previous, ",") {
+			t.Fatalf("row order moved between runs: %v then %v", previous, paths)
+		}
+		previous = paths
+	}
+}

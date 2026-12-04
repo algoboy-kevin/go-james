@@ -151,17 +151,23 @@ type sampleNextAction struct {
 }
 
 // sampleStatusByCardRow mirrors internal/cmd.statusByCardRow's JSON shape: the
-// per-card facts one row of the "status by-card" envelope carries.
+// per-card facts one row of the "status by-card" envelope carries. The four
+// members after findings are additive (JMS-89, R34.1): name, the card's own
+// mismatches, the advice that card alone needs and its newest observation.
 type sampleStatusByCardRow struct {
-	Card     string           `json:"card"`
-	Path     string           `json:"path"`
-	Adapter  string           `json:"adapter"`
-	Account  string           `json:"account"`
-	Region   string           `json:"region"`
-	State    string           `json:"state"`
-	PerDay   string           `json:"per_day"`
-	Stale    bool             `json:"stale"`
-	Findings []output.Finding `json:"findings"`
+	Card           string           `json:"card"`
+	Path           string           `json:"path"`
+	Adapter        string           `json:"adapter"`
+	Account        string           `json:"account"`
+	Region         string           `json:"region"`
+	State          string           `json:"state"`
+	PerDay         string           `json:"per_day"`
+	Stale          bool             `json:"stale"`
+	Findings       []output.Finding `json:"findings"`
+	Name           string           `json:"name"`
+	Mismatches     []string         `json:"mismatches"`
+	Next           sampleNextAction `json:"next"`
+	LastObservedAt string           `json:"last_observed_at"`
 }
 
 // sampleCard mirrors internal/cmd.showCard's local JSON projection: a Go-name
@@ -449,7 +455,11 @@ func contractSamples() []sampleCase {
 					Card: "fixture", Path: "fixture.yaml", Adapter: "aws",
 					Account: "fixture-profile", Region: "us-east-1",
 					State: "active", PerDay: "2.40",
-					Findings: []output.Finding{},
+					Findings:       []output.Finding{},
+					Name:           "fixture",
+					Mismatches:     []string{},
+					Next:           sampleNextActionValue(),
+					LastObservedAt: "2026-01-02T03:04:05Z",
 				}}},
 				{Name: "findings", Value: []output.Finding{}},
 				{Name: "next", Value: sampleNextActionValue()},

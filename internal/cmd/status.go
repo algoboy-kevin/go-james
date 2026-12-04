@@ -274,24 +274,47 @@ func newDerivedJSON(section status.DerivedSection) derivedJSON {
 }
 
 // statusByCardRow is one card's named facts on the "status by-card" wire. A
-// card with no scope carries empty account and region: the location is UNKNOWN
-// and no default is invented for it.
+// card with no scope carries empty account and region, a card with no name
+// carries an empty name, and a card never observed carries the literal
+// "unknown" in last_observed_at: the location, the name and the observation
+// are UNKNOWN and no default is invented for them.
+//
+// The four R34.1 members are additive: name, the card's own mismatches, the
+// advice this card alone needs, and its newest observation. Next is chosen from
+// the card's own dashboard and derived findings — the values status.Build and
+// the derived section already computed for the text surface — so a script can
+// answer "what does this card need next" without reading the envelope-level
+// advice, which is chosen across the whole store.
 type statusByCardRow struct {
-	Card     string          `json:"card"`
-	Path     string          `json:"path"`
-	Adapter  string          `json:"adapter"`
-	Account  string          `json:"account"`
-	Region   string          `json:"region"`
-	State    string          `json:"state"`
-	PerDay   string          `json:"per_day"`
-	Stale    bool            `json:"stale"`
-	Findings []model.Finding `json:"findings"`
+	Card           string          `json:"card"`
+	Path           string          `json:"path"`
+	Adapter        string          `json:"adapter"`
+	Account        string          `json:"account"`
+	Region         string          `json:"region"`
+	State          string          `json:"state"`
+	PerDay         string          `json:"per_day"`
+	Stale          bool            `json:"stale"`
+	Findings       []model.Finding `json:"findings"`
+	Name           string          `json:"name"`
+	Mismatches     []string        `json:"mismatches"`
+	Next           next.Action     `json:"next"`
+	LastObservedAt string          `json:"last_observed_at"`
 }
+
+// lastObservedUnknown is the wire spelling for a card with no truthful observe
+// timestamp. It is the same lower-case shape show prints for the same fact; the
+// upstream value there is status.LastObservation, never a substituted clock.
+const lastObservedUnknown = "unknown"
 
 // statusByCardRows joins the selected cards with the dashboard and derived
 // values already computed for them. It reads nothing and adds no fact that was
 // not derived above; rows are path-sorted so the output is stable regardless of
 // the store's listing order.
+//
+// A row's next is next.Next over that card's own dashboard and derived
+// findings, so the per-card advice follows the same fixed priority table as the
+// envelope's. A row's mismatches are the declared/observed fields the dashboard
+// already flagged for that card, never a re-read of the card.
 func statusByCardRows(selected []status.Card, dashboard status.Dashboard, derived []status.DerivedSection) []statusByCardRow {
 	perDay := make(map[string]string, len(dashboard.Costs))
 	findings := make(map[string][]model.Finding, len(selected))
@@ -304,6 +327,29 @@ func statusByCardRows(selected []status.Card, dashboard status.Dashboard, derive
 	for _, section := range derived {
 		findings[section.Card] = append(findings[section.Card], section.Findings...)
 	}
+	// cardFindings is the per-card view of the dashboard's own findings (cost,
+	// stale, mismatch) plus the derived section's. It is the input to per-card
+	// next; the row's findings member keeps exactly its previous members.
+	cardFindings := make(map[string][]model.Finding, len(selected))
+	for _, f := range dashboard.Findings {
+		if f.Card != "" {
+			cardFindings[f.Card] = append(cardFindings[f.Card], f)
+		}
+	}
+	for _, section := range derived {
+		cardFindings[section.Card] = append(cardFindings[section.Card], section.Findings...)
+	}
+	mismatchFields := make(map[string][]string, len(dashboard.Mismatches))
+	for _, f := range dashboard.Findings {
+		if f.Code != status.MismatchCode || f.Card == "" {
+			continue
+		}
+		field := f.Field
+		if field == "" {
+			field = status.MismatchCode
+		}
+		mismatchFields[f.Card] = append(mismatchFields[f.Card], field)
+	}
 	stale := make(map[string]bool, len(dashboard.Stale))
 	for _, path := range dashboard.Stale {
 		stale[path] = true
@@ -311,14 +357,22 @@ func statusByCardRows(selected []status.Card, dashboard status.Dashboard, derive
 
 	rows := make([]statusByCardRow, 0, len(selected))
 	for _, item := range selected {
+		lastObserved := status.LastObservation(item.Card)
+		if lastObserved == "" {
+			lastObserved = lastObservedUnknown
+		}
 		row := statusByCardRow{
-			Card:     item.Card.ID,
-			Path:     item.Path,
-			Adapter:  item.Card.Adapter,
-			State:    item.Card.Observed.State,
-			PerDay:   perDay[item.Path],
-			Stale:    stale[item.Path],
-			Findings: append([]model.Finding{}, findings[item.Path]...),
+			Card:           item.Card.ID,
+			Path:           item.Path,
+			Adapter:        item.Card.Adapter,
+			State:          item.Card.Observed.State,
+			PerDay:         perDay[item.Path],
+			Stale:          stale[item.Path],
+			Findings:       append([]model.Finding{}, findings[item.Path]...),
+			Name:           item.Card.Name,
+			Mismatches:     append([]string{}, mismatchFields[item.Path]...),
+			Next:           next.Next(next.Input{Findings: cardFindings[item.Path], Cards: []string{item.Path}}),
+			LastObservedAt: lastObserved,
 		}
 		if item.Card.Scope != nil {
 			row.Account = item.Card.Scope.Account
