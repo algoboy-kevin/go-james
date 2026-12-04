@@ -1,0 +1,79 @@
+id: "R38"
+title: "a card records every workload it runs, keyed by name"
+statement: "A card shall be able to store one version per workload under `observed.workloads` (a list of `{name, version}`) and one expectation per workload under `declared.desired_builds` (a map), each writable one key at a time by its owning verb; it shall refuse to hold both a scalar build and a workload list, shall report a desired-but-unobserved workload as `workload_absent`, and shall report one mismatch finding per drifted workload that names it."
+rationale: "go-james#109: the planned EC2 runs the gms and gmd engines alongside grafana and prometheus. `running_build` is a scalar and the mismatch gate is one equality, so carding that host records one version and loses three — a `check` that cannot see grafana drift reports a healthy host. The name is the key because it is the vocabulary `watch.services` already uses."
+priority: should
+phase: "1.4.0"
+state: approved
+features: ["F14"]
+needs: []
+blocked: false
+criteria:
+  - id: "R38.1"
+    text: "`observe <card> workloads.<name>=<version>` writes or replaces that one entry and leaves the other entries and their order untouched"
+    state: not_run
+    evidence_level: integration
+  - id: "R38.2"
+    text: "an empty value removes that one entry and clearing the last entry removes the member entirely"
+    state: not_run
+    evidence_level: integration
+  - id: "R38.3"
+    text: "`set <card> desired_builds.<name>=<version>` writes the per-workload expectation and an empty value removes it"
+    state: not_run
+    evidence_level: integration
+  - id: "R38.4"
+    text: "a card cannot carry both `running_build` and `workloads`, or both `desired_build` and `desired_builds`: the write is refused with `workloads_conflict` and `validate` reports it"
+    state: not_run
+    evidence_level: integration
+  - id: "R38.5"
+    text: "`check` reports `workload_absent` for a desired workload that has no observation"
+    state: not_run
+    evidence_level: integration
+  - id: "R38.6"
+    text: "a drifted workload is one `build_mismatch` finding whose field names the workload key"
+    state: not_run
+    evidence_level: integration
+  - id: "R38.7"
+    text: "a workload name outside `^[a-z0-9][a-z0-9_-]*$` is refused with `workload_name_invalid` and a duplicate name is refused with `workload_name_duplicate`"
+    state: not_run
+    evidence_level: unit
+  - id: "R38.8"
+    text: "a card with neither member renders and prints byte-identically to a v1.3.0 card"
+    state: not_run
+    evidence_level: unit
+body: |
+  ## Acceptance
+
+  One host card carries four workloads (`gms`, `gmd`, `grafana`, `prometheus`), one observation
+  per key, one expectation per key; a drifted key produces one finding naming it; a desired key
+  with no observation produces `workload_absent`; the scalar build and the list cannot coexist.
+
+  ## Why the name is the key
+
+  Not the container (four workloads may share one), not the mount (a v0.1 concept the re-scope
+  dropped). `watch.services` already names these processes, so liveness and versions refer to the
+  same words and a reader does not have to learn a second vocabulary.
+
+  ## Why `version` and not `build`
+
+  The member has to hold `v0.1.2-dev-aff9ff8` for a first-party engine and `11.2.0` for grafana.
+  `build` already means the scalar `running_build`; `tag` is a git word a third-party semver does
+  not obey.
+
+  ## Migration
+
+  Existing cards keep `running_build` and carry no `workloads`; a card with neither renders
+  exactly as v1.3.0 did (S9 §1). No rewrite, no backfill: an owner who wants per-workload truth
+  observes it.
+
+  ## Boundaries
+
+  No ports (grafana 3000 / prometheus 9090 have nowhere to live — `declared.port` is the SSH
+  port, filed separately if wanted), no fleet-tile rendering (R37 is the row; the viewer is
+  hermes-ops#16), no container identity, and no change to the `watch` block (go-james#81).
+
+  ## Relationship to R26
+
+  R26's mismatch rule is unchanged for a single-workload card: no expectation and no observation
+  are not mismatches. R38 only adds the per-key form and the absent case; `build_mismatch` keeps
+  one code and gains a field that names the workload.
