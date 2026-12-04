@@ -4,16 +4,33 @@ All notable changes to `go-james`. Versions follow semantic versioning; the
 version a binary reports comes from the build (`-ldflags -X` or the module
 version), never from a constant in the source.
 
-## v1.4.0 — features (unreleased)
+## v1.4.0 — features (2026-12-04)
 
 Two requirements (R37, R38) delivered as wave 20. A card can record one version per workload, keyed
 by workload name, and every `list --json` row carries the machine's `size` and `specs`. Both changes
 are additive: `schema` stays `1` and no v1.3.0 reader changes.
 
-**Gates at the cut.** Not cut yet. This section lands on the wave PR before the wave gate runs; the
-release PR that merges wave 20 into `development` carries the `david gate --phase 1.4.0` result and
-the binary acceptance. No tag, no version constant and no release workflow change is part of this
-section.
+**Gates at the cut.** `development` at `ba0e0e2` (wave 20, PRs #111 and #112): `gofmt -l .` empty,
+`go vet ./...` and `go build ./...` clean, `GOFLAGS=-mod=readonly go test -p 1 -count=1 ./...` green,
+`david validate` 64 files / 0 problems, `david check` 0 errors / 7 warnings (the frozen `AGENTS.md`
+and guide warnings plus the five pre-existing `evidence_level_low` ones), `david gate --phase 1.4.0`
+**accepted**, R37.1–R37.4 and R38.1–R38.8 passed with quoted lines. Both required CI checks and the
+acceptance-gate job concluded pass on #111 and on #112 before each merged.
+
+**Binary acceptance** on `make release VERSION=v1.4.0` against a throwaway `HOME`: `james v1.4.0`;
+`new` wrote neither new member; `observe <card> workloads.gms=…` and `workloads.gmd=…` each wrote one
+entry; `observe <card> size=t4g.large` and `specs="2 vCPU / 7802 MiB"` reached the `list --json` row
+verbatim; `set <card> desired_builds.gms=v0.2.0` wrote the map and `set … desired_builds.gms=` removed
+it; `show --json` carried `desired_builds` and `workloads`; `check` reported one `mismatch` on
+`observed.workloads.gms.version` and `workload_absent` for a declared-but-unobserved workload;
+`observe running_build=…` on a card with workloads was refused `workloads_conflict`; `validate`
+reported no findings.
+
+**Two defects the acceptance run found, both fixed in the wave:** `set <card> desired_builds.gms=`
+died in the usage refusal, so S9 §4's clearing write was unreachable (`keyedClear`, #111); and
+`show --json` did not project the two new members at all, because `show` builds a hand-written
+projection (`showDeclared`/`showObserved`) rather than encoding the model (#112). Both now have
+tests, and both would have been invisible to the unit suite alone.
 
 ### Features
 
