@@ -1,0 +1,47 @@
+id: "R53"
+title: "permissions can be asked before anything is planned"
+statement: "When the operator asks for a card's permissions, the system shall run the permission probe set for that card's adapter and region and print one line per required action with its verdict, without requiring an observed provider id, without minting a plan id, and without changing the card."
+rationale: "The only way to learn a account's permissions on v1.6.0 is to plan a real verb, and `planFor` refuses `PLAN.NO_PROVIDER_ID` (start.go:452) before it reaches the probe (:455) - so a draft card cannot answer the question that decides whether launching is even possible. The operator hand-probed three IAM actions with ad-hoc `aws` calls instead. The probe table already exists (S10); this requirement exposes it before the first plan."
+priority: must
+phase: "1.7.0"
+state: approved
+features: ["F25"]
+needs: []
+blocked: false
+criteria:
+  - id: "R53.1"
+    text: "`james preflight <card>` on a draft card prints one line per required action with OK, MISSING or PARTIAL and the action plus scope"
+    state: not_run
+    evidence_level: none
+  - id: "R53.2"
+    text: "exit 0 when every verdict is OK or PARTIAL, non-zero when any is MISSING"
+    state: not_run
+    evidence_level: none
+  - id: "R53.3"
+    text: "the codes are the ones `plan` produces (`POLICY.MISSING`, `POLICY.PARTIAL`, `CAPABILITY.NOT_SUPPORTED`), not a new vocabulary"
+    state: not_run
+    evidence_level: none
+  - id: "R53.4"
+    text: "no plan id is minted and the card file is byte-identical after the run (proven by a hash comparison)"
+    state: not_run
+    evidence_level: none
+  - id: "R53.5"
+    text: "`--json` carries the same verdicts as one envelope"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Statement
+
+  When the operator asks for a card's permissions, the system shall run the permission probe set for that card's adapter and region and print one line per required action with its verdict, without requiring an observed provider id, without minting a plan id, and without changing the card.
+
+  ## Rationale
+
+  The only way to learn a account's permissions on v1.6.0 is to plan a real verb, and `planFor` refuses `PLAN.NO_PROVIDER_ID` (start.go:452) before it reaches the probe (:455) - so a draft card cannot answer the question that decides whether launching is even possible. The operator hand-probed three IAM actions with ad-hoc `aws` calls instead. The probe table already exists (S10); this requirement exposes it before the first plan.
+
+  ## Acceptance
+
+  - `james preflight <card>` on a draft card prints one line per required action with OK, MISSING or PARTIAL and the action plus scope
+  - exit 0 when every verdict is OK or PARTIAL, non-zero when any is MISSING
+  - the codes are the ones `plan` produces (`POLICY.MISSING`, `POLICY.PARTIAL`, `CAPABILITY.NOT_SUPPORTED`), not a new vocabulary
+  - no plan id is minted and the card file is byte-identical after the run (proven by a hash comparison)
+  - `--json` carries the same verdicts as one envelope

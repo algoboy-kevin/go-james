@@ -1,0 +1,42 @@
+id: "R54"
+title: "the adapter surface states what it supports and what it would need"
+statement: "When the operator asks about an adapter, the system shall print the verbs it supports, the verbs it does not implement, and the provider actions each implemented verb requires, all derived from the tables the CLI already uses."
+rationale: "`james adapters aws` on v1.6.0 ignores its argument and prints `aws: --account --region --how --plan --yes` - flags, not capabilities. Answering does james support create, and what would it need required grepping `RunInstances` across the source, although both facts are already tables in the binary (`gates.UnimplementedVerbs()`, the S10 permission table)."
+priority: should
+phase: "1.7.0"
+state: approved
+features: ["F25"]
+needs: []
+blocked: false
+criteria:
+  - id: "R54.1"
+    text: "`james adapters aws` lists the implemented verbs and marks the unimplemented ones as not implemented"
+    state: not_run
+    evidence_level: none
+  - id: "R54.2"
+    text: "the not-implemented list is read from the same table that produces `CAPABILITY.NOT_SUPPORTED`, asserted by a test that extends the table and sees the output change"
+    state: not_run
+    evidence_level: none
+  - id: "R54.3"
+    text: "`james adapters aws --json` is machine-readable and carries the per-verb action list"
+    state: not_run
+    evidence_level: none
+  - id: "R54.4"
+    text: "the per-verb action list matches the S10 permission table for every implemented verb"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Statement
+
+  When the operator asks about an adapter, the system shall print the verbs it supports, the verbs it does not implement, and the provider actions each implemented verb requires, all derived from the tables the CLI already uses.
+
+  ## Rationale
+
+  `james adapters aws` on v1.6.0 ignores its argument and prints `aws: --account --region --how --plan --yes` - flags, not capabilities. Answering does james support create, and what would it need required grepping `RunInstances` across the source, although both facts are already tables in the binary (`gates.UnimplementedVerbs()`, the S10 permission table).
+
+  ## Acceptance
+
+  - `james adapters aws` lists the implemented verbs and marks the unimplemented ones as not implemented
+  - the not-implemented list is read from the same table that produces `CAPABILITY.NOT_SUPPORTED`, asserted by a test that extends the table and sees the output change
+  - `james adapters aws --json` is machine-readable and carries the per-verb action list
+  - the per-verb action list matches the S10 permission table for every implemented verb

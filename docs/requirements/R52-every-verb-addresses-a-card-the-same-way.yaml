@@ -1,0 +1,42 @@
+id: "R52"
+title: "every verb addresses a card the same way"
+statement: "When a verb takes a card reference, the system shall accept the card id, name, file name, stem or store-relative path exactly as `new`, `list` and `show` do, and `set` and `observe` shall accept several `field=value` assignments in one invocation, applied all-or-nothing."
+rationale: "Filling one card on v1.6.0 took seven invocations (`purpose`, `keep`, `key_pointer`, `login_user`, `port`, `storage_gb`, `volume_type`), each spelling a path the read verbs would have accepted as an id. A batch that half-applies is worse than none, so the write is atomic: any unknown field refuses the whole call. v1.6.1 fixes only the working-directory half (R49); the addresses and the batch are new behaviour and belong here."
+priority: must
+phase: "1.7.0"
+state: approved
+features: ["F24"]
+needs: []
+blocked: false
+criteria:
+  - id: "R52.1"
+    text: "`set <id> storage_gb=10 volume_type=gp3` writes both fields in one invocation, addressed by card id"
+    state: not_run
+    evidence_level: none
+  - id: "R52.2"
+    text: "`set <id> purpose=recorder bogus_field=2` writes nothing, exits non-zero and names `bogus_field`"
+    state: not_run
+    evidence_level: none
+  - id: "R52.3"
+    text: "`observe <id> size=t4g.micro --how <command>` resolves the id the same way `set` does"
+    state: not_run
+    evidence_level: none
+  - id: "R52.4"
+    text: "`show <id>` and `list` output is unchanged by the new resolutions (no read drift)"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Statement
+
+  When a verb takes a card reference, the system shall accept the card id, name, file name, stem or store-relative path exactly as `new`, `list` and `show` do, and `set` and `observe` shall accept several `field=value` assignments in one invocation, applied all-or-nothing.
+
+  ## Rationale
+
+  Filling one card on v1.6.0 took seven invocations (`purpose`, `keep`, `key_pointer`, `login_user`, `port`, `storage_gb`, `volume_type`), each spelling a path the read verbs would have accepted as an id. A batch that half-applies is worse than none, so the write is atomic: any unknown field refuses the whole call. v1.6.1 fixes only the working-directory half (R49); the addresses and the batch are new behaviour and belong here.
+
+  ## Acceptance
+
+  - `set <id> storage_gb=10 volume_type=gp3` writes both fields in one invocation, addressed by card id
+  - `set <id> purpose=recorder bogus_field=2` writes nothing, exits non-zero and names `bogus_field`
+  - `observe <id> size=t4g.micro --how <command>` resolves the id the same way `set` does
+  - `show <id>` and `list` output is unchanged by the new resolutions (no read drift)

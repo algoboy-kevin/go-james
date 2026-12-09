@@ -1,0 +1,42 @@
+id: "R56"
+title: "the provisioning command is printed, not translated by hand"
+statement: "When the operator scaffolds a card, the system shall print the exact provider command that would create a matching instance - AMI resolved for the region, instance type, declared disk, key pair from `key_pointer`, and tags carrying the card id - so running it and then `sync` proposes adopting that instance into the same card."
+rationale: "The handoff from a draft card to a real machine is a translation exercise: the operator turns card fields into a console form by hand, and nothing connects the instance that comes back to the card that asked for it. Printing the command costs no new IAM action and no provider write, and it validates the parameter set before james ever runs a billed create - which is the scoped-down alternative to #117."
+priority: should
+phase: "1.7.0"
+state: approved
+features: ["F27"]
+needs: []
+blocked: false
+criteria:
+  - id: "R56.1"
+    text: "`james new` prints one runnable provider command with every input resolved, or refuses naming the input it could not resolve"
+    state: not_run
+    evidence_level: none
+  - id: "R56.2"
+    text: "the printed command carries the card id in its tags, and `sync` after running it proposes adopting that instance into that card rather than scaffolding a new one"
+    state: not_run
+    evidence_level: none
+  - id: "R56.3"
+    text: "james performs no provider write while printing: a fake runner asserts zero mutating calls"
+    state: not_run
+    evidence_level: none
+  - id: "R56.4"
+    text: "a card missing a required input (no `key_pointer`, no image for the region) prints no command and names the missing input"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Statement
+
+  When the operator scaffolds a card, the system shall print the exact provider command that would create a matching instance - AMI resolved for the region, instance type, declared disk, key pair from `key_pointer`, and tags carrying the card id - so running it and then `sync` proposes adopting that instance into the same card.
+
+  ## Rationale
+
+  The handoff from a draft card to a real machine is a translation exercise: the operator turns card fields into a console form by hand, and nothing connects the instance that comes back to the card that asked for it. Printing the command costs no new IAM action and no provider write, and it validates the parameter set before james ever runs a billed create - which is the scoped-down alternative to #117.
+
+  ## Acceptance
+
+  - `james new` prints one runnable provider command with every input resolved, or refuses naming the input it could not resolve
+  - the printed command carries the card id in its tags, and `sync` after running it proposes adopting that instance into that card rather than scaffolding a new one
+  - james performs no provider write while printing: a fake runner asserts zero mutating calls
+  - a card missing a required input (no `key_pointer`, no image for the region) prints no command and names the missing input
