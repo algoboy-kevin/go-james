@@ -147,14 +147,21 @@ func runCheck(c *cobra.Command, deps CheckDeps) error {
 			return &checkRefusal{Message: err.Error(), Fix: "check needs a readable ~/.james store"}
 		}
 	}
+	now := time.Now()
 	result := gates.Check(gates.Options{
 		Store:  deps.Store,
 		Config: deps.Config,
 		MaxAge: maxAge,
-		Now:    time.Now(),
+		Now:    now,
 		Strict: strict,
 		Prober: deps.Prober,
 	})
+	// R62.1/S21 §3: staleness is the one predicate, so `check` reports the same
+	// verdict as list, status and doctor -- a draft is never stale, and a bound
+	// card older than the window still is. The reconciliation runs before the
+	// exit code is taken, so a draft's withheld warning cannot turn a --strict
+	// run red either.
+	result.Findings = status.StaleFindings(result.Findings, status.ReadCards(checkStoreFiles(deps.Store)), maxAge, now)
 	code := gates.ExitCode(result)
 	// R50.5: strict price mode is a data-quality signal, not a broken card. The
 	// findings are appended after the exit code is taken, so strict prices can
@@ -233,6 +240,26 @@ func findingCount(n int, noun string) string {
 		return fmt.Sprintf("%d %s", n, noun)
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// checkStoreFiles reads every file the store lists into the map shape
+// status.ReadCards decodes. It is the byte view `check` already held through
+// fixturePriceFindings; the staleness reconciliation needs the same bytes so it
+// can ask the one predicate instead of trusting the finding it was given
+// (R62.1). An unreadable file is simply absent: the predicate keeps a finding
+// for a card it cannot decode.
+func checkStoreFiles(store CheckStore) map[string][]byte {
+	names, err := store.List()
+	if err != nil {
+		return nil
+	}
+	files := make(map[string][]byte, len(names))
+	for _, name := range names {
+		if data, err := store.Read(name); err == nil {
+			files[name] = data
+		}
+	}
+	return files
 }
 
 // fixturePriceFindings returns exactly one warning per card whose rendered cost
