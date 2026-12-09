@@ -18,7 +18,7 @@ criteria:
     text: "a successful billed apply appends an incarnation and the importer seeds the latest observed id"
     state: passed
     evidence_level: unit
-    evidence: '"func TestBilledApplyAppendsIncarnationOnNewProviderID(t *testing.T) {" -- internal/cmd/start_test.go:728'
+    evidence: '"func TestBilledApplyAppendsIncarnationOnNewProviderID(t *testing.T) {" -- internal/cmd/start_test.go:730'
 body: |
   ## Statement
 

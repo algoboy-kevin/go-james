@@ -416,11 +416,17 @@ func runList(c *cobra.Command, deps ReadDeps) error {
 
 // derivedCost is the single cost/day call for every read verb. It uses the
 // merged status rule, so list, show and status cannot disagree on a price.
+// R43/F16: the card's declared disk is part of the bill. No caller supplies a
+// volume price yet — S10 §1 names "pricing lookups" as the permission-gated
+// source — so a card that declares a disk renders per_day "?" until one does,
+// rather than an instance-only figure that omits it.
 func derivedCost(name string, card model.Card) status.Cost {
 	return status.CostPerDay(name, status.RateInput{
-		Source:  card.Declared.RateSource,
-		Hourly:  card.Declared.HourlyRate,
-		Monthly: card.Declared.MonthlyRate,
+		Source:     card.Declared.RateSource,
+		Hourly:     card.Declared.HourlyRate,
+		Monthly:    card.Declared.MonthlyRate,
+		StorageGB:  card.Declared.StorageGB,
+		VolumeType: card.Declared.VolumeType,
 	})
 }
 

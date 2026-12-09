@@ -3,8 +3,8 @@ title: "permission gaps are typed as policy or capability before a plan"
 statement: "When a plan is requested for a billed verb, the system shall error with `POLICY.MISSING` and mint no plan id for a permission the verb requires, shall warn with `POLICY.PARTIAL` and leave the field `unknown` for a permission that only fills an optional field, and shall error with `CAPABILITY.NOT_SUPPORTED` when the verb itself does not exist; `CAPABILITY.NOT_SUPPORTED` shall never be downgradable."
 rationale: "go-james#119: a plan is a billing contract, so james must not issue one it cannot honour. Today 'plan start refuses' and 'create does not exist' read identically to an operator, which sends them debugging IAM for a scope gap. `iam:SimulatePrincipalPolicy` is rejected as the probe because it needs its own permission and drifts from SCPs, boundaries and conditions; the real least-privilege call is the evidence."
 priority: must
-phase: "1.5.0"
-state: draft
+phase: "1.6.0"
+state: approved
 features: ["F15"]
 needs: []
 blocked: false

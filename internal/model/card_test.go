@@ -371,3 +371,71 @@ func TestIncompleteScopeRendersNoBlock(t *testing.T) {
 		})
 	}
 }
+
+// TestDiskLabelIsTheOneDiskRule is R43.1's rendering rule at the model
+// boundary: a declared size and type render as "10 GB gp3", a size with no type
+// keeps the size and claims no type, and an absent or non-positive size is not
+// a disk at all (never "0 GB").
+func TestDiskLabelIsTheOneDiskRule(t *testing.T) {
+	cases := []struct {
+		name       string
+		storageGB  int
+		volumeType string
+		want       string
+	}{
+		{"absent", 0, "", ""},
+		{"negative is not a size", -10, "gp3", ""},
+		{"size only", 10, "", "10 GB"},
+		{"size and type", 10, "gp3", "10 GB gp3"},
+		{"type is trimmed", 38, " gp3 ", "38 GB gp3"},
+		{"type without size claims nothing", 0, "gp3", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := model.DiskLabel(tc.storageGB, tc.volumeType); got != tc.want {
+				t.Errorf("DiskLabel(%d, %q) = %q, want %q", tc.storageGB, tc.volumeType, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestDeclaredDiskIsOptionalAndRoundTrips is R43.4 at the file boundary: a card
+// that declares a disk stores the pair and decodes it back, and a card that
+// declares none keeps the pre-R43 bytes (proven by
+// TestScopelessCardRendersByteIdenticalToV121, which this test extends with the
+// member's presence).
+func TestDeclaredDiskIsOptionalAndRoundTrips(t *testing.T) {
+	card := v121Card()
+	card.Declared.StorageGB = 10
+	card.Declared.VolumeType = "gp3"
+	front, err := yaml.Marshal(&card)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	text := string(front)
+	for _, want := range []string{"storage_gb: 10", "volume_type: gp3"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("declared disk did not render %q:\n%s", want, text)
+		}
+	}
+
+	document := append(append([]byte("---\n"), front...), []byte("---\n")...)
+	var decoded model.Card
+	if _, findings := yamlio.Decode("web-1.md", document, &decoded); len(findings) != 0 {
+		t.Fatalf("strict decode of a card with a declared disk found %+v", findings)
+	}
+	if decoded.Declared.StorageGB != 10 || decoded.Declared.VolumeType != "gp3" {
+		t.Errorf("decoded disk = %d/%q, want 10/gp3", decoded.Declared.StorageGB, decoded.Declared.VolumeType)
+	}
+
+	// The pair is optional: the same card without it renders neither member.
+	plain, err := yaml.Marshal(v121Card())
+	if err != nil {
+		t.Fatalf("marshal plain: %v", err)
+	}
+	for _, absent := range []string{"storage_gb", "volume_type"} {
+		if strings.Contains(string(plain), absent) {
+			t.Fatalf("a card that declares no disk rendered %q:\n%s", absent, plain)
+		}
+	}
+}

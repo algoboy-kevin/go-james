@@ -2,7 +2,7 @@
 id: S10
 title: "v1.5.0 permission preflight contract"
 summary: "Draft v1.5.0 contract: POLICY.MISSING, POLICY.PARTIAL and CAPABILITY.NOT_SUPPORTED — where each fires, how it is probed, and what an escape hatch stamps on the plan."
-state: draft
+state: approved
 requirements: ["R41"]
 needs: []
 paths: ["internal/cmd/plan.go", "internal/gates/", "internal/adapter/"]
@@ -51,9 +51,28 @@ matches the plan's `expires_at`, because policies change.
 `permissions: unverified` and requires an explicit `--yes`, so the ledger records the risk the
 operator accepted. `CAPABILITY.NOT_SUPPORTED` is never downgradable.
 
-### 6. Open decisions
+### 6. Rulings (owner-delegated, 2026-12-09)
 
-1. Whether `--best-effort` is per-verb or a global flag.
-2. The default probe TTL before a plan exists (the plan's `expires_at` governs afterwards).
-3. Which grants `james` is allowed to name in a fix line — the exact ARN shape per verb.
-4. Whether `check` runs the probe unconditionally or only when a card declares a billed intent.
+The four questions this draft opened are decided. The owner delegated them ("I trust your default
+decision") because the same person runs the tool, so the defaults below are the contract.
+
+1. **`--best-effort` is per-verb**, e.g. `plan start --best-effort`. A global flag would weaken
+   every verb at once from the root command, and the risk an operator accepts belongs to the one
+   plan they are minting.
+2. **No probe cache.** Every `plan` probes; after a plan exists its `expires_at` governs apply. The
+   probes are cheap, side-effect-free reads, and a cache that outlives the plan would turn a stale
+   "allowed" into a billing guarantee it never earned.
+3. **A fix line names the action only** (`ec2:StartInstances`), never an ARN. The probe proves the
+   permission, not the resource: an ARN we did not exercise is a scope claim we cannot verify, and
+   a verbatim ARN copied from a provider error binds the message to one provider's wording.
+4. **`check` probes only for a declared billed intent** — a card with an `observed.provider_id`, or
+   one whose state targets running/stopped. Unconditional probing would put a network dependency
+   into a tool that R19 guarantees runs without one at rest, and every `check` in CI would make AWS
+   calls.
+
+### 7. Consequences for the callers
+
+- `R41` may move to `approved` off this spec; the codes land in `internal/` when the implementation
+  card runs, so `grep -rn "POLICY\.|CAPABILITY\."` is still empty until then.
+- `R43` (disk) consumes ruling 4: `DescribeVolumes` absent is `POLICY.PARTIAL`, and its warning only
+  surfaces on a card that declares a billed intent.

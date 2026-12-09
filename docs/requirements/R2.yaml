@@ -13,7 +13,7 @@ criteria:
     text: "one machine is stored per file"
     state: passed
     evidence_level: unit
-    evidence: '"if len(plans) != 1 {" -- internal/cmd/new_test.go:167'
+    evidence: '"if len(plans) != 1 {" -- internal/cmd/new_test.go:168'
   - id: "R2.2"
     text: "declared fields are written only through `set`"
     state: passed

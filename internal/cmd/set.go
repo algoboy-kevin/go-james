@@ -474,6 +474,16 @@ func assignDeclared(card *model.Card, name, value string) *setProblem {
 					Fix:     "use a port from 1 to 65535",
 				}
 			}
+			// A declared disk is a positive size in GB (R43): 0 clears the
+			// declaration, and a negative size is refused before a card can
+			// hold a disk it cannot describe.
+			if name == "storage_gb" && n != 0 && !model.ValidStorageGB(n) {
+				return &setProblem{
+					Code:    model.StorageRangeCode,
+					Message: fmt.Sprintf("%q is not a positive disk size in GB for %q", value, name),
+					Fix:     "use a positive whole number of GB, or 0 to clear the declared disk",
+				}
+			}
 			field.SetInt(int64(n))
 		default:
 			return &setProblem{Code: "unsupported_field_type", Message: fmt.Sprintf("field %q has unsupported type %s", name, field.Kind()),
