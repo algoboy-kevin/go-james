@@ -45,7 +45,7 @@ func TestPriceMarkerNamesOnlyFixtureComponent(t *testing.T) {
 	}
 	card := fixtureCard()
 	if got, want := priceMarker(card, mixed),
-		" (storage: fixture price - run james catalog price-probe gp3 --region us-east-1)"; got != want {
+		" (storage: fixture price - run james catalog set-price gp3 --per-gb-month <rate> --region us-east-1)"; got != want {
 		t.Fatalf("mixed marker = %q, want %q", got, want)
 	}
 
@@ -54,7 +54,7 @@ func TestPriceMarkerNamesOnlyFixtureComponent(t *testing.T) {
 		status.ComponentStorage:  status.PriceSourceFixture,
 	}
 	if got, want := priceMarker(card, allFixture),
-		" (fixture price - run james catalog price-probe t4g.micro --region us-east-1)"; got != want {
+		" (fixture price - run james catalog set-price t4g.micro --hourly <rate> --region us-east-1)"; got != want {
 		t.Fatalf("all-fixture marker = %q, want %q", got, want)
 	}
 
@@ -86,7 +86,7 @@ func TestFixtureApplyRefusedAndDeltaUnknown(t *testing.T) {
 	if refusal.refusal.Code != FixturePriceApplyCode {
 		t.Fatalf("refusal code = %q, want %q", refusal.refusal.Code, FixturePriceApplyCode)
 	}
-	if !strings.Contains(refusal.refusal.Fix, "catalog price-probe t4g.micro --region us-east-1") {
+	if !strings.Contains(refusal.refusal.Fix, "catalog set-price t4g.micro --hourly <rate> --region us-east-1") {
 		t.Fatalf("fix = %q, want the probe command for the instance component", refusal.refusal.Fix)
 	}
 }
@@ -163,7 +163,7 @@ change_log: []
 	if findings[0].Code != PriceFixtureCode || findings[0].Severity != model.SeverityWarning {
 		t.Fatalf("finding = %+v, want a %s warning", findings[0], PriceFixtureCode)
 	}
-	if !strings.Contains(findings[0].Fix, "catalog price-probe") {
+	if !strings.Contains(findings[0].Fix, "catalog set-price") {
 		t.Fatalf("fix = %q, want the probe command", findings[0].Fix)
 	}
 }

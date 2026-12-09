@@ -149,7 +149,7 @@ func TestShowWhyPrintsPartsThatSumToTheDay(t *testing.T) {
 		"10 GB gp3",
 		"0.08/GB-month x 10 / 30 = 0.03",
 		"source: catalog (fixture)",
-		"james catalog price-probe gp3 --region us-east-1",
+		"james catalog set-price gp3 --per-gb-month <rate> --region us-east-1",
 		"unaccounted: none",
 	} {
 		if !strings.Contains(text, want) {
@@ -353,7 +353,7 @@ func TestShowCostWhyRendersOverlaySource(t *testing.T) {
 	if !strings.Contains(got, "source: catalog (overlay)") {
 		t.Fatalf("overlay part does not name its layer: %q", got)
 	}
-	if strings.Contains(got, "price-probe") {
+	if strings.Contains(got, "set-price") {
 		t.Fatalf("an overlay part must not carry a fixture repair command: %q", got)
 	}
 }

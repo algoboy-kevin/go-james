@@ -65,24 +65,58 @@ func IsClosedPriceSource(src PriceSource) bool {
 // a fixture: no source is only "unpriced", which renders "?" without a marker.
 func IsFixture(src PriceSource) bool { return src == PriceSourceFixture }
 
-// ClassifyCatalogSource maps a catalog price row's `source` string onto the
+// CatalogPriceSource is one stored spelling of a price source, paired with the
+// enum value it classifies to.
+type CatalogPriceSource struct {
+	Raw    string
+	Source PriceSource
+}
+
+// catalogPriceSources is the closed set of spellings ClassifyCatalogSource
+// accepts, and every one of them is produced by something this build ships:
+//
+//   - "synthetic-seed-fixture" is the embedded seed's row source;
+//   - "set-price" is what `catalog set-price` writes for a spec or a volume type;
+//   - "seed" and "user overlay" are what `catalog list`/`show` print for a row;
+//   - the four enum words are what every `price_source` surface prints, so a
+//     document may spell a row the way james spells it back.
+//
+// R60.3 removed "price-probe" and "api" from this set. v1.7.0 accepted both as
+// catalog row sources and nothing writes either: a provider read is recorded by
+// the card declaring `rate_source: api` (see instanceSource), never by a catalog
+// row. The probe enum value survives because that declared rate produces it.
+var catalogPriceSources = []CatalogPriceSource{
+	{Raw: "synthetic-seed-fixture", Source: PriceSourceFixture},
+	{Raw: "seed", Source: PriceSourceFixture},
+	{Raw: "fixture", Source: PriceSourceFixture},
+	{Raw: "set-price", Source: PriceSourceOverlay},
+	{Raw: "user overlay", Source: PriceSourceOverlay},
+	{Raw: "overlay", Source: PriceSourceOverlay},
+	{Raw: "probe", Source: PriceSourceProbe},
+	{Raw: "manual", Source: PriceSourceManual},
+}
+
+// CatalogPriceSources returns the accepted spellings in deterministic order. It
+// returns a copy, so no caller can edit the allow-list.
+func CatalogPriceSources() []CatalogPriceSource {
+	return append([]CatalogPriceSource(nil), catalogPriceSources...)
+}
+
+// ClassifyCatalogSource maps a price row's stored `source` string onto the
 // closed enum. It returns false for a string the enum does not hold, which is
 // what the R50.7 test fails on when the catalog grows a new source.
 //
 // The same words `catalog list` prints for a shipped versus overlay row
 // ("seed", "user overlay") are accepted beside the seed's own spelling
 // ("synthetic-seed-fixture") and the overlay writer's ("set-price"), so the
-// reader never has to know which layer spelled the row.
+// reader never has to know which layer spelled the row. A word no writer can
+// produce is not in the set: see catalogPriceSources.
 func ClassifyCatalogSource(raw string) (PriceSource, bool) {
-	switch strings.TrimSpace(raw) {
-	case "fixture", "seed", "synthetic-seed-fixture":
-		return PriceSourceFixture, true
-	case "probe", "price-probe", "api":
-		return PriceSourceProbe, true
-	case "overlay", "user overlay", "set-price":
-		return PriceSourceOverlay, true
-	case "manual":
-		return PriceSourceManual, true
+	word := strings.TrimSpace(raw)
+	for _, spelling := range catalogPriceSources {
+		if spelling.Raw == word {
+			return spelling.Source, true
+		}
 	}
 	return "", false
 }
