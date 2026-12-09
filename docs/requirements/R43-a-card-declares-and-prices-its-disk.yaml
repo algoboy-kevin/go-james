@@ -41,3 +41,15 @@ body: |
 
   No default disk (absent stays absent, never `0`). Additive only: `ContractVersion` stays 1, no
   reader breaks. The warn-vs-error split is R41's contract, not re-derived here.
+
+  ## Status after JMS-98 (2026-12-09)
+
+  - R43.1 and R43.4 are implemented and proven (declared pair set-owned, `show` renders `storage: 10 GB gp3`,
+    a card without a disk keeps the v1.4.0 key set byte for byte).
+  - R43.2's `?` branch is proven; its **priced branch is unreachable** — no verb supplies a per-GB volume
+    rate, measured on the built binary (10 GB gp3 → `cost/day: ?`). That input is R44.
+  - R43.3 is **deferred**: it needs `POLICY.PARTIAL`, which does not exist yet (R41 is approved as a
+    contract, S10, but no card has implemented the codes). It is gated on that implementation card.
+  - The observed `specs` string still reads `… / unspecified disk`: it is a stored observation copied
+    verbatim (R37/S9 §7), and rewriting it from a declared value would falsify what the provider
+    reported. The declared disk renders on its own line instead.
