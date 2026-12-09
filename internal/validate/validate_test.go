@@ -409,6 +409,42 @@ func TestConfigAccountMustBeAProfileName(t *testing.T) {
 	})
 }
 
+// TestPreflightObservationValidatesCleanly is the R41.5 half of the storage
+// card: an applied --best-effort plan stamps `permissions` and appends one
+// preflight observation. Neither is a field write, so validate accepts them;
+// the observation carries a command, not an owner.
+func TestPreflightObservationValidatesCleanly(t *testing.T) {
+	// An applied --best-effort plan stamps `permissions` and appends one
+	// preflight observation (R41.5). Neither is a field write, so validate
+	// must accept them: the observation carries a command, not an owner.
+	withEntry := strings.Replace(validCard, "change_log:", "permissions: unverified\nchange_log:", 1)
+	withEntry = strings.Replace(withEntry, `    at: "2026-12-01T00:00:00Z"`,
+		`    at: "2026-12-01T00:00:00Z"
+  - field: permissions
+    verb: preflight
+    how: "aws --profile prod --region us-east-1 ec2 start-instances --dry-run"
+    at: "2026-12-01T00:00:00Z"`, 1)
+
+	dir := t.TempDir()
+	path := write(t, dir, "aws-prod-01.md", withEntry)
+	if findings := validate.File(path); len(findings) != 0 {
+		t.Fatalf("findings = %+v, want none", findings)
+	}
+
+	// The entry is evidence: dropping its command is the one refusal.
+	withoutHow := strings.Replace(withEntry, `    how: "aws --profile prod --region us-east-1 ec2 start-instances --dry-run"`, "", 1)
+	path = write(t, dir, "aws-prod-01.md", withoutHow)
+	found := false
+	for _, f := range validate.File(path) {
+		if f.Code == "missing_how" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("a preflight entry without a command was accepted")
+	}
+}
+
 // TestScopeStorageValidatesCleanly is the v1.3.0 compatibility half of the
 // scope/incarnation storage card (JMS-77). A v1.2.1 card carries neither
 // member and must still yield zero findings; a card that carries both must

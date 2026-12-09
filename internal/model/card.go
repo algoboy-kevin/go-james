@@ -26,7 +26,15 @@ type Card struct {
 	Watch        *WatchConfig   // YAML "watch"; untagged in Go so the A4 ownership reflection test sees no unowned stored field
 	Scope        *Scope         // YAML "scope"; untagged for the same reason as Watch
 	Incarnations []Incarnation  // YAML "incarnations"; untagged for the same reason as Watch
-	ChangeLog    []Change       `yaml:"change_log"`
+	// Permissions is the preflight stamp (R41/S10): "unverified" when a
+	// --best-effort plan was applied, empty when every required permission was
+	// probed and allowed. It is declared intent recorded by the apply step,
+	// not a writable field, so it stays out of the A4 ownership table and is
+	// untagged for the same reason as Watch/Scope. The spellings of its values
+	// live in internal/gates (PermissionsVerified/PermissionsUnverified) so
+	// the gate and the card cannot disagree.
+	Permissions string
+	ChangeLog   []Change `yaml:"change_log"`
 }
 
 // Scope is where a card's machine lives: the account (provider profile or
@@ -106,13 +114,18 @@ func (c Card) MarshalYAML() (any, error) {
 		Watch        *WatchConfig   `yaml:"watch,omitempty"`
 		Scope        *Scope         `yaml:"scope,omitempty"`
 		Incarnations []Incarnation  `yaml:"incarnations,omitempty"`
-		ChangeLog    []Change       `yaml:"change_log"`
+		// Permissions is omitted when no preflight stamp was recorded, so a
+		// card that never ran a --best-effort apply renders byte-identically
+		// to the v1.5.0 writer (R41/S10).
+		Permissions string   `yaml:"permissions,omitempty"`
+		ChangeLog   []Change `yaml:"change_log"`
 	}
 	return cardYAML{
 		ID: c.ID, Name: c.Name, Adapter: c.Adapter,
 		Declared: c.Declared, Observed: c.Observed,
 		Watch: c.Watch, Scope: scope, Incarnations: c.Incarnations,
-		ChangeLog: c.ChangeLog,
+		Permissions: c.Permissions,
+		ChangeLog:   c.ChangeLog,
 	}, nil
 }
 
@@ -485,14 +498,24 @@ func WorkloadDuplicateFinding(path, name string) Finding {
 	}
 }
 
-// Change is one append-only entry in a card's change log. Verb is set or
-// observe; How is required for observe and names the command or API read. At
-// is a caller-supplied timestamp string: this pure model never reads a clock.
-// Value is deliberately absent so a log can never become a second truth or a
-// place to paste a credential (PRD §6 rule 5, A9).
+// Change is one append-only entry in a card's change log. Verb is set,
+// observe or preflight; How is required for observe and names the command or
+// API read. At is a caller-supplied timestamp string: this pure model never
+// reads a clock. Value is deliberately absent so a log can never become a
+// second truth or a place to paste a credential (PRD §6 rule 5, A9).
+//
+// A preflight entry records the permission probe a plan committed to (R41.5,
+// S10 §4): Field is "permissions", How is the exact least-privilege command,
+// and At is the plan's stamp, so the entry's lifetime is the plan's
+// expires_at. It is evidence, not a field write, so validate treats it as an
+// observation rather than a set/observe conflict.
 type Change struct {
 	Field string `yaml:"field"`
 	Verb  string `yaml:"verb"`
 	How   string `yaml:"how,omitempty"`
 	At    string `yaml:"at,omitempty"`
 }
+
+// PreflightVerb is the change_log verb of a permission probe (R41.5). It is
+// spelled once here so the plan gate, the schema enum and validate agree.
+const PreflightVerb = "preflight"

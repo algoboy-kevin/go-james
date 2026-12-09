@@ -29,6 +29,7 @@ import (
 	"github.com/algoboy-kevin/go-james/internal/gates"
 	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/output"
+	"github.com/algoboy-kevin/go-james/internal/status"
 )
 
 // planCommand is the envelope command and Registry key of the plan verb.
@@ -69,16 +70,25 @@ type planScope struct {
 }
 
 // planOperation maps the verb's first positional argument onto the billed
-// operation it derives a plan for. An unknown value is refused with the
-// existing stable code before a card is read or a provider is built.
+// operation it derives a plan for. A verb james does not implement is typed
+// CAPABILITY.NOT_SUPPORTED (R41.3): no grant would make it work, so the error
+// names a scope gap in james and carries no IAM hint. Any other unknown value
+// keeps the existing stable code and is refused before a card is read or a
+// provider is built.
 func planOperation(raw string) (string, error) {
-	switch strings.TrimSpace(raw) {
-	case adapter.StartOp:
-		return adapter.StartOp, nil
-	case adapter.StopOp:
-		return adapter.StopOp, nil
-	case adapter.DestroyOp:
-		return adapter.DestroyOp, nil
+	verb := strings.TrimSpace(raw)
+	switch verb {
+	case adapter.StartOp, adapter.StopOp, adapter.DestroyOp:
+		return verb, nil
+	}
+	if gates.IsUnimplementedVerb(verb) {
+		finding := gates.CapabilityFinding("", verb)
+		return "", refuse(adapter.Refusal{
+			Code:    finding.Code,
+			Field:   finding.Field,
+			Message: finding.Message,
+			Fix:     finding.Fix,
+		})
 	}
 	return "", refuse(adapter.Refusal{
 		Code:    adapter.UnknownOperationCode,
@@ -227,13 +237,65 @@ func planEnvelopeFields(op string, p *prepared, plan adapter.Plan, at string) []
 	}
 }
 
+// printPlan is the one text rendering of a plan, shared by the plan verb and
+// each billed verb's plan step, so both surfaces cannot drift. The first two
+// lines are the frozen spelling; the lines after them are the R41 preflight
+// facts: every warning (POLICY.PARTIAL, and a downgraded POLICY.MISSING), the
+// permissions stamp when a probe ran, and the storage and per_day figures the
+// probe did or did not fill. A denied disk probe leaves storage unknown and
+// per_day ? (R41.2), never an instance-only figure that omits the disk.
+func printPlan(c *cobra.Command, op string, p *prepared, plan adapter.Plan) {
+	out := c.OutOrStdout()
+	fmt.Fprintf(out, "%s plan %s: %s\n", op, plan.ID, plan.Summary)
+	fmt.Fprintf(out, "%s: 0 files written; apply with --yes --plan %s\n", op, plan.ID)
+	for _, f := range p.preflight {
+		fmt.Fprintf(out, "%s: %s [%s]: %s\n  fix: %s\n", f.Card, f.Field, f.Code, f.Message, f.Fix)
+	}
+	if p.permissions != "" {
+		fmt.Fprintf(out, "permissions: %s\n", p.permissions)
+	}
+	fmt.Fprintf(out, "storage: %s\n", p.storageLabel())
+	fmt.Fprintf(out, "per_day: %s\n", p.perDayLabel(op))
+}
+
+// storageLabel is the disk a reader sees on the plan: the card's declared disk
+// when the adapter could read one, and "unknown" when the optional
+// DescribeVolumes probe was denied. It never prints "0 GB".
+func (p *prepared) storageLabel() string {
+	if p.volumesUnknown {
+		return "unknown"
+	}
+	if label := model.DiskLabel(p.card.Declared.StorageGB, p.card.Declared.VolumeType); label != "" {
+		return label
+	}
+	return "unknown"
+}
+
+// perDayLabel is the plan's per-day figure from the one cost rule. A denied
+// disk probe makes it "?" because the total would understate a machine whose
+// disk cost is unproven (R43/F16, R41.2).
+func (p *prepared) perDayLabel(op string) string {
+	if p.volumesUnknown {
+		return status.Unknown
+	}
+	return derivedCost(planCardID(p), postChangeCard(op, p.card)).PerDay
+}
+
 // newPlanVerb is the production spelling registered on the root command.
 func newPlanVerb() *cobra.Command { return newPlanVerbWith(defaultActionDeps()) }
+
+// NewPlanVerbWithProber is the plan verb with the preflight seam injected, the
+// same shape as NewShowVerbWithRunner: production uses newPlanVerb, tests
+// drive a fake prober and touch no network. A nil prober runs no preflight.
+func NewPlanVerbWithProber(deps ActionDeps, prober gates.Prober) *cobra.Command {
+	deps.Prober = prober
+	return newPlanVerbWith(deps)
+}
 
 // newPlanVerbWith builds the plan command around injected side effects. The
 // positional card keeps the existing billed flow: the printed id is applied
 // with `james <verb> <card> --yes --plan <id>`, never by an id alone.
-// Without --json it prints the same two text lines the verb's plan step does,
+// Without --json it prints the same text lines the verb's plan step does,
 // so both surfaces derive one id and the text surface is byte-identical to it.
 func newPlanVerbWith(deps ActionDeps) *cobra.Command {
 	c := &cobra.Command{
@@ -245,6 +307,10 @@ func newPlanVerbWith(deps ActionDeps) *cobra.Command {
 	c.Flags().StringSlice(adapter.RegionFlag, nil, "cloud region or scope; repeatable")
 	c.Flags().String(adapter.HowFlag, "", "named command or API that observed the facts")
 	c.Flags().Bool("json", false, "print one versioned JSON envelope instead of the text plan")
+	// --best-effort is per verb (S10 §6 ruling 1): the risk belongs to this one
+	// plan. It downgrades POLICY.MISSING to a warning and stamps the plan
+	// permissions: unverified; it cannot reach CAPABILITY.NOT_SUPPORTED.
+	c.Flags().Bool(bestEffortFlag, false, "downgrade a POLICY.MISSING preflight to a warning; the plan is stamped permissions: unverified and still needs --yes")
 	c.RunE = func(c *cobra.Command, args []string) error {
 		op, err := planOperation(args[0])
 		if err != nil {
@@ -267,8 +333,7 @@ func newPlanVerbWith(deps ActionDeps) *cobra.Command {
 		if jsonOut {
 			return emitEnvelope(c, planCommand, true, nil, ExitOK, planEnvelopeFields(op, p, plan, deps.At)...)
 		}
-		fmt.Fprintf(c.OutOrStdout(), "%s plan %s: %s\n", op, plan.ID, plan.Summary)
-		fmt.Fprintf(c.OutOrStdout(), "%s: 0 files written; apply with --yes --plan %s\n", op, plan.ID)
+		printPlan(c, op, p, plan)
 		return nil
 	}
 	return c

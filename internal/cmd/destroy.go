@@ -91,8 +91,7 @@ func newDestroyVerbWith(deps ActionDeps) *cobra.Command {
 // is written until after the billed call has succeeded.
 func applyDestroy(c *cobra.Command, deps ActionDeps, p *prepared, f actionFlags, plan adapter.Plan) error {
 	if !f.yes && f.planID == "" {
-		fmt.Fprintf(c.OutOrStdout(), "%s plan %s: %s\n", adapter.DestroyOp, plan.ID, plan.Summary)
-		fmt.Fprintf(c.OutOrStdout(), "%s: 0 files written; apply with --yes --plan %s\n", adapter.DestroyOp, plan.ID)
+		printPlan(c, adapter.DestroyOp, p, plan)
 		return nil
 	}
 	// The apply step must record and validate the same source the printed plan
@@ -103,6 +102,17 @@ func applyDestroy(c *cobra.Command, deps ActionDeps, p *prepared, f actionFlags,
 	if finding := gates.PlanRequiredGate(p.name, adapter.DestroyOp, f.yes, f.planID); finding.Code != "" {
 		return refuse(adapter.Refusal{
 			Code: finding.Code, Field: "plan", Message: finding.Message, Fix: finding.Fix,
+		})
+	}
+	// A --best-effort destroy plan is stamped permissions: unverified; the
+	// operator must confirm the accepted risk with an explicit --yes, not just
+	// an id (R41.4).
+	if p.permissions == gates.PermissionsUnverified && !f.yes {
+		return refuse(adapter.Refusal{
+			Code:    gates.PermissionsUnverifiedCode,
+			Field:   "plan",
+			Message: "this plan was issued with --best-effort, so its permissions are unverified; applying it needs an explicit --yes",
+			Fix:     "re-run with --yes and the exact --plan <id> to accept the unverified permissions, or grant the action and re-plan",
 		})
 	}
 	opt := adapter.Options{
