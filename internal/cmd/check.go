@@ -187,11 +187,52 @@ func runCheck(c *cobra.Command, deps CheckDeps) error {
 		if result.Err != nil {
 			fmt.Fprintf(c.ErrOrStderr(), "james check: %v\n", result.Err)
 		}
-		if code == 0 {
-			fmt.Fprintf(c.OutOrStdout(), "check: no findings\n")
+		// The summary is rendered from the same slice the loop above walked and
+		// the envelope below carries, so the surfaces cannot disagree (R61). A
+		// run that could not complete prints no summary: a count over a partial
+		// pass would be a claim about a store check never finished reading.
+		if result.Err == nil {
+			fmt.Fprintln(c.OutOrStdout(), checkSummary(result.Findings))
 		}
 	}
 	return &exitStatus{code: code}
+}
+
+// checkSummary renders the human summary line from the exact finding slice the
+// text renderer printed (S21 §2, R61): "check: no findings" only for the empty
+// slice, otherwise the count of each severity. A run of one severity reads
+// "check: <n> warning(s)"; a mixed run reports the total with each severity so
+// no finding is folded into a count that hides its kind.
+func checkSummary(findings []model.Finding) string {
+	if len(findings) == 0 {
+		return "check: no findings"
+	}
+	errors, warnings := 0, 0
+	for _, f := range findings {
+		switch f.Severity {
+		case model.SeverityError:
+			errors++
+		case model.SeverityWarning:
+			warnings++
+		}
+	}
+	if warnings == len(findings) {
+		return "check: " + findingCount(warnings, "warning")
+	}
+	if errors == len(findings) {
+		return "check: " + findingCount(errors, "error")
+	}
+	return fmt.Sprintf("check: %d findings: %s, %s",
+		len(findings), findingCount(errors, "error"), findingCount(warnings, "warning"))
+}
+
+// findingCount spells "<n> <severity>" with the noun's plural. The total is
+// always len(findings), so a future severity cannot vanish from the summary.
+func findingCount(n int, noun string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, noun)
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // fixturePriceFindings returns exactly one warning per card whose rendered cost
