@@ -22,7 +22,9 @@ cost/day 0.29   (~8.74/month)
 ```
 3. **Unknowns.** A `?` total prints `missing: <field>` per missing input, and exits 0. A part whose rate exists but whose amount cannot be computed (no `size`) prints `missing: size`.
 4. **`--json`.** `show --json` gains a `cost` object: `{total, currency_day, parts:[{kind, rate, unit, amount, source}], missing:[...]}`. The existing `cost_per_day` key stays for compatibility.
-5. **Source vocabulary** is the catalog's own: `provider`, `user` (`set-price`), `fixture` (R50's marker). A fixture part renders `source: catalog (fixture)`.
+5. **Source vocabulary** is R50's enum, one word per part: `fixture | probe | overlay | manual`. A fixture
+   part renders `source: catalog (fixture)` followed by the fix command from S14 section 3, so the
+   breakdown and the one-line cost agree on both the taint and the remedy.
 6. **Agreement.** A test asserts `sum(parts.amount) == total` for every fixture card in `testdata`, and that the breakdown's total equals `list --json`'s `cost_per_day` for the same card.
 
 ## Open decisions

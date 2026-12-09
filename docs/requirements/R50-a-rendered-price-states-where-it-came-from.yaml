@@ -1,8 +1,8 @@
 id: "R50"
 title: "a rendered price states where it came from"
-statement: "When a rendered cost or unit price depends on a catalog entry whose source is not a provider read and not a user entry, the system shall mark that price as such wherever it renders, so a fixture number is never presented as an operational cost."
-rationale: "The embedded seed prices are `synthetic-seed-fixture` (verified in v1.6.0: t4g.micro us-east-1 0.0136/h, gp3 us-east-1 0.0800/GB-month). `catalog show` prints the source line, but `list`, `show` and `status` render the resulting day cost with no marker, so a card in a seeded region carries a fabricated cost that reads exactly like a real one. Same class as R41/R46: james must not claim what it did not measure."
-priority: should
+statement: "When a rendered cost, a cost delta or a fleet total depends on a catalog price that is neither a provider probe nor a user entry, the system shall mark the affected component wherever it renders, shall never let a fixture-backed figure authorise a billed action, and shall offer a strict mode that withholds such figures entirely."
+rationale: "The embedded seed is partly calibrated and nothing marks which rows are which: t4g.micro in us-east-1 seeds 0.0136/h against a real on-demand 0.0084/h (+62%), while gp3 seeds 0.0800/GB-month exactly. So a seeded day cost can be 60% high and render identically to a probed one. `catalog show` prints the source line, but `list`, `show`, `status` and the plan's cost delta render the amount with no provenance at all. Owner ruling 2026-12-09: keep the estimate and label it - a `?` would reuse the words for no-price-in-catalog for a different state and would remove the estimate exactly when a launch decision is made - but a fixture must never gate money, must not be summed into fleet totals silently, and must name the command that fixes it."
+priority: must
 phase: "1.7.0"
 state: approved
 features: ["F22"]
@@ -10,33 +10,50 @@ needs: []
 blocked: false
 criteria:
   - id: "R50.1"
-    text: "a day cost derived from any synthetic-fixture input renders with a marker in text and a `price_source` field in `--json`"
+    text: "each rendered cost component carries its own source from the catalog vocabulary `fixture | probe | overlay | manual`, and a mixed card names only the fixture-backed component (text) or keys it by name (`--json` `price_source` is an object, never a scalar)"
     state: not_run
     evidence_level: none
   - id: "R50.2"
-    text: "a cost whose inputs are all `set-price` or a provider read renders unmarked, byte-identical to v1.6.0"
+    text: "a `cost_delta` - the figure a plan shows before `--yes` - is `?` when any of its components is fixture-backed, and `--yes` is refused on that plan: a fixture informs, it never authorises money"
     state: not_run
     evidence_level: none
   - id: "R50.3"
-    text: "`catalog show <spec>` keeps printing one line per region with its source and date (unchanged)"
+    text: "`status` fleet totals sum only non-fixture cards and print the number excluded (`excluded: N fixture-priced`), so a wrong seed can never become the budget"
     state: not_run
     evidence_level: none
   - id: "R50.4"
-    text: "`check` raises a finding naming the card and the fixture input it used, so the marker is discoverable without reading every card"
+    text: "the text marker names the fix, not just the taint: `(storage: fixture price - run james catalog price-probe gp3 --region us-east-1)`"
+    state: not_run
+    evidence_level: none
+  - id: "R50.5"
+    text: "`--strict-prices` and `JAMES_PRICE_STRICT=1` withhold every fixture-backed figure (`?`), raise one `check` finding per affected card, and leave exit codes otherwise unchanged"
+    state: not_run
+    evidence_level: none
+  - id: "R50.6"
+    text: "a cost whose components are all `probe`, `overlay` or `manual` renders with no marker and no extra text beyond the `price_source` object"
+    state: not_run
+    evidence_level: none
+  - id: "R50.7"
+    text: "the source enum matches the vocabulary `james catalog list` already prints, asserted by a test that fails when the catalog grows a source the enum does not hold"
     state: not_run
     evidence_level: none
 body: |
   ## Statement
 
-  When a rendered cost or unit price depends on a catalog entry whose source is not a provider read and not a user entry, the system shall mark that price as such wherever it renders, so a fixture number is never presented as an operational cost.
+  When a rendered cost, a cost delta or a fleet total depends on a catalog price that is neither a provider probe nor a user entry, the system shall mark the affected component wherever it renders, shall never let a fixture-backed figure authorise a billed action, and shall offer a strict mode that withholds such figures entirely.
 
   ## Rationale
 
-  The embedded seed prices are `synthetic-seed-fixture` (verified in v1.6.0: t4g.micro us-east-1 0.0136/h, gp3 us-east-1 0.0800/GB-month). `catalog show` prints the source line, but `list`, `show` and `status` render the resulting day cost with no marker, so a card in a seeded region carries a fabricated cost that reads exactly like a real one. Same class as R41/R46: james must not claim what it did not measure.
+  The embedded seed is partly calibrated and nothing marks which rows are which: `t4g.micro` in us-east-1 seeds 0.0136/h against a real on-demand 0.0084/h (+62%), while `gp3` seeds 0.0800/GB-month exactly. A seeded day cost can be 60% high and render identically to a probed one.
+
+  Owner ruling 2026-12-09 keeps the estimate and labels it, with four constraints: mark per component (a card can mix an overlay instance with a fixture disk); a fixture never authorises money, so a fixture-backed `cost_delta` is `?`; fleet totals carry the taint; and the marker names the command that fixes it. Strict mode exists for scripts and CI.
 
   ## Acceptance
 
-  - a day cost derived from any synthetic-fixture input renders with a marker in text and a `price_source` field in `--json`
-  - a cost whose inputs are all `set-price` or a provider read renders unmarked, byte-identical to v1.6.0
-  - `catalog show <spec>` keeps printing one line per region with its source and date (unchanged)
-  - `check` raises a finding naming the card and the fixture input it used, so the marker is discoverable without reading every card
+  - each rendered cost component carries its own source from the catalog vocabulary `fixture | probe | overlay | manual`, and a mixed card names only the fixture-backed component (text) or keys it by name (`--json` `price_source` is an object, never a scalar)
+  - a `cost_delta` - the figure a plan shows before `--yes` - is `?` when any of its components is fixture-backed, and `--yes` is refused on that plan: a fixture informs, it never authorises money
+  - `status` fleet totals sum only non-fixture cards and print the number excluded (`excluded: N fixture-priced`), so a wrong seed can never become the budget
+  - the text marker names the fix, not just the taint: `(storage: fixture price - run james catalog price-probe gp3 --region us-east-1)`
+  - `--strict-prices` and `JAMES_PRICE_STRICT=1` withhold every fixture-backed figure (`?`), raise one `check` finding per affected card, and leave exit codes otherwise unchanged
+  - a cost whose components are all `probe`, `overlay` or `manual` renders with no marker and no extra text beyond the `price_source` object
+  - the source enum matches the vocabulary `james catalog list` already prints, asserted by a test that fails when the catalog grows a source the enum does not hold

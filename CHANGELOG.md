@@ -37,9 +37,14 @@ tag was ever created for it.
 - **JMS-103 / R49 / F21** — `set` and `observe` resolved a card path against `$PWD`, so
   `james set machines/<id>.yaml f=v` only worked with the shell inside `~/.james`. References resolve
   against the store root and may not escape `machines/`. Commit: pending.
-- **JMS-104 / R50 / F22** — the embedded seed prices are `synthetic-seed-fixture` and a day cost built on
-  them rendered exactly like a measured one. Text gains ` (fixture price)`, `--json` gains
-  `price_source`, and `check` warns per card. Commit: pending.
+- **JMS-104 / R50 / F22** — the seed is partly calibrated with nothing marking which rows are which
+  (`t4g.micro` us-east-1 seeds 0.0136/h against a real 0.0084/h, +62%; `gp3` is exact), and a day cost
+  built on it rendered identically to a probed one. Each component now carries its source from
+  `fixture | probe | overlay | manual`: text names the fixture-backed component and the `catalog
+  price-probe` command that fixes it, `--json` carries `price_source` as an object keyed by component,
+  a fixture-backed `cost_delta` is `?` and `--yes` is refused on it, `status` excludes fixture-priced
+  cards from fleet totals and says how many, and `--strict-prices` / `JAMES_PRICE_STRICT=1` withholds
+  every fixture figure for scripts and CI. Commit: pending.
 
 ### In scope not yet landed
 
