@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -17,11 +18,19 @@ import (
 	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/gates"
 	"github.com/algoboy-kevin/go-james/internal/ids"
+	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/output"
 	"github.com/algoboy-kevin/go-james/internal/runner"
+	"github.com/algoboy-kevin/go-james/internal/status"
+	"github.com/algoboy-kevin/go-james/internal/yamlio"
 )
 
 const checkName = "check"
+
+// PriceFixtureCode is the stable finding code strict price mode raises for a
+// card whose cost depends on a fixture (R50.5). It is a warning: a data-quality
+// signal, not a broken card, so it does not change the exit code by itself.
+const PriceFixtureCode = "price_fixture"
 
 // CheckStore is the read-only view the check command needs. It is the same
 // shape as store.Store, repeated here so the command can be registered from
@@ -147,6 +156,12 @@ func runCheck(c *cobra.Command, deps CheckDeps) error {
 		Prober: deps.Prober,
 	})
 	code := gates.ExitCode(result)
+	// R50.5: strict price mode is a data-quality signal, not a broken card. The
+	// findings are appended after the exit code is taken, so strict prices can
+	// never move it; a plain check of a fixture-priced store still exits 0.
+	if strictPrices(c) {
+		result.Findings = append(result.Findings, fixturePriceFindings(deps.Store)...)
+	}
 
 	if asJSON {
 		var refusal any
@@ -177,4 +192,45 @@ func runCheck(c *cobra.Command, deps CheckDeps) error {
 		}
 	}
 	return &exitStatus{code: code}
+}
+
+// fixturePriceFindings returns exactly one warning per card whose rendered cost
+// depends on a fixture price (R50.5). A card that is unpriced, or priced only
+// by a probe, an overlay or a manual entry, contributes nothing.
+func fixturePriceFindings(store CheckStore) []model.Finding {
+	names, err := store.List()
+	if err != nil {
+		return nil
+	}
+	sorted := append([]string(nil), names...)
+	sort.Strings(sorted)
+	findings := make([]model.Finding, 0)
+	for _, name := range sorted {
+		ext := strings.ToLower(filepath.Ext(name))
+		if ext != ".yaml" && ext != ".yml" {
+			continue
+		}
+		data, err := store.Read(name)
+		if err != nil {
+			continue
+		}
+		var card model.Card
+		if _, problems := yamlio.Decode(name, data, &card); len(problems) != 0 {
+			continue
+		}
+		cost := derivedCost(name, card)
+		if !status.AnyFixture(cost.Sources) {
+			continue
+		}
+		components := status.FixtureComponents(cost.Sources)
+		findings = append(findings, model.Finding{
+			Code:     PriceFixtureCode,
+			Severity: model.SeverityWarning,
+			Card:     name,
+			Field:    "price_source",
+			Message:  "cost/day depends on a fixture price for " + strings.Join(components, ", "),
+			Fix:      "run '" + priceProbeCommand(card, components[0]) + "' to record a real price",
+		})
+	}
+	return findings
 }

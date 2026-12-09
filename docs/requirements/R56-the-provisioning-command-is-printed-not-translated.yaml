@@ -11,20 +11,24 @@ blocked: false
 criteria:
   - id: "R56.1"
     text: "`james new` prints one runnable provider command with every input resolved, or refuses naming the input it could not resolve"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '""aws --profile default --region us-east-1 ec2 run-instances"," -- internal/cmd/new_provision_test.go:45'
+    evidence_level: integration
   - id: "R56.2"
     text: "the printed command carries the card id in its tags, and `sync` after running it proposes adopting that instance into that card rather than scaffolding a new one"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if !strings.Contains(stdout, "adopt provider_id -> "+testProviderID) {" -- internal/cmd/sync_adopt_test.go:69'
+    evidence_level: integration
   - id: "R56.3"
     text: "james performs no provider write while printing: a fake runner asserts zero mutating calls"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"t.Fatalf("new started a provider command (%v): %q", statErr, raw)" -- internal/cmd/new_provision_test.go:223'
+    evidence_level: unit
   - id: "R56.4"
     text: "a card missing a required input (no `key_pointer`, no image for the region) prints no command and names the missing input"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '""missing: key_pointer"," -- internal/cmd/new_provision_test.go:104'
+    evidence_level: integration
 body: |
   ## Statement
 

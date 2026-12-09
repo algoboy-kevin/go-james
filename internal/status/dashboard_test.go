@@ -34,6 +34,7 @@ declared:
 observed:
   state: %s
   running_build: %s
+  provider_id: i-fixture
 change_log:
   - field: state
     verb: observe
@@ -169,7 +170,7 @@ func TestPricedCostRowOmitsFinding(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal priced row: %v", err)
 	}
-	if want := `{"card":"machines/priced.yaml","per_day":"2.40"}`; string(raw) != want {
+	if want := `{"card":"machines/priced.yaml","per_day":"2.40","price_source":{"instance":"manual"}}`; string(raw) != want {
 		t.Fatalf("priced row JSON = %s, want %s", raw, want)
 	}
 	rows, err := json.Marshal(dash.Costs)

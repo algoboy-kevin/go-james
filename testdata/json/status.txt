@@ -1,1 +1,1 @@
-schema=1 command=status ok=true fields=total,counts,costs,stale,mismatches,findings,derived_findings,next,derived
+schema=1 command=status ok=true fields=total,counts,costs,cost_total,excluded_fixture,stale,mismatches,findings,derived_findings,next,derived

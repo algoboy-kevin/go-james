@@ -6,7 +6,7 @@ state: planned
 needs: []
 optional_needs: []
 specs: ["S19"]
-requirements: ["R56"]
+requirements: ["R56", "R57"]
 paths: ["internal/cmd/new.go", "internal/adapter", "internal/catalog"]
 blocked: false
 body: "v1.7.0: the cheapest half of a create verb - print the exact command, with the card id in its tags, that the operator can run and adopt."

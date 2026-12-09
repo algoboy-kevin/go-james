@@ -11,24 +11,29 @@ blocked: false
 criteria:
   - id: "R51.1"
     text: "a card with no `observed.provider_id` renders `state: draft` in `list`, `show` and `status`, and is not counted as stale"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"t.Fatalf("list state = %q, want %q", rows[0].State, model.StateDraft)" -- internal/cmd/draft_test.go:121'
+    evidence_level: unit
   - id: "R51.2"
     text: "`status` on a store holding only drafts reports zero stale cards and lists each draft's missing launch input"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if want := []string{"machines/bound.yaml"}; !reflect.DeepEqual(dash.Stale, want) {" -- internal/status/draft_test.go:39'
+    evidence_level: unit
   - id: "R51.3"
     text: "`next` on a draft names the launch or binding step, never a stale-observation step"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if !strings.Contains(text, "next: "+draftActionCode) {" -- internal/cmd/draft_test.go:239'
+    evidence_level: unit
   - id: "R51.4"
     text: "binding a `provider_id` (observe or adopt) flips the card to the bound rules in the same run: the next `list` applies normal staleness"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if after[0].State == model.StateDraft {" -- internal/cmd/draft_test.go:295'
+    evidence_level: unit
   - id: "R51.5"
     text: "no derived judgement is fabricated for a draft: liveness, freshness and services stay `UNKNOWN` without a finding"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if section.Liveness != status.UnknownValue || section.Freshness != status.UnknownValue {" -- internal/status/draft_test.go:76'
+    evidence_level: unit
 body: |
   ## Statement
 

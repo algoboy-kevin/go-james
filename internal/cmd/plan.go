@@ -142,10 +142,15 @@ func postChangeCard(op string, card model.Card) model.Card {
 // a nonzero reclaim would need a stopped/destroyed rate the card does not
 // carry, and inventing one is exactly what A5/PRD §7 forbid.
 func planCostDelta(cardID string, op string, card model.Card) string {
-	before := derivedCost(cardID, card).PerDay
-	after := derivedCost(cardID, postChangeCard(op, card)).PerDay
-	beforeCents, beforeOK := planCents(before)
-	afterCents, afterOK := planCents(after)
+	before := derivedCost(cardID, card)
+	// R50.2: a figure of record that gates money must fail closed. If any
+	// component the delta reads is a fixture, the delta is "?" - a fixture
+	// informs a draft but never authorises a billed apply.
+	if status.AnyFixture(before.Sources) {
+		return status.Unknown
+	}
+	beforeCents, beforeOK := planCents(before.PerDay)
+	afterCents, afterOK := planCents(derivedCost(cardID, postChangeCard(op, card)).PerDay)
 	if !beforeOK || !afterOK {
 		return planUnknown
 	}
@@ -209,7 +214,7 @@ func planRequiresApproval(name, op string) bool {
 // carried, the plan's changes, then the R33.3 facts (cost delta, expiry,
 // approval, the named read), then the summary. at is the injected plan stamp
 // the expiry is measured from.
-func planEnvelopeFields(op string, p *prepared, plan adapter.Plan, at string) []output.Field {
+func planEnvelopeFields(op string, p *prepared, plan adapter.Plan, at string, strict bool) []output.Field {
 	changes := make([]planChangeRow, 0, len(plan.Proposals))
 	for _, proposal := range plan.Proposals {
 		changes = append(changes, planChangeRow{
@@ -217,7 +222,8 @@ func planEnvelopeFields(op string, p *prepared, plan adapter.Plan, at string) []
 		})
 	}
 	cardID := planCardID(p)
-	return []output.Field{
+	cost := derivedCost(cardID, p.card)
+	fields := []output.Field{
 		output.Field{Name: "plan_id", Value: plan.ID},
 		output.Field{Name: "verb", Value: op},
 		output.Field{Name: "card", Value: cardID},
@@ -230,11 +236,16 @@ func planEnvelopeFields(op string, p *prepared, plan adapter.Plan, at string) []
 		output.Field{Name: "instance_id", Value: strings.TrimSpace(p.card.Observed.ProviderID)},
 		output.Field{Name: "changes", Value: changes},
 		output.Field{Name: "cost_delta", Value: planCostDelta(cardID, op, p.card)},
+	}
+	if sources := priceSourceObject(cost.Sources); sources != nil {
+		fields = append(fields, output.Field{Name: "price_source", Value: sources})
+	}
+	return append(fields,
 		output.Field{Name: "expires_at", Value: planExpiresAt(at)},
 		output.Field{Name: "requires_approval", Value: planRequiresApproval(p.name, op)},
 		output.Field{Name: "source", Value: p.how},
 		output.Field{Name: "summary", Value: plan.Summary},
-	}
+	)
 }
 
 // printPlan is the one text rendering of a plan, shared by the plan verb and
@@ -246,6 +257,7 @@ func planEnvelopeFields(op string, p *prepared, plan adapter.Plan, at string) []
 // per_day ? (R41.2), never an instance-only figure that omits the disk.
 func printPlan(c *cobra.Command, op string, p *prepared, plan adapter.Plan) {
 	out := c.OutOrStdout()
+	strict := strictPrices(c)
 	fmt.Fprintf(out, "%s plan %s: %s\n", op, plan.ID, plan.Summary)
 	fmt.Fprintf(out, "%s: 0 files written; apply with --yes --plan %s\n", op, plan.ID)
 	for _, f := range p.preflight {
@@ -255,7 +267,39 @@ func printPlan(c *cobra.Command, op string, p *prepared, plan adapter.Plan) {
 		fmt.Fprintf(out, "permissions: %s\n", p.permissions)
 	}
 	fmt.Fprintf(out, "storage: %s\n", p.storageLabel())
-	fmt.Fprintf(out, "per_day: %s\n", p.perDayLabel(op))
+	marker := ""
+	if !strict {
+		marker = priceMarker(p.card, derivedCost(planCardID(p), p.card).Sources)
+	}
+	fmt.Fprintf(out, "per_day: %s%s\n", p.perDayLabel(op, strict), marker)
+}
+
+// FixturePriceApplyCode refuses --yes on a plan whose cost delta is
+// fixture-backed. R50.2: a fixture informs a draft but never authorises money.
+// The plan id is still issued; only the apply is blocked.
+const FixturePriceApplyCode = "PRICE.FIXTURE_APPLY_REFUSED"
+
+// fixturePriceApplyRefusal is the one apply-gate refusal for a fixture-backed
+// price (R50.2). It names the component and the exact command that fixes it,
+// and returns nil when every component is a probe, an overlay or a manual
+// entry, so a priced plan applies exactly as it did in v1.6.0.
+func fixturePriceApplyRefusal(cardID string, card model.Card) error {
+	cost := derivedCost(cardID, card)
+	if !status.AnyFixture(cost.Sources) {
+		return nil
+	}
+	components := status.FixtureComponents(cost.Sources)
+	fixes := make([]string, 0, len(components))
+	for _, component := range components {
+		fixes = append(fixes, "'"+priceProbeCommand(card, component)+"'")
+	}
+	return refuse(adapter.Refusal{
+		Code:  FixturePriceApplyCode,
+		Field: "price_source",
+		Message: "this plan's cost is backed by a fixture price for " + strings.Join(components, ", ") +
+			": a fixture may inform a draft but never authorise a billed apply",
+		Fix: "run " + strings.Join(fixes, ", then ") + " to record a real price, then print and apply a fresh plan",
+	})
 }
 
 // storageLabel is the disk a reader sees on the plan: the card's declared disk
@@ -274,11 +318,11 @@ func (p *prepared) storageLabel() string {
 // perDayLabel is the plan's per-day figure from the one cost rule. A denied
 // disk probe makes it "?" because the total would understate a machine whose
 // disk cost is unproven (R43/F16, R41.2).
-func (p *prepared) perDayLabel(op string) string {
+func (p *prepared) perDayLabel(op string, strict bool) string {
 	if p.volumesUnknown {
 		return status.Unknown
 	}
-	return derivedCost(planCardID(p), postChangeCard(op, p.card)).PerDay
+	return status.RenderCost(derivedCost(planCardID(p), postChangeCard(op, p.card)), strict)
 }
 
 // newPlanVerb is the production spelling registered on the root command.
@@ -331,7 +375,7 @@ func newPlanVerbWith(deps ActionDeps) *cobra.Command {
 			return err
 		}
 		if jsonOut {
-			return emitEnvelope(c, planCommand, true, nil, ExitOK, planEnvelopeFields(op, p, plan, deps.At)...)
+			return emitEnvelope(c, planCommand, true, nil, ExitOK, planEnvelopeFields(op, p, plan, deps.At, strictPrices(c))...)
 		}
 		printPlan(c, op, p, plan)
 		return nil

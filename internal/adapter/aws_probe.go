@@ -44,9 +44,12 @@ func NewAWSProber(r runner.Runner) *AWSProber { return &AWSProber{Runner: r} }
 // Probe exercises every permission one verb needs in scope, in the order the
 // gates table lists them. It returns the evidence (action, optional flag,
 // denial, exact command) and never decides the finding: the gates contract
-// types a denial as POLICY.MISSING or POLICY.PARTIAL.
+// types a denial as POLICY.MISSING or POLICY.PARTIAL. The probe set is
+// gates.RequiredActions: the policy set for a billed verb, and the launch set
+// for `create`, which preflight probes on a draft even though james does not
+// implement it (R53, S17 §1).
 func (p *AWSProber) Probe(verb string, scope gates.ProbeScope) (gates.ProbeResult, error) {
-	required, ok := gates.Permissions(verb)
+	required, ok := gates.RequiredActions(verb)
 	if !ok {
 		return gates.ProbeResult{}, fmt.Errorf("probe: verb %q has no permission contract", verb)
 	}

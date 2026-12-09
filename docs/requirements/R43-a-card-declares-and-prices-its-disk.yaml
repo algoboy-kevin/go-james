@@ -17,7 +17,7 @@ criteria:
   - id: "R43.2"
     text: "a card with no storage declared is byte-identical to a v1.4.0 card in the file and in the `show`/`list --json` envelopes"
     state: passed
-    evidence: '"for _, absent := range []string{"storage_gb", "volume_type"} {" -- internal/cmd/show_test.go:530'
+    evidence: '"for _, absent := range []string{"storage_gb", "volume_type"} {" -- internal/cmd/show_test.go:535'
     evidence_level: unit
 body: |
   ## Acceptance

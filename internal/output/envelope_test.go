@@ -42,7 +42,7 @@ var nonJSONVerbs = map[string]string{
 	"start":      "billed action: --plan, --yes",
 	"stop":       "billed action: --plan, --yes",
 	"export":     "backup verb: --out, --dry-run, --force; text-only, writes a file, never stdout",
-	"import-ops": "import verb: --dry-run; text-only, writes one card per machine", "catalog": "catalog command group: five verbs, no --json on the group", "catalog set-price": "overlay write verb: --region, --hourly, --monthly; text-only", "catalog apply": "card write verb: enrich one draft; text-only",
+	"import-ops": "import verb: --dry-run; text-only, writes one card per machine", "catalog": "catalog command group: five verbs, no --json on the group", "catalog set-price": "overlay write verb: --region, --hourly, --monthly; text-only", "catalog apply": "card write verb: enrich one draft; text-only", "catalog set-image": "image write verb: --ami, --arch, --region, --how; text-only", "catalog show-image": "image read verb: prints one line per recorded image; text-only",
 	"help":       "cobra-provided help",
 	"completion": "cobra-provided completion",
 }
@@ -70,9 +70,12 @@ var jsonExpectations = map[string]struct {
 	"status":          {cmd.ExitOK, true},
 	// sync resolves the default account (JMS-68), so a seeded store with a
 	// draft card is a successful no-op rather than the old account refusal.
-	"sync":     {cmd.ExitOK, true},
-	"validate": {cmd.ExitFindings, false},
-	"version":  {cmd.ExitOK, true},
+	"sync": {cmd.ExitOK, true},
+	// preflight with no card is a usage error (exit 2) that still owes one
+	// envelope; the verdict surfaces are proven in internal/cmd.
+	"preflight": {cmd.ExitUsage, false},
+	"validate":  {cmd.ExitFindings, false},
+	"version":   {cmd.ExitOK, true},
 }
 
 // rootVerbs is the enumeration: the cobra command tree, not a hand-written

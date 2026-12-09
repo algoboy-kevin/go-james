@@ -13,7 +13,7 @@ criteria:
     text: "cost, staleness and mismatch are computed from a named source"
     state: passed
     evidence_level: unit
-    evidence: "\"if costA != \"2.40\" || costC != status.Unknown {\" -- internal/status/dashboard_test.go:250"
+    evidence: '"if costA != "2.40" || costC != status.Unknown {" -- internal/status/dashboard_test.go:251'
   - id: "R6.2"
     text: "no guessed rate is stored"
     state: passed

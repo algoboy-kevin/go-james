@@ -290,10 +290,20 @@ func ownershipFindings(path string, doc map[string]any) []model.Finding {
 			}
 			continue
 		}
-		if refused, ok := fields.CheckWrite(fields.Verb(verb), name); ok {
+		// A batch write appends ONE change entry whose field lists every
+		// field it wrote, comma-separated (R52/S16 §4), so the ownership
+		// rule must see each written field rather than the joined string:
+		// checking "storage_gb,volume_type" against the table reports a
+		// field no verb owns, which made the card james had just written
+		// fail its own validate.
+		for _, written := range changeFields(name) {
+			refused, ok := fields.CheckWrite(fields.Verb(verb), written)
+			if !ok {
+				continue
+			}
 			out = append(out, model.Finding{
 				Code: refused.Code, Severity: refused.Severity, Card: path,
-				Field: "change_log." + name, Message: refused.Message, Fix: refused.Fix,
+				Field: "change_log." + written, Message: refused.Message, Fix: refused.Fix,
 			})
 		}
 		if verb == string(fields.Observe) {
@@ -472,5 +482,23 @@ func normalise(in []model.Finding) []model.Finding {
 		}
 		return a.Fix < b.Fix
 	})
+	return out
+}
+
+// changeFields splits a change entry's field list into the names the verb
+// actually wrote. A single-field entry (every verb but a batch set) returns
+// itself unchanged, so the ownership check sees exactly the same string it
+// always did.
+func changeFields(field string) []string {
+	if !strings.Contains(field, ",") {
+		return []string{field}
+	}
+	parts := strings.Split(field, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
 	return out
 }

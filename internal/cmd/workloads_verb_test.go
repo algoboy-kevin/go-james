@@ -34,11 +34,17 @@ func observeWorkload(t *testing.T, assignment string) {
 	}
 }
 
+// setRef names a seeded card the way the verbs take it: a store-relative
+// reference, never the fixture's host path (R49/S14 §2).
+func setRef(path string) string { return "machines/" + filepath.Base(path) }
+
 // setDeclared runs one declared write through the front door and fails the
-// test unless the verb exits clean.
+// test unless the verb exits clean. The fixture's absolute card path is named
+// as the store-relative reference the verb accepts (R49/S14 §2): the CLI never
+// takes a host path.
 func setDeclared(t *testing.T, path, assignment string) {
 	t.Helper()
-	code, stdout, stderr := frontDoor(t, "set", path, assignment)
+	code, stdout, stderr := frontDoor(t, "set", setRef(path), assignment)
 	if code != cmd.ExitOK {
 		t.Fatalf("set %s: exit=%d stdout=%q stderr=%q", assignment, code, stdout, stderr)
 	}
@@ -135,7 +141,7 @@ func TestSetWritesOneDesiredBuildEntry(t *testing.T) {
 	// The bare member has no whole-map assignment: one invocation writes one
 	// entry, so a bare write is refused and writes nothing.
 	before := append([]byte(nil), raw...)
-	code, stdout, _ := frontDoor(t, "set", path, "desired_builds=v9", "--json")
+	code, stdout, _ := frontDoor(t, "set", setRef(path), "desired_builds=v9", "--json")
 	if code != cmd.ExitFindings || !bytes.Contains([]byte(stdout), []byte(`"workload_key_required"`)) {
 		t.Fatalf("bare desired_builds: exit=%d stdout=%q, want workload_key_required", code, stdout)
 	}
@@ -174,7 +180,7 @@ func TestWorkloadScalarAndCollectionCannotCoexist(t *testing.T) {
 			name:  "declared scalar then collection",
 			first: func(t *testing.T, path string) { setDeclared(t, path, "desired_build=v1") },
 			second: func(t *testing.T, path string) (int, string) {
-				code, stdout, _ := frontDoor(t, "set", path, "desired_builds.gms=v2", "--json")
+				code, stdout, _ := frontDoor(t, "set", setRef(path), "desired_builds.gms=v2", "--json")
 				return code, stdout
 			},
 		},
@@ -182,7 +188,7 @@ func TestWorkloadScalarAndCollectionCannotCoexist(t *testing.T) {
 			name:  "declared collection then scalar",
 			first: func(t *testing.T, path string) { setDeclared(t, path, "desired_builds.gms=v2") },
 			second: func(t *testing.T, path string) (int, string) {
-				code, stdout, _ := frontDoor(t, "set", path, "desired_build=v1", "--json")
+				code, stdout, _ := frontDoor(t, "set", setRef(path), "desired_build=v1", "--json")
 				return code, stdout
 			},
 		},
@@ -268,7 +274,7 @@ func TestWorkloadNameRulesAreEnforced(t *testing.T) {
 		{
 			name: "set",
 			run: func(t *testing.T, path string) (int, string) {
-				code, stdout, _ := frontDoor(t, "set", path, "desired_builds.GMS=v1", "--json")
+				code, stdout, _ := frontDoor(t, "set", setRef(path), "desired_builds.GMS=v1", "--json")
 				return code, stdout
 			},
 		},
@@ -436,16 +442,144 @@ func TestCardWithNoWorkloadMembersMatchesV130(t *testing.T) {
 	}
 	writeStoreCard(t, "aws-wave-shape-1.yaml", v130Card)
 
-	// Printing: the real `show` verb over the real store must print exactly
-	// the line the v1.3.0 binary printed.
+	// Printing: the real `show` verb over the real store must print the same
+	// envelope the v1.3.0 binary printed, member for member and value for
+	// value — with the two values R51 changes: an unbound card renders
+	// `state: draft` and withholds the derived findings the old binary
+	// fabricated for a machine that does not exist (S15 §1-§2). The R38
+	// claim this test guards is the member shape, so it still fails if a
+	// workload member (or any other key) appears or moves.
 	code, stdout, stderr := frontDoor(t, "show", "aws-wave-shape-1", "--json")
 	if code != cmd.ExitOK {
 		t.Fatalf("show exit=%d stderr=%q", code, stderr)
 	}
-	if got := "---\n" + string(rendered) + "---\n" + string(body); got != string(v130Card) || stdout != string(v130Show) {
-		t.Fatalf("a card with neither workload member is not byte-identical to v1.3.0:\nrendered card=%q\nwant card=%q\nshow=%q\nwant show=%q",
-			got, v130Card, stdout, v130Show)
+	if got := "---\n" + string(rendered) + "---\n" + string(body); got != string(v130Card) {
+		t.Fatalf("a card with neither workload member is not byte-identical to v1.3.0:\nrendered card=%q\nwant card=%q", got, v130Card)
 	}
+	if !sameJSONMembers(t, v130Show, []byte(stdout)) {
+		t.Fatalf("show envelope member order moved: %q", stdout)
+	}
+	_, wantFields, err := output.DecodeEnvelope(v130Show)
+	if err != nil {
+		t.Fatalf("decode v1.3.0 show golden: %v", err)
+	}
+	_, gotFields, err := output.DecodeEnvelope([]byte(stdout))
+	if err != nil {
+		t.Fatalf("decode show envelope: %v", err)
+	}
+	for name, want := range wantFields {
+		switch name {
+		case "card":
+			if !sameCardExceptState(t, want, gotFields[name]) {
+				t.Fatalf("show card changed beyond the draft state: got %s want %s", gotFields[name], want)
+			}
+		case "findings":
+			var findings []model.Finding
+			if err := json.Unmarshal(gotFields[name], &findings); err != nil || len(findings) != 0 {
+				t.Fatalf("a draft must withhold derived findings: got %s err=%v", gotFields[name], err)
+			}
+		default:
+			if !bytes.Equal(gotFields[name], want) {
+				t.Fatalf("show member %q = %s, want the v1.3.0 value %s", name, gotFields[name], want)
+			}
+		}
+	}
+}
+
+// sameJSONMembers reports whether two envelopes carry the same payload members
+// in the same order. Exactly one additive member is permitted: R55/S18 §4 adds
+// a `cost` object to `show`, directly after cost_per_day. Every other member —
+// and any second new key — still fails, so the v1.3.0 claim that no workload
+// member appears or moves is intact.
+func sameJSONMembers(t *testing.T, want, got []byte) bool {
+	t.Helper()
+	wantFields, err := output.Fields(want)
+	if err != nil {
+		t.Fatalf("fields of the v1.3.0 golden: %v", err)
+	}
+	gotFields, err := output.Fields(got)
+	if err != nil {
+		t.Fatalf("fields of the show envelope: %v", err)
+	}
+	filtered := make([]struct{ Name string }, 0, len(gotFields))
+	costAt, costPerDayAt := -1, -1
+	for i, field := range gotFields {
+		switch field.Name {
+		case "cost":
+			costAt = i
+			continue
+		case "cost_per_day":
+			costPerDayAt = i
+		}
+		filtered = append(filtered, struct{ Name string }{Name: field.Name})
+	}
+	if costAt != costPerDayAt+1 {
+		return false
+	}
+	if len(wantFields) != len(filtered) {
+		return false
+	}
+	for i := range wantFields {
+		if wantFields[i].Name != filtered[i].Name {
+			return false
+		}
+	}
+	return true
+}
+
+// sameCardExceptState compares two show `card` projections while allowing the
+// one R51 change: observed.state is the derived draft state. Every other key
+// and value must match, so a new or reordered member fails.
+func sameCardExceptState(t *testing.T, want, got []byte) bool {
+	t.Helper()
+	var wantCard, gotCard map[string]json.RawMessage
+	if err := json.Unmarshal(want, &wantCard); err != nil {
+		t.Fatalf("decode v1.3.0 card: %v", err)
+	}
+	if err := json.Unmarshal(got, &gotCard); err != nil {
+		t.Fatalf("decode show card: %v", err)
+	}
+	if len(wantCard) != len(gotCard) {
+		return false
+	}
+	for key, wantValue := range wantCard {
+		gotValue, ok := gotCard[key]
+		if !ok {
+			return false
+		}
+		if key != "observed" {
+			if !bytes.Equal(gotValue, wantValue) {
+				return false
+			}
+			continue
+		}
+		var wantObserved, gotObserved map[string]json.RawMessage
+		if err := json.Unmarshal(wantValue, &wantObserved); err != nil {
+			t.Fatalf("decode v1.3.0 observed: %v", err)
+		}
+		if err := json.Unmarshal(gotValue, &gotObserved); err != nil {
+			t.Fatalf("decode show observed: %v", err)
+		}
+		if len(wantObserved) != len(gotObserved) {
+			return false
+		}
+		for member, observedValue := range wantObserved {
+			gotMember, ok := gotObserved[member]
+			if !ok {
+				return false
+			}
+			if member == "state" {
+				if string(gotMember) != `"draft"` {
+					return false
+				}
+				continue
+			}
+			if !bytes.Equal(gotMember, observedValue) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // workloadStore is the read-only store the check verb reads in these tests.

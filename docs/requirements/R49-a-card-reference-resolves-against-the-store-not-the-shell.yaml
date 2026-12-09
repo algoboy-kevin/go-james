@@ -11,20 +11,24 @@ blocked: false
 criteria:
   - id: "R49.1"
     text: "`set machines/<id>.yaml <field>=<value>` writes the field from a working directory outside the store"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if code != ExitOK || stderr != "" {" -- internal/cmd/cardref_test.go:50'
+    evidence_level: unit
   - id: "R49.2"
     text: "`observe machines/<id>.yaml <field>=<value> --how <command>` likewise records the observation from outside the store"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if code != ExitOK || stderr != "" {" -- internal/cmd/cardref_test.go:74'
+    evidence_level: unit
   - id: "R49.3"
     text: "a reference that resolves to no card refuses naming that reference and the store root searched - never a bare `lstat` path"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"func TestR49MissNamesTheReferenceAndTheStoreRoot(t *testing.T) {" -- internal/cmd/cardref_test.go:89'
+    evidence_level: unit
   - id: "R49.4"
     text: "a path that escapes the store root (an absolute path or a `..` segment) is refused, so the fix does not widen what the verb may touch"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if code != ExitFindings {" -- internal/cmd/cardref_test.go:142'
+    evidence_level: unit
 body: |
   ## Statement
 

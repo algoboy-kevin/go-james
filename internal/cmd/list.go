@@ -12,18 +12,120 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/algoboy-kevin/go-james/internal/catalog"
 	"github.com/algoboy-kevin/go-james/internal/gates"
 	"github.com/algoboy-kevin/go-james/internal/ids"
 	"github.com/algoboy-kevin/go-james/internal/model"
+	"github.com/algoboy-kevin/go-james/internal/next"
 	"github.com/algoboy-kevin/go-james/internal/output"
 	"github.com/algoboy-kevin/go-james/internal/status"
 	"github.com/algoboy-kevin/go-james/internal/yamlio"
 )
+
+// strictPricesFlag is the R50.5 root/persistent flag. The environment variable
+// is the same switch for scripts and CI; either one withholds fixture prices.
+const strictPricesFlag = "strict-prices"
+
+// strictPricesEnv is the environment spelling of --strict-prices.
+const strictPricesEnv = "JAMES_PRICE_STRICT"
+
+// strictPrices reports whether fixture-backed figures must be withheld as "?".
+// The flag wins when it is present; otherwise the environment variable is read.
+// A verb constructed directly in a test (no root parent) simply has no flag, so
+// it falls back to the environment instead of failing.
+func strictPrices(c *cobra.Command) bool {
+	if c != nil {
+		if flag := c.Flag(strictPricesFlag); flag != nil {
+			if value, err := strconv.ParseBool(flag.Value.String()); err == nil && value {
+				return true
+			}
+		}
+	}
+	value, err := strconv.ParseBool(strings.TrimSpace(os.Getenv(strictPricesEnv)))
+	return err == nil && value
+}
+
+// priceProvenanceIsWired guards the two status hooks against a second
+// registration from a test binary.
+func init() {
+	status.SetInstancePriceSource(catalogInstancePriceSource)
+	status.SetVolumePriceSource(catalogVolumePriceSource)
+}
+
+// catalogInstancePriceSource asks the same offline catalog the read verbs price
+// from which layer its row for this instance type and region came from
+// (R50/S14 §3). An unreadable catalog leaves the row unattributable, and the
+// status rule then fails closed as fixture.
+func catalogInstancePriceSource(instanceType, region string) string {
+	return costCatalog().InstanceSource(instanceType, region)
+}
+
+// catalogVolumePriceSource is the disk half of the same lookup.
+func catalogVolumePriceSource(volumeType, region string) string {
+	return costCatalog().VolumeSource(volumeType, region)
+}
+
+// priceSpecForComponent is the spec id a repair command should name: the
+// observed instance type for the instance component and the declared volume
+// type for the disk. An absent value falls back to the card id (instance) or
+// the placeholder "storage" so the command always names something.
+func priceSpecForComponent(card model.Card, component string) string {
+	switch component {
+	case status.ComponentStorage:
+		if spec := strings.TrimSpace(card.Declared.VolumeType); spec != "" {
+			return spec
+		}
+		return "storage"
+	default:
+		if spec := strings.TrimSpace(card.Observed.Size); spec != "" {
+			return spec
+		}
+		if spec := strings.TrimSpace(card.ID); spec != "" {
+			return spec
+		}
+		return "instance"
+	}
+}
+
+// priceProbeCommand is the one fix the marker names (R50.4). It is built from
+// the component the fixture actually backs, never from the whole card.
+func priceProbeCommand(card model.Card, component string) string {
+	command := "james catalog price-probe " + priceSpecForComponent(card, component)
+	region := ""
+	if card.Scope != nil {
+		region = strings.TrimSpace(card.Scope.Region)
+	}
+	if region != "" {
+		command += " --region " + region
+	}
+	return command
+}
+
+// priceMarker renders the R50 text suffix for a rendered cost. It names only a
+// fixture-backed component; a mixed card names each fixture component
+// separately, and a card whose every component is fixture marks the total and
+// still names one command. A card with no fixture component yields "" and the
+// line stays byte-identical to v1.6.0.
+func priceMarker(card model.Card, sources map[string]status.PriceSource) string {
+	fixtures := status.FixtureComponents(sources)
+	if len(fixtures) == 0 {
+		return ""
+	}
+	if status.AllFixture(sources) {
+		return " (fixture price - run " + priceProbeCommand(card, fixtures[0]) + ")"
+	}
+	var out strings.Builder
+	for _, component := range fixtures {
+		out.WriteString(" (" + component + ": fixture price - run " + priceProbeCommand(card, component) + ")")
+	}
+	return out.String()
+}
 
 // ReadStore is the read-only store contract. It has no write, delete or
 // create method, so a read verb cannot mutate the store even by mistake.
@@ -244,6 +346,167 @@ func findCard(cards []listCardRecord, ref string) (listCardRecord, bool) {
 	return listCardRecord{}, false
 }
 
+// draftEntry is one unbound card as the read verbs need it: its store path and
+// its decoded value. The missing launch inputs are derived from the card, never
+// stored, so both `status` and `next` print the same answer from the same rule.
+type draftEntry struct {
+	Path string
+	Card model.Card
+}
+
+// draftEntries returns every unbound card in decoded store order. A card is a
+// draft iff observed.provider_id is empty (R51/S15 §1); the predicate lives in
+// model so list, show, status and next cannot disagree about it.
+func draftEntries(cards []listCardRecord) []draftEntry {
+	out := make([]draftEntry, 0)
+	for _, item := range cards {
+		if model.IsDraft(item.card) {
+			out = append(out, draftEntry{Path: item.name, Card: item.card})
+		}
+	}
+	return out
+}
+
+// draftPathSet is the store-relative path of every draft, for filtering the
+// findings gates already produced for a whole store.
+func draftPathSet(entries []draftEntry) map[string]bool {
+	if len(entries) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		out[entry.Path] = true
+	}
+	return out
+}
+
+// withoutDraftStaleness drops the staleness finding for every draft (R51.2/
+// S15 §2). gates.Check is a whole-store rule that answers "how old is the last
+// observation"; a draft has no observation to age, so the answer belongs to
+// the missing launch input instead. Every other finding is left untouched, so
+// a broken card is never hidden by this filter.
+func withoutDraftStaleness(findings []model.Finding, drafts map[string]bool) []model.Finding {
+	if len(findings) == 0 || len(drafts) == 0 {
+		return findings
+	}
+	out := make([]model.Finding, 0, len(findings))
+	for _, f := range findings {
+		if f.Code == string(gates.Stale) && drafts[f.Card] {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// draftActionCode is the advice code `next` reports while a card is a draft.
+// It is a read-model action, like `clean`, not an A6 finding code: nothing is
+// wrong with a card that has not been launched.
+const draftActionCode = "draft"
+
+// draftAction is the one advice line for unbound cards (R51.3/S15 §3): launch
+// the machine or bind an existing one, never write an observation. Steps are
+// fixed text, so a draft can never be sent to the stale-observation step.
+func draftAction(entries []draftEntry) next.Action {
+	files := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		files = append(files, entry.Path)
+	}
+	if len(entries) == 0 {
+		return next.Action{}
+	}
+	first := entries[0]
+	reason := "card " + first.Card.ID + " has no bound instance"
+	if missing := model.MissingLaunchInputs(first.Card); len(missing) != 0 {
+		reason += " (missing: " + strings.Join(missing, ", ") + ")"
+	}
+	if len(entries) > 1 {
+		reason = fmt.Sprintf("%d cards have no bound instance, starting with %s", len(entries), first.Card.ID)
+		if missing := model.MissingLaunchInputs(first.Card); len(missing) != 0 {
+			reason += " (missing: " + strings.Join(missing, ", ") + ")"
+		}
+	}
+	reason += ": launch it or bind an existing instance"
+	return next.Action{
+		Code:   draftActionCode,
+		Reason: reason,
+		Files:  files,
+		Steps: []string{
+			"print the launch command for this card and run it on the provider (james new --spec prints one)",
+			"record the instance on the card: james observe <card> provider_id=<instance-id> --how \"<command you ran>\"",
+			"or bind a machine you already have with james adopt <provider-id>, then run james list to confirm the card is no longer draft",
+		},
+	}
+}
+
+// draftLine is the `status` text row for one draft (R51.2/S15 §3):
+// "draft: <id>  missing: <input>, <input>". A draft that carries every launch
+// input says so instead of printing an empty list.
+func draftLine(entry draftEntry, imageRecorded bool) string {
+	missing := model.MissingLaunchInputs(entry.Card)
+	detail := "none"
+	if len(missing) != 0 {
+		detail = strings.Join(missing, ", ")
+	}
+	// R57 makes the image a launch input, and only the store can answer it.
+	// Saying "launch inputs are complete" without that check was a claim the
+	// next `james new` immediately contradicted, so the row states the image
+	// separately instead of folding it into a completeness verdict.
+	image := "image: recorded"
+	if !imageRecorded {
+		image = `image: not recorded - run 'james catalog set-image --region <region> --arch <arch> --ami <id> --how "<command>"'`
+	}
+	return fmt.Sprintf("draft: %s  missing: %s  %s", entry.Card.ID, detail, image)
+}
+
+// draftImagesRecorded answers, per draft, whether the store's image table holds
+// any image for the card's adapter and region. It reads one local file and
+// never a provider; an unreadable store answers true, so a broken table cannot
+// invent a missing input.
+func draftImagesRecorded(entries []draftEntry) map[string]bool {
+	out := make(map[string]bool, len(entries))
+	root, err := resolveStore("")
+	if err != nil {
+		return out
+	}
+	table, err := catalog.LoadImages(filepath.Join(root, imagesFileName))
+	if err != nil || table == nil {
+		for _, e := range entries {
+			out[e.Card.ID] = true
+		}
+		return out
+	}
+	for _, e := range entries {
+		region := ""
+		if e.Card.Scope != nil {
+			region = strings.TrimSpace(e.Card.Scope.Region)
+		}
+		prefix := e.Card.Adapter + "/" + region + "/"
+		if region == "" {
+			out[e.Card.ID] = false
+			continue
+		}
+		for _, key := range table.Keys() {
+			if strings.HasPrefix(key, prefix) {
+				out[e.Card.ID] = true
+				break
+			}
+		}
+	}
+	return out
+}
+
+// cardPathNames returns the store-relative path of every decoded card, in store
+// order. It is the clean-advice input and keeps a non-card file out of the
+// "read:" list.
+func cardPathNames(cards []listCardRecord) []string {
+	out := make([]string, 0, len(cards))
+	for _, item := range cards {
+		out = append(out, item.name)
+	}
+	return out
+}
+
 // NewListVerb builds the `james list` command: --adapter, --state, --account,
 // --region, --stale, --keep, --json. Every filter narrows the same row slice,
 // so the text and JSON surfaces can never select different cards.
@@ -274,13 +537,27 @@ type listRow struct {
 	Region     string `json:"region"`
 	Path       string `json:"path"`
 	CostPerDay string `json:"cost_per_day"`
+	// PriceSource is the R50/S14 §3 provenance object, keyed by component
+	// ("instance", "storage"). It is always an object, never a scalar: a mixed
+	// card cannot be described by one word.
+	PriceSource map[string]status.PriceSource `json:"price_source,omitempty"`
+	// marker is the text suffix the row prints, kept off the wire.
+	marker string `json:"-"`
 	// Size and Specs are the machine's declared shape, copied verbatim from the
 	// card's observed section (R37/S9 §7): "" when the card never observed
 	// them, never null and never a catalog guess. The row is a read model, so
 	// no read verb gains a provider call for this.
 	Size  string `json:"size"`
 	Specs string `json:"specs"`
-	Stale bool   `json:"stale"`
+	// StorageGB and VolumeType are the R48/S14 §1 declared disk, copied from
+	// the card's declared block under the same names and the same omit rules
+	// `show --json` uses, so the two views of one card cannot disagree. They
+	// are declared facts, never derived from Specs: Specs stays the stored
+	// observation verbatim, and a card that declares no disk carries neither
+	// key (no null, no zero, no empty string).
+	StorageGB  int    `json:"storage_gb,omitempty"`
+	VolumeType string `json:"volume_type,omitempty"`
+	Stale      bool   `json:"stale"`
 }
 
 // listStaleSet applies the read model's one stale rule (status.Build) to every
@@ -355,13 +632,14 @@ func runList(c *cobra.Command, deps ReadDeps) error {
 		return unreadable("list", err)
 	}
 	stalePaths := listStaleSet(cards, deps.MaxAge, now)
+	strict := strictPrices(c)
 
 	rows := make([]listRow, 0, len(cards))
 	for _, item := range cards {
 		if adapter != "" && adapter != "all" && item.card.Adapter != adapter {
 			continue
 		}
-		if state != "" && item.card.Observed.State != state {
+		if state != "" && model.DisplayState(item.card) != state {
 			continue
 		}
 		if (account != "" || region != "") && !matchesScope(item.card, account, region) {
@@ -377,16 +655,23 @@ func runList(c *cobra.Command, deps ReadDeps) error {
 		if keepOnly && isStale {
 			continue
 		}
+		cost := derivedCost(item.name, item.card)
 		row := listRow{
-			ID:         item.card.ID,
-			Name:       item.card.Name,
-			Adapter:    item.card.Adapter,
-			State:      item.card.Observed.State,
-			Path:       item.name,
-			CostPerDay: listCost(item),
-			Size:       item.card.Observed.Size,
-			Specs:      item.card.Observed.Specs,
-			Stale:      isStale,
+			ID:          item.card.ID,
+			Name:        item.card.Name,
+			Adapter:     item.card.Adapter,
+			State:       model.DisplayState(item.card),
+			Path:        item.name,
+			CostPerDay:  status.RenderCost(cost, strict),
+			PriceSource: priceSourceObject(cost.Sources),
+			Size:        item.card.Observed.Size,
+			Specs:       item.card.Observed.Specs,
+			StorageGB:   item.card.Declared.StorageGB,
+			VolumeType:  item.card.Declared.VolumeType,
+			Stale:       isStale,
+		}
+		if !strict {
+			row.marker = priceMarker(item.card, cost.Sources)
 		}
 		if item.card.Scope != nil {
 			row.Account = item.card.Scope.Account
@@ -404,8 +689,8 @@ func runList(c *cobra.Command, deps ReadDeps) error {
 		}
 	} else {
 		for _, row := range rows {
-			fmt.Fprintf(c.OutOrStdout(), "card %s  name=%s  adapter=%s  state=%s  account=%s  region=%s  path=%s  per_day=%s  stale=%t\n",
-				row.ID, row.Name, row.Adapter, row.State, row.Account, row.Region, row.Path, row.CostPerDay, row.Stale)
+			fmt.Fprintf(c.OutOrStdout(), "card %s  name=%s  adapter=%s  state=%s  account=%s  region=%s  path=%s  per_day=%s%s  stale=%t\n",
+				row.ID, row.Name, row.Adapter, row.State, row.Account, row.Region, row.Path, row.CostPerDay, row.marker, row.Stale)
 		}
 		for _, f := range findings {
 			findingText(c.OutOrStdout(), f)
@@ -425,6 +710,10 @@ func runList(c *cobra.Command, deps ReadDeps) error {
 // or region the catalog does not price leaves the rate empty, so per_day stays
 // "?" rather than an instance-only figure that omits the disk.
 func derivedCost(name string, card model.Card) status.Cost {
+	region := ""
+	if card.Scope != nil {
+		region = card.Scope.Region
+	}
 	return status.CostPerDay(name, status.RateInput{
 		Source:           card.Declared.RateSource,
 		Hourly:           card.Declared.HourlyRate,
@@ -432,11 +721,24 @@ func derivedCost(name string, card model.Card) status.Cost {
 		StorageGB:        card.Declared.StorageGB,
 		VolumeType:       card.Declared.VolumeType,
 		VolumePerGBMonth: status.VolumePriceFor(card),
+		InstanceType:     card.Observed.Size,
+		Region:           region,
 	})
 }
 
-func listCost(item listCardRecord) string {
-	return derivedCost(item.name, item.card).PerDay
+// priceSourceObject is the wire shape of a provenance map: an object keyed by
+// component, or nil when the card has no priced component. A nil map is omitted
+// from a row (omitempty) and the show/plan emitters skip the member, so an
+// unpriced card keeps its v1.6.0 bytes.
+func priceSourceObject(in map[string]status.PriceSource) map[string]status.PriceSource {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]status.PriceSource, len(in))
+	for key, value := range in {
+		out[key] = value
+	}
+	return out
 }
 
 func listRefusal(findings []model.Finding) any {

@@ -35,17 +35,26 @@ func runNext(c *cobra.Command, deps ReadDeps) error {
 	}
 	deps = resolved
 
-	names, err := deps.Store.List()
+	cards, _, err := readStore(deps)
 	if err != nil {
 		return unreadable("next", err)
 	}
+	drafts := draftEntries(cards)
 	checked := gates.Check(gates.Options{
 		Store:  deps.Store,
 		Config: deps.Config,
 		MaxAge: deps.MaxAge,
 		Now:    deps.Now(),
 	})
-	action := nextRule.Next(nextRule.Input{Findings: checked.Findings, Cards: names})
+	// R51.2/R51.3: a draft has no observation to age, so gates' staleness
+	// finding for one is not advice — it would send the operator to write an
+	// observation for a machine that does not exist. Every other finding is
+	// kept, so a real breakage still outranks the draft advice below.
+	findings := withoutDraftStaleness(checked.Findings, draftPathSet(drafts))
+	action := nextRule.Next(nextRule.Input{Findings: findings, Cards: cardPathNames(cards)})
+	if len(findings) == 0 && len(drafts) != 0 {
+		action = draftAction(drafts)
+	}
 
 	if asJSON {
 		if err := emitEnvelope(c, "next", true, nil, 0,

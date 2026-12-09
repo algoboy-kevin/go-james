@@ -11,20 +11,24 @@ blocked: false
 criteria:
   - id: "R48.1"
     text: "`list --json` rows carry `storage_gb` and `volume_type` from `declared` when the card declares them, and omit both keys when it does not"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if got := string(row["storage_gb"]); got != "10" {" -- internal/cmd/list_test.go:584'
+    evidence_level: unit
   - id: "R48.2"
     text: "the `specs` string is the stored observation verbatim: declaring a disk on a card whose observation says unspecified leaves the string unchanged"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"t.Errorf("row specs = %s, want the stored observation verbatim %s", got, wantSpecs)" -- internal/cmd/list_test.go:595'
+    evidence_level: unit
   - id: "R48.3"
     text: "`show` and `list --json` report the same `storage_gb` and `volume_type` for the same card, asserted in one test"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"func TestShowAndListAgreeOnDeclaredDisk(t *testing.T) {" -- internal/cmd/list_test.go:632'
+    evidence_level: unit
   - id: "R48.4"
     text: "a card that declares no disk carries neither field and its day cost stays `?` (no invented zero)"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"for _, absent := range []string{"storage_gb", "volume_type"} {" -- internal/cmd/list_test.go:607'
+    evidence_level: unit
 body: |
   ## Statement
 

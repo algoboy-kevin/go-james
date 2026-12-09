@@ -25,6 +25,10 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 	root.SetIn(strings.NewReader(""))
+	// R50.5: strict price mode is a root/persistent switch so every read verb
+	// and check see the same answer. It withholds fixture-backed figures as "?"
+	// and turns them into findings; it never changes another exit code.
+	root.PersistentFlags().Bool(strictPricesFlag, false, "withhold every fixture-backed price as ? (same as JAMES_PRICE_STRICT=1)")
 	root.AddCommand(
 		newAdaptersVerb(),
 		newInitVerb(),
@@ -64,6 +68,10 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		// The machine-readable plan verb (JMS-80) is appended last for the
 		// same reason: every line above keeps its evidence citation.
 		newPlanVerb(),
+		// preflight (R53/S17) is appended after plan for the same reason: it
+		// asks the S10 probe table before a plan exists, and appending keeps
+		// every registration above at the line its evidence cites.
+		newPreflightVerb(),
 	)
 	root.InitDefaultHelpFlag()
 	root.InitDefaultHelpCmd()

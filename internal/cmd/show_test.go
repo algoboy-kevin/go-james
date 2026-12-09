@@ -498,7 +498,12 @@ func TestShowRendersDeclaredDisk(t *testing.T) {
 	}
 	// cost/day is priced since R44: 0.10/h × 24 + 10 GB × 0.08/GB-month ÷ 30 = 2.43.
 	// If the seed's gp3 rate moves, this number moves with it — that coupling is the point.
-	for _, want := range []string{"storage: 10 GB gp3\n", "cost/day: 2.43\n"} {
+	// R50: the disk rate comes from the shipped seed, so the storage component is
+	// fixture-backed and the marker names the exact probe that would replace it.
+	for _, want := range []string{
+		"storage: 10 GB gp3\n",
+		"cost/day: 2.43 (storage: fixture price - run james catalog price-probe gp3 --region us-east-1)\n",
+	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("show detail missing %q; got %q", want, text)
 		}

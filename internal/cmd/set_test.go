@@ -53,7 +53,12 @@ change_log:
 
 func newFixture(t *testing.T) (path string, original []byte) {
 	t.Helper()
-	dir := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".james", "machines")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("create store: %v", err)
+	}
 	path = filepath.Join(dir, "jms-1.yaml")
 	original = []byte("---\n" + fixtureFront + "---\n" + fixtureBody)
 	if err := os.WriteFile(path, original, 0o600); err != nil {
@@ -62,12 +67,43 @@ func newFixture(t *testing.T) (path string, original []byte) {
 	return path, original
 }
 
+// cardRefFromPath names a fixture card the way a user does - `machines/<file>`
+// relative to its store root - and returns the HOME that root belongs to, so a
+// test can point the verb at the fixture store. The verbs take a reference,
+// never a host path (R49.4): a test holding an absolute fixture path hands the
+// CLI the reference instead.
+func cardRefFromPath(arg string) (ref, home string, ok bool) {
+	cleaned := filepath.Clean(arg)
+	if !filepath.IsAbs(cleaned) {
+		return "", "", false
+	}
+	machines := string(filepath.Separator) + "machines" + string(filepath.Separator)
+	i := strings.LastIndex(cleaned, machines)
+	if i <= 0 {
+		return "", "", false
+	}
+	storeRoot := cleaned[:i]
+	home = storeRoot
+	if filepath.Base(storeRoot) == ".james" {
+		home = filepath.Dir(storeRoot)
+	}
+	return "machines/" + cleaned[i+len(machines):], home, true
+}
+
 // runSet runs the real set verb through a cobra root with the real exit-code
 // mapping and error printer. The root deliberately has only this verb: root.go
 // registration belongs to the parent, so a missing registration here would be
-// a test-harness bug, not a card failure.
+// a test-harness bug, not a card failure. A fixture given by absolute path is
+// named as the store-relative reference the verb accepts, with HOME pointed at
+// that store, so every case drives the same resolution the binary does.
 func runSet(t *testing.T, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
+	if len(args) != 0 {
+		if ref, root, ok := cardRefFromPath(args[0]); ok {
+			t.Setenv("HOME", root)
+			args = append([]string{ref}, args[1:]...)
+		}
+	}
 	var out, errOut bytes.Buffer
 	root := &cobra.Command{Use: "james", SilenceErrors: true, SilenceUsage: true}
 	root.SetOut(&out)
@@ -311,12 +347,16 @@ func TestSetVerbUsageRefusals(t *testing.T) {
 		{"unknown_field_before_read", []string{"/no/such/card.yaml", "bogus=x", "--json"}, "unknown_field", true},
 		{"bad_bool", []string{"/no/such/card.yaml", "keep=maybe", "--json"}, "invalid_value", false},
 		{"bad_int", []string{"/no/such/card.yaml", "port=abc", "--json"}, "invalid_value", false},
-		{"missing_card", []string{"/no/such/card.yaml", "purpose=x", "--json"}, "unreadable_card", true},
+		{"missing_card", []string{"machines/no-such-card.yaml", "purpose=x", "--json"}, unresolvedCardCode, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			args := append([]string(nil), tc.args...)
-			if !tc.keepPath {
+			if tc.keepPath {
+				// An empty store: the reference must resolve against a real
+				// root, never the developer's own ~/.james.
+				t.Setenv("HOME", t.TempDir())
+			} else {
 				path, _ := newFixture(t)
 				for i, a := range args {
 					if a == "/no/such/card.yaml" {
@@ -386,7 +426,7 @@ func TestR23PointerFieldsAreDeclaredAndSetOnly(t *testing.T) {
 			root := &cobra.Command{Use: "james", SilenceErrors: true, SilenceUsage: true}
 			root.SetOut(&out)
 			root.SetErr(&errOut)
-			root.AddCommand(NewObserveVerb(func(o Observation) error {
+			root.AddCommand(NewObserveVerb(func(batch []Observation) error {
 				reachedSink = true
 				return nil
 			}))

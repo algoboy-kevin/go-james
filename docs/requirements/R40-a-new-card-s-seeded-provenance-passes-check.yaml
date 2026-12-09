@@ -12,12 +12,12 @@ criteria:
   - id: "R40.1"
     text: "a freshly scaffolded card passes `check` with `ok: true` and zero findings"
     state: passed
-    evidence: '"if len(res.Findings) != 0 {" -- internal/cmd/new_test.go:549'
+    evidence: '"if len(res.Findings) != 0 {" -- internal/cmd/new_test.go:551'
     evidence_level: unit
   - id: "R40.2"
     text: "the seeded `how` is a command or API reference the evidence resolver accepts, and still identifies the catalog entry and its date"
     state: passed
-    evidence: '"out["how"] = "james catalog show " + spec.ID" -- internal/catalog/catalog.go:418'
+    evidence: '"out["how"] = "james catalog show " + spec.ID" -- internal/catalog/catalog.go:463'
     evidence_level: unit
   - id: "R40.3"
     text: "the evidence predicate is unchanged: `evidence_free_text` still refuses prose an operator types into `--how`"
