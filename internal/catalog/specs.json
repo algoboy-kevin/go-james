@@ -175,5 +175,18 @@
         }
       }
     }
+  },
+  "volume_types": {
+    "gp3": {
+      "id": "gp3",
+      "date": "2026-12-01",
+      "prices": {
+        "us-east-1": {
+          "per_gb_month": 0.08,
+          "source": "synthetic-seed-fixture",
+          "date": "2026-12-01"
+        }
+      }
+    }
   }
 }

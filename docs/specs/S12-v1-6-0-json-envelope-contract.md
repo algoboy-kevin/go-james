@@ -23,8 +23,10 @@ Exactly one JSON document on stdout, on both paths:
 - `command` is the verb the operator invoked (`plan`, not `plan start`).
 - `ok:false` carries `error` and nothing else; `ok:true` carries the verb's own payload.
 - Exit code is non-zero on failure and unchanged from today (1 for a refusal, 2 for a usage error).
-- **Nothing else on stdout.** The `james: …` line and the `fix: …` line move to stderr when `--json`
-  is set, so a script that captured them still can; a parser that reads stdout gets only the envelope.
+- **Nothing else on stdout.** The `james: …` line and the `fix: …` line already go to stderr in
+  v1.6.0 and stay there, so a wrapper that captured them still can; a parser that reads stdout gets
+  only the envelope. Measured before this contract: stdout is *empty* on a failing `plan --json`, so
+  the change is additive — the envelope is new, the text does not move.
 
 ### 2. Where the decision lives
 

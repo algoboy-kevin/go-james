@@ -342,3 +342,76 @@ func reflectCardsEqual(a, b []status.Card) bool {
 	}
 	return true
 }
+
+// TestDashboardFeedsVolumePriceToPerDay is R44.2/R44.3 at the dashboard
+// boundary: the same lookup `list` and `show` use reaches Build, and the disk
+// is billed on the fixed 30-day month. 10 GB at 0.08/GB-month adds
+// 10×0.08/30 = 0.0266…/day to the instance's 1.20, i.e. 1.23 half-up. A type
+// the lookup does not price, and a card with no region, stay "?" — never 0.
+func TestDashboardFeedsVolumePriceToPerDay(t *testing.T) {
+	resolve := func(volumeType, region string) string {
+		if volumeType == "gp3" && region == "us-east-1" {
+			return "0.08"
+		}
+		return ""
+	}
+	cards := []status.Card{
+		{Path: "machines/gp3.yaml", Card: model.Card{
+			Scope:    &model.Scope{Region: "us-east-1"},
+			Declared: model.DeclaredFields{RateSource: "manual", HourlyRate: "0.05", StorageGB: 10, VolumeType: "gp3"},
+		}},
+		{Path: "machines/gp2.yaml", Card: model.Card{
+			Scope:    &model.Scope{Region: "us-east-1"},
+			Declared: model.DeclaredFields{RateSource: "manual", HourlyRate: "0.05", StorageGB: 10, VolumeType: "gp2"},
+		}},
+		{Path: "machines/scopeless.yaml", Card: model.Card{
+			Declared: model.DeclaredFields{RateSource: "manual", HourlyRate: "0.05", StorageGB: 10, VolumeType: "gp3"},
+		}},
+		{Path: "machines/no-disk.yaml", Card: model.Card{
+			Scope:    &model.Scope{Region: "us-east-1"},
+			Declared: model.DeclaredFields{RateSource: "manual", HourlyRate: "0.05"},
+		}},
+	}
+	dash := status.Build(status.Input{Cards: cards, VolumeRate: resolve})
+	want := map[string]string{
+		"machines/gp3.yaml":       "1.23",
+		"machines/gp2.yaml":       status.Unknown,
+		"machines/scopeless.yaml": status.Unknown,
+		"machines/no-disk.yaml":   "1.20",
+	}
+	for _, row := range dash.Costs {
+		if got := want[row.Card]; row.PerDay != got {
+			t.Errorf("%s per_day = %q, want %q", row.Card, row.PerDay, got)
+		}
+	}
+	if len(dash.Costs) != len(want) {
+		t.Fatalf("costs = %d rows, want %d", len(dash.Costs), len(want))
+	}
+}
+
+// TestVolumePriceForNeedsADeclaredDisk keeps the wiring honest: a package with
+// no catalog wired in, or a card that declares no disk, never asks for a price.
+func TestVolumePriceForNeedsADeclaredDisk(t *testing.T) {
+	calls := 0
+	status.SetVolumeRate(func(volumeType, region string) string {
+		calls++
+		return "0.08"
+	})
+	t.Cleanup(func() { status.SetVolumeRate(nil) })
+
+	if got := status.VolumePriceFor(model.Card{Declared: model.DeclaredFields{StorageGB: 10, VolumeType: "gp3"}}); got != "0.08" {
+		t.Fatalf("VolumePriceFor = %q, want the wired 0.08", got)
+	}
+	if calls != 1 {
+		t.Fatalf("lookup calls = %d, want 1", calls)
+	}
+	status.VolumePriceFor(model.Card{Declared: model.DeclaredFields{VolumeType: "gp3"}})
+	status.VolumePriceFor(model.Card{Declared: model.DeclaredFields{StorageGB: 10}})
+	if calls != 1 {
+		t.Fatalf("a card with no disk or no type still called the catalog (%d calls)", calls)
+	}
+	status.SetVolumeRate(nil)
+	if got := status.VolumePriceFor(model.Card{Declared: model.DeclaredFields{StorageGB: 10, VolumeType: "gp3"}}); got != "" {
+		t.Fatalf("VolumePriceFor with no catalog wired = %q, want the empty rate", got)
+	}
+}

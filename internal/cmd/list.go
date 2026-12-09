@@ -206,7 +206,10 @@ func emitEnvelope(c *cobra.Command, name string, ok bool, refusal any, code int,
 	if _, err := fmt.Fprintln(c.OutOrStdout(), string(line)); err != nil {
 		return err
 	}
+	// The failure envelope is on stdout: the shared failure renderer must not
+	// write a second one when this error reaches it (S12 §1).
 	if !ok {
+		markEnvelopeEmitted(c)
 		return &verbError{name: name, err: &exitStatus{code: code}}
 	}
 	return nil
@@ -416,17 +419,19 @@ func runList(c *cobra.Command, deps ReadDeps) error {
 
 // derivedCost is the single cost/day call for every read verb. It uses the
 // merged status rule, so list, show and status cannot disagree on a price.
-// R43/F16: the card's declared disk is part of the bill. No caller supplies a
-// volume price yet — S10 §1 names "pricing lookups" as the permission-gated
-// source — so a card that declares a disk renders per_day "?" until one does,
-// rather than an instance-only figure that omits it.
+// R43/F16: the card's declared disk is part of the bill. R44/S11: the price of
+// that disk is the offline catalog's per-GB-month rate for the card's declared
+// volume type and region, resolved through status's one wired lookup. A type
+// or region the catalog does not price leaves the rate empty, so per_day stays
+// "?" rather than an instance-only figure that omits the disk.
 func derivedCost(name string, card model.Card) status.Cost {
 	return status.CostPerDay(name, status.RateInput{
-		Source:     card.Declared.RateSource,
-		Hourly:     card.Declared.HourlyRate,
-		Monthly:    card.Declared.MonthlyRate,
-		StorageGB:  card.Declared.StorageGB,
-		VolumeType: card.Declared.VolumeType,
+		Source:           card.Declared.RateSource,
+		Hourly:           card.Declared.HourlyRate,
+		Monthly:          card.Declared.MonthlyRate,
+		StorageGB:        card.Declared.StorageGB,
+		VolumeType:       card.Declared.VolumeType,
+		VolumePerGBMonth: status.VolumePriceFor(card),
 	})
 }
 

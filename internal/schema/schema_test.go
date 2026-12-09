@@ -128,7 +128,7 @@ func TestSchemaDrift(t *testing.T) {
 	}{
 		{"declared owners", schema.MachineFile, "properties.declared.propertyNames", fields.Names(fields.Declared)},
 		{"observed owners", schema.MachineFile, "properties.observed.propertyNames", fields.Names(fields.Observed)},
-		{"change verbs", schema.MachineFile, "properties.change_log.items.properties.verb", []string{string(fields.Set), string(fields.Observe)}},
+		{"change verbs", schema.MachineFile, "properties.change_log.items.properties.verb", []string{string(fields.Set), string(fields.Observe), model.PreflightVerb}},
 		{"rate source", schema.MachineFile, "properties.declared.properties.rate_source", schema.RateSources},
 		{"cost source", schema.ConfigFile, "properties.defaults.properties.cost_source", schema.RateSources},
 	}

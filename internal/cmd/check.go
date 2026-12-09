@@ -14,9 +14,11 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/gates"
 	"github.com/algoboy-kevin/go-james/internal/ids"
 	"github.com/algoboy-kevin/go-james/internal/output"
+	"github.com/algoboy-kevin/go-james/internal/runner"
 )
 
 const checkName = "check"
@@ -30,10 +32,13 @@ type CheckStore interface {
 }
 
 // CheckDeps is the command's injected I/O. A nil Store uses the fixed
-// ~/.james store; a nil Config skips the config/schema pass.
+// ~/.james store; a nil Config skips the config/schema pass. A nil Prober runs
+// no permission preflight, so a caller that cannot probe (a test, a read at
+// rest) never reaches the network (R19); newCheckVerb wires the real prober.
 type CheckDeps struct {
 	Store  CheckStore
 	Config []byte
+	Prober gates.Prober
 }
 
 // dirCheckStore is the file-backed store used by the real command. It reads
@@ -97,7 +102,12 @@ func NewCheckVerb(deps CheckDeps) *cobra.Command {
 }
 
 // newCheckVerb is the package-local spelling a parent can register on root.
-func newCheckVerb() *cobra.Command { return NewCheckVerb(CheckDeps{}) }
+// Production wires the real AWS prober; gates.Check consults it only for a
+// card that declares a billed intent, so a store at rest still checks offline
+// (R19, S10 §6 ruling 4).
+func newCheckVerb() *cobra.Command {
+	return NewCheckVerb(CheckDeps{Prober: adapter.NewAWSProber(runner.ExecRunner{})})
+}
 
 func runCheck(c *cobra.Command, deps CheckDeps) error {
 	asJSON, err := c.Flags().GetBool("json")
@@ -134,6 +144,7 @@ func runCheck(c *cobra.Command, deps CheckDeps) error {
 		MaxAge: maxAge,
 		Now:    time.Now(),
 		Strict: strict,
+		Prober: deps.Prober,
 	})
 	code := gates.ExitCode(result)
 

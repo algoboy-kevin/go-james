@@ -496,7 +496,9 @@ func TestShowRendersDeclaredDisk(t *testing.T) {
 			t.Fatalf("show detail: %v; stdout=%q", err, text)
 		}
 	}
-	for _, want := range []string{"storage: 10 GB gp3\n", "cost/day: ?\n"} {
+	// cost/day is priced since R44: 0.10/h × 24 + 10 GB × 0.08/GB-month ÷ 30 = 2.43.
+	// If the seed's gp3 rate moves, this number moves with it — that coupling is the point.
+	for _, want := range []string{"storage: 10 GB gp3\n", "cost/day: 2.43\n"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("show detail missing %q; got %q", want, text)
 		}

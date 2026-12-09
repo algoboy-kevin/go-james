@@ -11,20 +11,24 @@ blocked: false
 criteria:
   - id: "R44.1"
     text: "the catalog returns a per-GB-month price for at least gp3, per region, versioned and dated like the instance seed"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '""per_gb_month": 0.08," -- internal/catalog/specs.json:185'
+    evidence_level: unit
   - id: "R44.2"
     text: "a card declaring `storage_gb` and a priced `volume_type` shows a `per_day` that includes `storage_gb × rate / 30`"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if got := priced["gp3"]; got != "1.23" {" -- internal/cmd/volume_price_test.go:237'
+    evidence_level: unit
   - id: "R44.3"
     text: "a volume type the catalog does not price leaves `per_day` at `?` — never `0` and never a guessed rate"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"t.Fatalf("unpriced volume type per_day = %q, want %q", got, status.Unknown)" -- internal/cmd/volume_price_test.go:241'
+    evidence_level: unit
   - id: "R44.4"
     text: "`james catalog show` prints the volume price it used, with its source and date, the way instance rates already print"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '""volume us-east-1: 0.0800/GB-month (synthetic-seed-fixture, 2026-12-01)\n"," -- internal/cmd/volume_price_test.go:98'
+    evidence_level: unit
 body: |
   ## Acceptance
 
