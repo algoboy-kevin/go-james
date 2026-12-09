@@ -11,13 +11,13 @@ blocked: false
 criteria:
   - id: "R65.1"
     text: "`catalog list` renders the per-region price source that `catalog show` prints for the same spec and region"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"if got := listRowPriceSource(t, row); got != showSource {" -- internal/cmd/catalog_truth_test.go:128'
     evidence_level: unit
   - id: "R65.2"
     text: "a store whose only price is a seed fixture never prints `user overlay`"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"if strings.Contains(list, "user overlay") {" -- internal/cmd/catalog_truth_test.go:173'
     evidence_level: unit
 body: |
   ## Statement
