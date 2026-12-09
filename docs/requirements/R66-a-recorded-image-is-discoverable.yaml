@@ -11,18 +11,18 @@ blocked: false
 criteria:
   - id: "R66.1"
     text: "`catalog show <adapter>/<region>/<arch>` prints the recorded image with its id, source and date"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"if !slices.Equal(gotLines, wantLines) {" -- internal/cmd/catalog_truth_test.go:218'
     evidence_level: unit
   - id: "R66.2"
     text: "`catalog list` reports, per spec, whether an image is recorded for its region and architecture"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"if got := catalogLastField(t, armRow); got != "image=ami-0123456789abcdef0" {" -- internal/cmd/catalog_truth_test.go:258'
     evidence_level: unit
   - id: "R66.3"
     text: "an unrecorded image is reported as missing with the verb that records one"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"if !strings.Contains(out, "james catalog set-image") {" -- internal/cmd/catalog_truth_test.go:307'
     evidence_level: unit
 body: |
   ## Statement
