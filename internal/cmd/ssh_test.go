@@ -66,7 +66,7 @@ func sshRefusal(t *testing.T, err error, wantCode string) *refusalError {
 
 // TestNewSSHVerbPrintStartsNoProcess proves --print is the non-interactive
 // front door: NewSSHVerb() carries the production runner, yet the exact argv
-// still prints with nothing spawned and no store read.
+// still prints with nothing spawned, and a literal host needs no card.
 func TestNewSSHVerbPrintStartsNoProcess(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
