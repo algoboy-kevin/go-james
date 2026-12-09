@@ -6,8 +6,9 @@ version), never from a constant in the source.
 
 ## v1.6.0 — features (unreleased)
 
-Opened 2026-12-09, the release after v1.5.0. Base: `development` at `5886797`. Two cards, both about
-the halves v1.5.0 deliberately left out — nothing here is a regression.
+Opened 2026-12-09, the release after v1.5.0. Base: `development` at `5886797`. Four cards on one
+theme: james stops claiming what it did not prove — two halves v1.5.0 left out, and two backlog
+defects found by audit and re-verified on the released binary. Nothing here is a regression.
 
 ### Features
 
@@ -17,9 +18,15 @@ the halves v1.5.0 deliberately left out — nothing here is a regression.
   with the real least-privilege call, record it in the `change_log` with the plan's TTL, per-verb
   `--best-effort` stamping `permissions: unverified`, `check` probing only for a declared billed
   intent. Includes the `DescribeVolumes` warning that #118 needs.
-- **R44 / F16 / S11 (JMS-99, #118)** — the offline catalog prices a volume type per GB-month, so a
+- **R44 / F17 / S11 (JMS-99, #118)** — the offline catalog prices a volume type per GB-month, so a
   card that declares `storage_gb` and `volume_type` gets a real `per_day` instead of `?`. Unpriced
   types stay `?`; `catalog show` prints the rate, source and date.
+- **R46 / F18 / S12 (JMS-93)** — one JSON envelope on stdout for every `--json` invocation, including
+  failure. `plan --json` currently prints `james: …` text where `show --json` prints the envelope;
+  verified on v1.5.0. Message and fix move to stderr under `--json`; the human path is unchanged.
+- **R47 / F19 / S13 (JMS-62)** — billed `start`/`stop` validate stdout the way `describe` and
+  `terminate` already do: rc 0 with unparseable output refuses `bad_json` and writes nothing, instead
+  of stamping `state=running` on an instance nobody proved. One helper, four calls, one table test.
 
 ### Fixes
 
@@ -27,7 +34,7 @@ None.
 
 ### In scope not yet landed
 
-- Both cards above; neither is started.
+- All four cards above; none is started.
 - go-james#117's create verb stays **JMS-52** (blocked, `needs_input`) — provisioning scope is the
   owner's ruling, not this release's work.
 

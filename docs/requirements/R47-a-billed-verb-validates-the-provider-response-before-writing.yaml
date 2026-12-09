@@ -1,0 +1,59 @@
+id: "R47"
+title: "a billed verb validates the provider response before writing"
+statement: "When a billed AWS call returns rc 0 with stdout that does not parse as JSON, the system shall refuse with `bad_json`, write nothing to the card, and report that the machine's state is unknown rather than that the instance failed; `start`, `stop`, `describe` and `terminate` shall share one validation path."
+rationale: "JMS-62 found the three AWS paths disagreeing: `describe-instances` and `terminate-instances` validate stdout with `json.Valid` and refuse `bad_json`; `start-instances` and `stop-instances` believe rc alone. Measured on v1.5.0: `grep -c json.Valid internal/adapter/aws_lifecycle.go` is 0. A start that exits 0 with an intercepted or truncated response therefore records `state=running` with no evidence from the provider — an unverified claim in the one place the store's premise forbids it."
+priority: should
+phase: "1.6.0"
+state: approved
+features: ["F19"]
+needs: ["R8"]
+blocked: false
+criteria:
+  - id: "R47.1"
+    text: "`start` with rc 0 and unparseable stdout refuses `bad_json` and leaves the card byte-identical"
+    state: not_run
+    evidence_level: none
+  - id: "R47.2"
+    text: "`stop` behaves the same, and the plan id is not consumed by the refusal"
+    state: not_run
+    evidence_level: none
+  - id: "R47.3"
+    text: "`describe` and `terminate` keep their current `bad_json` behaviour and use the shared helper — one table-driven test covers all four calls"
+    state: not_run
+    evidence_level: none
+  - id: "R47.4"
+    text: "a refusal says the machine's state is unknown and names the AWS call to run by hand; it never says the instance failed"
+    state: not_run
+    evidence_level: none
+  - id: "R47.5"
+    text: "a successful start/stop whose stdout parses writes the card exactly as v1.5.0 does — no new fields, no state taken from the transition reply"
+    state: not_run
+    evidence_level: none
+body: |
+
+  ## The ruling (JMS-62, open question)
+
+  The card asked whether a billed `start`/`stop` should treat unparseable stdout as `bad_json` or keep
+  trusting rc and stderr. **Ruling: validate, and refuse.**
+
+  - rc=0 describes the transport, not the instance. A proxy that answers 200 with an HTML page, a
+    wrapper script, or a truncated stream all exit 0 while the API never ran — and james would stamp
+    `state=running` on a machine nobody started. That is the same class of defect as R39 (a card
+    claiming a provider id it does not have) and it is the one that costs money.
+  - The cost is a stdlib call already imported two files over, so the asymmetry has no upside.
+  - The code is `bad_json`, the same one `describe` and `terminate` already raise: one failure mode,
+    one code. No fourth code is invented.
+  - `CurrentState.Name` is deliberately not read out of the reply: `start` answers `pending`, the card
+    model has no transient state, and state must stay an observation. Recorded in S13 §3 so it is not
+    "fixed" back later.
+
+  ## Acceptance
+
+  Four calls, one helper, one table-driven test: garbage stdout on describe/start/stop/terminate, all
+  four refuse `bad_json`, all leave the card byte-identical. A successful start whose stdout parses
+  writes the card exactly as v1.5.0 does.
+
+  ## Boundary
+
+  Validation and refusal only. No change to what `start`/`stop` do on success, no state written from
+  a transition reply, no retry logic.

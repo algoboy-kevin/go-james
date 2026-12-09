@@ -1,0 +1,59 @@
+id: "R46"
+title: "a --json surface never prints text on failure"
+statement: "When any command is invoked with `--json` and fails, the system shall print exactly one JSON envelope with `ok: false`, the verb's stable error code, a message and a fix, on stdout and nothing else alongside it; the human (non-`--json`) surface shall keep its `james:` and `fix:` lines unchanged."
+rationale: "JMS-93 (v1.3.0 pre-tag audit) found `plan --json` printing `james: aws: aws_failed` text on an adapter failure while every other JSON verb emitted the envelope; reproduced on the released v1.5.0 binary. A machine-readable surface that switches format on failure is worse than no surface: the parser either throws on a line it never expected or reads an empty document as success. F5 pinned this for successful reads only, and the failure path was never part of it."
+priority: must
+phase: "1.6.0"
+state: approved
+features: ["F18"]
+needs: []
+blocked: false
+criteria:
+  - id: "R46.1"
+    text: "`plan start|stop|destroy --json` on an adapter failure exits non-zero and prints exactly one parseable envelope with onset of `{` and no `james:`/`fix:` line on stdout"
+    state: not_run
+    evidence_level: none
+  - id: "R46.2"
+    text: "the envelope carries the verb's stable error code and a fix that names an action for that failure — never a generic `run --help`"
+    state: not_run
+    evidence_level: none
+  - id: "R46.3"
+    text: "a test enumerates the `--json` verbs from the command tree and asserts the envelope on a failing invocation, so a new verb cannot skip the contract"
+    state: not_run
+    evidence_level: none
+  - id: "R46.4"
+    text: "the non-`--json` output is unchanged from v1.5.0, byte for byte, on the same failing invocation"
+    state: not_run
+    evidence_level: none
+  - id: "R46.5"
+    text: "under `--json` the message and fix text go to stderr, so a wrapper that captured them before still can"
+    state: not_run
+    evidence_level: none
+body: |
+
+  ## What this fixes (JMS-93, v1.3.0 audit, still live on v1.5.0)
+
+  ```
+  $ james plan start aws-web-1-2 --json      # adapter failure
+  james: the instance was not found in the configured regions
+  fix: refresh the card's observation with james observe
+  rc=1
+  $ james show --json                        # the contract, working
+  {"schema":1,"command":"show","ok":false,"error":{"code":"show_argument_missing",…}}
+  ```
+
+  A script that parses `plan --json` output gets text where it was promised JSON, so it either throws
+  on the prefix line or silently treats a failure as an empty success. Every billed verb takes the
+  same path, so the same hole exists for `start`/`stop`/`destroy --json` when the adapter fails.
+
+  ## Acceptance
+
+  A test enumerates the `--json` verbs from the command tree, invokes each on a failing path, and
+  asserts stdout is exactly one parseable envelope with `ok:false`, a stable `code`, and a non-empty
+  `fix`; nothing else appears on stdout. The human path's output is compared byte-for-byte against
+  v1.5.0 so the fix cannot regress the surface operators read.
+
+  ## Boundary
+
+  No new codes, no re-shaping of the success payloads, no change to exit codes beyond today's
+  documented ones. Contract: S12.
