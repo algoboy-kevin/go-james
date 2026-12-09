@@ -12,7 +12,7 @@ criteria:
   - id: "R46.1"
     text: "`plan start|stop|destroy --json` on an adapter failure exits non-zero and prints exactly one parseable envelope on stdout, where v1.5.0 prints nothing"
     state: passed
-    evidence: '"if finding.Code != awscli.CodeGeneric {" -- internal/cmd/json_failure_envelope_test.go:269'
+    evidence: '"if finding.Code != awscli.CodeGeneric {" -- internal/cmd/json_failure_envelope_test.go:273'
     evidence_level: unit
   - id: "R46.2"
     text: "the envelope carries the verb's stable error code and a fix that names an action for that failure — never a generic `run --help`"
@@ -25,14 +25,14 @@ criteria:
     evidence: '"func TestEveryJSONVerbEmitsOneFailureEnvelope(t *testing.T) {" -- internal/cmd/json_failure_envelope_test.go:145'
     evidence_level: unit
   - id: "R46.4"
-    text: "the non-`--json` output is unchanged from v1.5.0, byte for byte, on the same failing invocation"
+    text: "the non-`--json` output is unchanged from v1.5.0, byte for byte, on the same failing invocation, except that a classified provider failure now renders the fix its cause implies (R64, amended 2026-12-09) instead of the generic help line"
     state: passed
-    evidence: '"func TestPlanAdapterFailureTextSurfaceIsUnchanged(t *testing.T) {" -- internal/cmd/json_failure_envelope_test.go:330'
+    evidence: '"func TestPlanProviderFailureTextCarriesTheCause(t *testing.T) {" -- internal/cmd/json_failure_envelope_test.go:335'
     evidence_level: unit
   - id: "R46.5"
     text: "under `--json` the message and fix text stay on stderr exactly as in v1.5.0, so a wrapper that captured them still can"
     state: passed
-    evidence: '"if stderr != wantAdapterStderr {" -- internal/cmd/json_failure_envelope_test.go:298'
+    evidence: '"if stderr != wantAdapterStderr {" -- internal/cmd/json_failure_envelope_test.go:302'
     evidence_level: unit
 body: |
 

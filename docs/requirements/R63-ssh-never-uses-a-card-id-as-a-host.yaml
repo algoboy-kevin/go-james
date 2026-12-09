@@ -11,18 +11,18 @@ blocked: false
 criteria:
   - id: "R63.1"
     text: "`ssh --print` renders the observed `address` in the host position"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"if !strings.HasSuffix(line, " "+sshHostTestAddress) {" -- internal/cmd/ssh_host_test.go:78'
     evidence_level: unit
   - id: "R63.2"
     text: "without an observed address it exits non-zero and names `james observe <id> address=<value>` as the fix"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"if !strings.Contains(refusal.Fix, "james observe "+sshHostTestID+" address=") {" -- internal/cmd/ssh_host_test.go:164'
     evidence_level: unit
   - id: "R63.3"
     text: "no rendering path places a card id where a host is expected"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"if strings.Contains(rendered, bad) {" -- internal/cmd/ssh_host_test.go:232'
     evidence_level: unit
 body: |
   ## Statement

@@ -11,13 +11,13 @@ blocked: false
 criteria:
   - id: "R61.1"
     text: "`check` prints `check: 1 warning` when it printed one warning, and `check: no findings` only when it printed none"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"if summary != tc.wantSummary {" -- internal/cmd/check_summary_test.go:97'
     evidence_level: unit
   - id: "R61.2"
     text: "text and `--json` agree on the finding count and per-severity counts for the same run"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"if want := checkSummaryFromEnvelope(env.Findings); summary != want {" -- internal/cmd/check_summary_test.go:102'
     evidence_level: unit
 body: |
   ## Statement

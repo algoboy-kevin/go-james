@@ -194,6 +194,24 @@ type DeclaredFields struct {
 	// gp2, io1, st1, ...). Empty means undeclared, and an undeclared type is
 	// never assumed: a disk with no type is unpriced, not priced as gp3.
 	VolumeType string `yaml:"volume_type,omitempty"`
+	// ProviderKey is the provider-side identity of the key pair the launch
+	// attaches (an EC2 key pair name today). It is deliberately separate from
+	// KeyPointer, which names a LOCAL file: a file stem is never a provider key
+	// name, so a missing provider_key is refused rather than derived (R59/S20
+	// §3). Empty means undeclared, and each adapter maps the field to its own
+	// vocabulary (a key name, a fingerprint, ...), which is why the card field
+	// names no provider. It carries omitempty so a card that declares none
+	// renders byte-identically to a v1.7.0 card.
+	ProviderKey string `yaml:"provider_key,omitempty"`
+	// NetworkGroup is the provider-side network group the instance joins (an
+	// EC2 security group id today). Empty means undeclared: the printed command
+	// omits it and says which default the provider will apply (R59.4) instead
+	// of choosing a group james invented.
+	NetworkGroup string `yaml:"network_group,omitempty"`
+	// NetworkSubnet is the provider-side subnet the instance launches into. It
+	// is adapter-neutral for the same reason as NetworkGroup, and its absence
+	// is a stated provider default, never a picked subnet.
+	NetworkSubnet string `yaml:"network_subnet,omitempty"`
 }
 
 // Stable value codes for the R23 pointer fields. The secret code lives in
@@ -405,7 +423,8 @@ var workloadNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 // subtracts this list from the required set and asserts every name here is
 // owned by the table, so "optional" can never hide an unowned field.
 func OptionalStoredFields() []string {
-	return []string{"desired_builds", "workloads", "storage_gb", "volume_type"}
+	return []string{"desired_builds", "workloads", "storage_gb", "volume_type",
+		"provider_key", "network_group", "network_subnet"}
 }
 
 // DiskLabel renders a declared disk for a reader: "10 GB gp3", "10 GB" when the

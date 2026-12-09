@@ -175,7 +175,7 @@ func newDocumentedRoot(t *testing.T, storeRoot string, a *testAdapter) (*cobra.C
 		newPlanVerbWith(action),
 		NewPreflightVerb(PreflightDeps{Store: dirReadStore{root: storeRoot}, Prober: &preflightProber{}}),
 	)
-	root.InitDefaultHelpFlag()
+	initHelpFlags(root)
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
 	return root, refuse

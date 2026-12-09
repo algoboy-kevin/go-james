@@ -141,7 +141,8 @@ func TestLifecyclePlanGateIntact(t *testing.T) {
 
 // TestLifecyclePermissionDeniedIsStableAndWritesNothing proves a provider
 // policy refusal becomes the stable provider_permission_denied code, carries
-// no echoed stderr, and returns no successful plan. applyPlan writes the card
+// the provider's own code and message (JMS-118, R64.1 -- before that change
+// this refusal carried neither), and returns no successful plan. applyPlan writes the card
 // only after a.Start/a.Stop succeed (internal/cmd/start.go:278-308), so this
 // refusal leaves the card byte-identical. Removing the classification makes
 // this test go RED.
@@ -165,8 +166,16 @@ func TestLifecyclePermissionDeniedIsStableAndWritesNothing(t *testing.T) {
 	if refusal.Code != awscli.CodePermission {
 		t.Errorf("refusal code = %q, want the stable %q", refusal.Code, awscli.CodePermission)
 	}
-	if strings.Contains(err.Error(), "secret-account-text") || strings.Contains(refusal.Message, "UnauthorizedOperation") {
-		t.Errorf("refusal echoed provider text: %q", err.Error())
+	// R64.1: the provider's cause is carried. A credential-shaped message is
+	// still dropped (TestRefusalDropsASecretShapedProviderMessage).
+	if refusal.ProviderCode != "UnauthorizedOperation" {
+		t.Errorf("ProviderCode = %q, want the provider's own code", refusal.ProviderCode)
+	}
+	if refusal.ProviderMessage != "secret-account-text" {
+		t.Errorf("ProviderMessage = %q, want the provider's own sentence", refusal.ProviderMessage)
+	}
+	if !strings.Contains(refusal.Message, "UnauthorizedOperation") {
+		t.Errorf("Message = %q, want the provider's code in the sentence", refusal.Message)
 	}
 	if plan.ID != "" || plan.Operation != "" {
 		t.Errorf("a refusal returned a usable plan: %+v", plan)

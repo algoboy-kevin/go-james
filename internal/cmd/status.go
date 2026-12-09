@@ -8,6 +8,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"io"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -87,6 +88,7 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 	if err != nil {
 		return unreadable("status", err)
 	}
+	names := newCardNames(cards)
 	selected := make([]status.Card, 0, len(cards))
 	for _, item := range cards {
 		if adapter != "" && adapter != "all" && item.card.Adapter != adapter {
@@ -133,9 +135,13 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 		section.Findings = status.WithCard(item.Path, section.Findings)
 		derived = append(derived, section)
 	}
-	derivedValues := make([]derivedJSON, 0, len(derived))
+	derivedValues := make([]statusDerivedJSON, 0, len(derived))
 	for _, row := range derived {
-		derivedValues = append(derivedValues, newDerivedJSON(row))
+		derivedValues = append(derivedValues, newStatusDerivedJSON(row, names))
+	}
+	costValues := make([]costJSON, 0, len(dashboard.Costs))
+	for _, row := range dashboard.Costs {
+		costValues = append(costValues, newCostJSON(row, names))
 	}
 	checked := gates.Check(gates.Options{
 		Store:  deps.Store,
@@ -143,10 +149,13 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 		MaxAge: deps.MaxAge,
 		Now:    now,
 	})
-	// R51.2/S15 §2: a draft's staleness finding is withheld, because a draft
-	// has no observation to age. Filtering before the exit code is taken keeps
-	// a store of drafts at ok:true; every other finding still counts.
-	checked.Findings = withoutDraftStaleness(checked.Findings, draftPaths)
+	// R62.1/S21 §3: the one staleness predicate decides, so a draft is withheld
+	// here for the same reason it is withheld by list, check and doctor. Passing
+	// the decoded cards (not a draft set) is what lets the verdict also answer a
+	// bound card whose observation is inside the window. Filtering before the
+	// exit code is taken keeps a store of drafts at ok:true; every other finding
+	// still counts.
+	checked.Findings = status.StaleFindings(checked.Findings, cardMapByPath(selected), deps.MaxAge, now)
 	action := next.Next(next.Input{Findings: checked.Findings, Cards: cardPaths(selected)})
 	if len(checked.Findings) == 0 && len(drafts) != 0 {
 		action = draftAction(drafts)
@@ -180,14 +189,14 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 			fmt.Fprintf(c.OutOrStdout(), "card %s path=%s adapter=%s account=%s region=%s state=%s per_day=%s%s stale=%t\n",
 				row.Card, row.Path, row.Adapter, row.Account, row.Region, row.State, row.PerDay, row.marker, row.Stale)
 			for _, f := range row.Findings {
-				findingText(c.OutOrStdout(), f)
+				statusFindingText(c.OutOrStdout(), names, f)
 			}
 		}
 		for _, f := range checked.Findings {
-			findingText(c.OutOrStdout(), f)
+			statusFindingText(c.OutOrStdout(), names, f)
 		}
 		for _, f := range decodeFindings {
-			findingText(c.OutOrStdout(), f)
+			statusFindingText(c.OutOrStdout(), names, f)
 		}
 		fmt.Fprintf(c.OutOrStdout(), "next: %s: %s\n", action.Code, action.Reason)
 		for _, step := range action.Steps {
@@ -205,7 +214,7 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 		if err := emitEnvelope(c, "status", ok, refusal, code,
 			output.Field{Name: "total", Value: dashboard.Total},
 			output.Field{Name: "counts", Value: dashboard.Counts},
-			output.Field{Name: "costs", Value: dashboard.Costs},
+			output.Field{Name: "costs", Value: costValues},
 			output.Field{Name: "cost_total", Value: dashboard.CostTotal},
 			output.Field{Name: "excluded_fixture", Value: dashboard.Excluded},
 			output.Field{Name: "stale", Value: dashboard.Stale},
@@ -237,24 +246,24 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 			if !strict {
 				marker = priceMarker(cardsByPath[row.Card], row.Source)
 			}
-			fmt.Fprintf(c.OutOrStdout(), "cost %s: %s%s\n", row.Card, row.PerDay, marker)
+			fmt.Fprintf(c.OutOrStdout(), "cost %s: %s%s\n", names.name(row.Card), row.PerDay, marker)
 		}
 		fmt.Fprintf(c.OutOrStdout(), "cost total: %s\n", dashboard.CostTotal)
 		fmt.Fprintf(c.OutOrStdout(), "excluded: %d fixture-priced\n", dashboard.Excluded)
-		fmt.Fprintf(c.OutOrStdout(), "stale: %s\n", strings.Join(dashboard.Stale, " "))
-		fmt.Fprintf(c.OutOrStdout(), "mismatch: %s\n", strings.Join(dashboard.Mismatches, " "))
+		fmt.Fprintf(c.OutOrStdout(), "stale: %s\n", strings.Join(names.list(dashboard.Stale), " "))
+		fmt.Fprintf(c.OutOrStdout(), "mismatch: %s\n", strings.Join(names.list(dashboard.Mismatches), " "))
 		for _, row := range derived {
 			fmt.Fprintf(c.OutOrStdout(), "derived %s: liveness=%s freshness=%s services=%s\n",
-				row.Card, row.Liveness, row.Freshness, strings.Join(row.Services, ","))
+				names.name(row.Card), row.Liveness, row.Freshness, strings.Join(row.Services, ","))
 			for _, f := range row.Findings {
-				findingText(c.OutOrStdout(), f)
+				statusFindingText(c.OutOrStdout(), names, f)
 			}
 		}
 		for _, f := range checked.Findings {
-			findingText(c.OutOrStdout(), f)
+			statusFindingText(c.OutOrStdout(), names, f)
 		}
 		for _, f := range decodeFindings {
-			findingText(c.OutOrStdout(), f)
+			statusFindingText(c.OutOrStdout(), names, f)
 		}
 		fmt.Fprintf(c.OutOrStdout(), "next: %s: %s\n", action.Code, action.Reason)
 		for _, step := range action.Steps {
@@ -276,6 +285,109 @@ func matchesCard(item listCardRecord, want string) bool {
 	}
 	base := filepath.Base(item.name)
 	return strings.TrimSuffix(base, filepath.Ext(base)) == want
+}
+
+// cardNames is the one path-to-id table a status run renders from. R68/S21 §5
+// gives a card one identifier form on this surface: the id the draft rows
+// already print and the resolver accepts. A store path stays a valid *input*
+// and a wire fact, but it is never a card's name in output.
+type cardNames map[string]string
+
+// newCardNames maps every decoded card's store path onto its id. A card that
+// carries no id has no name to print, so it is left out and keeps its path.
+func newCardNames(cards []listCardRecord) cardNames {
+	names := make(cardNames, len(cards))
+	for _, item := range cards {
+		if id := strings.TrimSpace(item.card.ID); id != "" {
+			names[item.name] = id
+		}
+	}
+	return names
+}
+
+// name is the identifier status prints for a store path. An unmapped path is
+// returned unchanged rather than shortened to a stem: a card whose id could not
+// be read has no id to print, and a guessed name would be a second identifier
+// form rather than a fix for the first one.
+func (names cardNames) name(path string) string {
+	if id, ok := names[path]; ok {
+		return id
+	}
+	return path
+}
+
+// list maps a card-path list (stale, mismatches) onto the same identifier form,
+// keeping the list's order.
+func (names cardNames) list(paths []string) []string {
+	out := make([]string, len(paths))
+	for i, path := range paths {
+		out[i] = names.name(path)
+	}
+	return out
+}
+
+// statusFindingText renders a finding named by a card id. The shape stays
+// list.go's findingText, so status and list print findings the same way; only
+// the identifier is translated (R68.2).
+func statusFindingText(w io.Writer, names cardNames, f model.Finding) {
+	f.Card = names.name(f.Card)
+	findingText(w, f)
+}
+
+// costJSON is one `costs` row on the wire. Card is the id every other status row
+// names (R68.1); Path is the store location kept as its own member, so keying by
+// the id loses no fact (R68.2). The remaining members keep their names and
+// meanings.
+type costJSON struct {
+	Card    string                        `json:"card"`
+	Path    string                        `json:"path"`
+	PerDay  string                        `json:"per_day"`
+	Source  map[string]status.PriceSource `json:"price_source,omitempty"`
+	Finding *model.Finding                `json:"finding,omitempty"`
+}
+
+// newCostJSON projects one already-computed cost row: the id beside the path,
+// and a refused rate's finding renamed in the same way, so one row never names
+// one card two ways.
+func newCostJSON(row status.CostRow, names cardNames) costJSON {
+	out := costJSON{
+		Card:   names.name(row.Card),
+		Path:   row.Card,
+		PerDay: row.PerDay,
+		Source: row.Source,
+	}
+	if row.Finding != nil {
+		finding := *row.Finding
+		finding.Card = names.name(finding.Card)
+		out.Finding = &finding
+	}
+	return out
+}
+
+// statusDerivedJSON is status's `derived` row: the R35.2 values with the
+// identifier pair. `card` is the id (the one form R68.1 fixes) and `path` keeps
+// the store location on the wire. show keeps derivedJSON unchanged, so R55's
+// output does not move with this surface.
+type statusDerivedJSON struct {
+	Card       string   `json:"card"`
+	Path       string   `json:"path"`
+	Liveness   string   `json:"liveness"`
+	Freshness  string   `json:"freshness"`
+	ServiceSet []string `json:"service_set"`
+}
+
+// newStatusDerivedJSON reuses newDerivedJSON for the three computed values, so
+// the UNKNOWN spelling and the service_set shape stay one projection; only the
+// identity members differ.
+func newStatusDerivedJSON(section status.DerivedSection, names cardNames) statusDerivedJSON {
+	values := newDerivedJSON(section)
+	return statusDerivedJSON{
+		Card:       names.name(section.Card),
+		Path:       section.Card,
+		Liveness:   values.Liveness,
+		Freshness:  values.Freshness,
+		ServiceSet: values.ServiceSet,
+	}
 }
 
 // derivedJSON is one row of the R35.2 top-level `derived` member: a projection
@@ -441,6 +553,18 @@ func cardPaths(cards []status.Card) []string {
 	out := make([]string, 0, len(cards))
 	for _, card := range cards {
 		out = append(out, card.Path)
+	}
+	return out
+}
+
+// cardMapByPath is the decoded store keyed by store-relative path, which is how
+// a gate finding names its card. It is the fact set the one staleness predicate
+// reads (R62.1); a path missing from it is a card that did not decode, and the
+// predicate's helper keeps that card's finding rather than guessing.
+func cardMapByPath(cards []status.Card) map[string]model.Card {
+	out := make(map[string]model.Card, len(cards))
+	for _, item := range cards {
+		out[item.Path] = item.Card
 	}
 	return out
 }

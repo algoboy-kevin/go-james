@@ -106,16 +106,17 @@ func (a *AWS) Destroy(opt Options) (Plan, error) {
 	if runErr != nil {
 		timedOut := errors.Is(runErr, context.DeadlineExceeded) || errors.Is(runErr, context.Canceled)
 		denial := awscli.Classify("", 0, timedOut, !timedOut)
-		if refusal, ok := RefusalForDenial(denial); ok {
-			return Plan{}, refusal
-		}
-		return Plan{}, destroyRefusal(denial.Code, "aws", "the AWS CLI call failed", "retry; no card was changed")
+		// Every classified denial maps onto its stable refusal (refusal.go),
+		// so there is no second, hardcoded text to drift from it.
+		refusal, _ := RefusalForCall(denial, "")
+		return Plan{}, refusal
 	}
 	if denial := awscli.Classify(string(res.Stderr), res.RC, false, false); denial.Code != "" {
-		if refusal, ok := RefusalForDenial(denial); ok {
-			return Plan{}, refusal
-		}
-		return Plan{}, destroyRefusal(denial.Code, "aws", "the AWS CLI call failed", "retry; no card was changed")
+		// The call's own stderr carries the provider's code and message, so
+		// a terminate that names a missing instance reports that cause
+		// instead of a generic failure (JMS-118, R64).
+		refusal, _ := RefusalForCall(denial, string(res.Stderr))
+		return Plan{}, refusal
 	}
 	// The response itself must be verifiable before the destroy is trusted
 	// (R47, S13). terminate-instances has validated its stdout since it

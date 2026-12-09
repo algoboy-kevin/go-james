@@ -11,18 +11,18 @@ blocked: false
 criteria:
   - id: "R64.1"
     text: "a failed provider call carries the provider's code and message into the refusal, e.g. `aws_failed: InvalidInstanceID.NotFound — The instance ID 'i-…' does not exist`"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"if want := "aws_failed: InvalidInstanceID.NotFound — The instance ID ''i-0123abcd'' does not exist"; sentence != want {" -- internal/cmd/provider_cause_test.go:128'
     evidence_level: unit
   - id: "R64.2"
     text: "`fix:` is derived from the cause and never advises a retry for a deterministic failure"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"if strings.Contains(refusal.Fix, "retry") != tc.mayRetry {" -- internal/adapter/refusal_cause_test.go:150'
     evidence_level: unit
   - id: "R64.3"
     text: "text and `--json` render the same sentence for the same failure"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"if finding.Message != sentence {" -- internal/cmd/provider_cause_test.go:174'
     evidence_level: unit
 body: |
   ## Statement

@@ -95,7 +95,7 @@ func TestCostCarriesPerComponentSource(t *testing.T) {
 // TestManualCostCarriesNoFixture is R50.6: a cost built only from probe,
 // overlay or manual components has no fixture source at all.
 func TestManualCostCarriesNoFixture(t *testing.T) {
-	status.SetInstancePriceSource(func(string, string) string { return "price-probe" })
+	status.SetInstancePriceSource(func(string, string) string { return "set-price" })
 	t.Cleanup(resetPriceSourceHooks)
 	cost := status.CostPerDay("machines/web.yaml", status.RateInput{
 		Source: "catalog", Hourly: "0.05", InstanceType: "t4g.micro", Region: "us-east-1",

@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/propose"
 )
 
@@ -82,6 +83,25 @@ func KnownDigitalOcean() []string { return []string{DigitalOceanName} }
 
 // Contract returns the merged four-operation contract.
 func (a *DigitalOcean) Contract() Contract { return Shared() }
+
+// Provision refuses to print a provisioning command: this build ships no
+// Droplet renderer, and rendering one with another provider's vocabulary would
+// be a lie the operator pastes into a shell (R58.4, S20 §2). The refusal names
+// this adapter and the operation; the fix is a `james` invocation, not another
+// provider's command.
+func (a *DigitalOcean) Provision(card model.Card, in ProvisionInput) (Provision, error) {
+	op := strings.TrimSpace(in.Op)
+	if op == "" {
+		op = ProvisionOpCreate
+	}
+	return Provision{}, Refusal{
+		Code:    ProvisionProviderCode,
+		Field:   "adapter",
+		Message: fmt.Sprintf("the %s adapter cannot print a %s command in this build", DigitalOceanName, op),
+		Fix: fmt.Sprintf("create the droplet in the provider's console, then record it on the card: "+
+			"james observe %s provider_id=<droplet-id> --how \"<command or API read>\"", strings.TrimSpace(card.ID)),
+	}
+}
 
 // Observe validates the call and returns the canned Droplet facts with the
 // source that observed them. A missing or secret-shaped --how is refused before

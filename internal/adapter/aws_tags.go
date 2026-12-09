@@ -112,17 +112,17 @@ func (a *AWS) taggedInRegion(region string) ([]TaggedInstance, string, error) {
 	if runErr != nil {
 		timedOut := errors.Is(runErr, context.DeadlineExceeded) || errors.Is(runErr, context.Canceled)
 		denial := awscli.Classify("", 0, timedOut, !timedOut)
-		return nil, how, CLIError{Code: denial.Code}
+		return nil, how, cliErrorFor(denial, string(res.Stderr))
 	}
 	denial := awscli.Classify(string(res.Stderr), res.RC, false, false)
 	switch denial.Kind {
 	case awscli.DenialPermission:
-		return nil, how, fmt.Errorf("%w: %w", ErrDeniedRead, CLIError{Code: denial.Code})
+		return nil, how, fmt.Errorf("%w: %w", ErrDeniedRead, cliErrorFor(denial, string(res.Stderr)))
 	case awscli.DenialNotFound:
 		return nil, how, nil
 	}
 	if denial.Code != "" {
-		return nil, how, CLIError{Code: denial.Code}
+		return nil, how, cliErrorFor(denial, string(res.Stderr))
 	}
 	// One gate for the response itself (R47, S13): rc, stderr and the body.
 	if err := validateStdout("describe-instances", res.Stdout, res.Stderr, res.RC); err != nil {

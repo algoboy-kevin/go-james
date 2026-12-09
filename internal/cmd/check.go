@@ -147,14 +147,21 @@ func runCheck(c *cobra.Command, deps CheckDeps) error {
 			return &checkRefusal{Message: err.Error(), Fix: "check needs a readable ~/.james store"}
 		}
 	}
+	now := time.Now()
 	result := gates.Check(gates.Options{
 		Store:  deps.Store,
 		Config: deps.Config,
 		MaxAge: maxAge,
-		Now:    time.Now(),
+		Now:    now,
 		Strict: strict,
 		Prober: deps.Prober,
 	})
+	// R62.1/S21 §3: staleness is the one predicate, so `check` reports the same
+	// verdict as list, status and doctor -- a draft is never stale, and a bound
+	// card older than the window still is. The reconciliation runs before the
+	// exit code is taken, so a draft's withheld warning cannot turn a --strict
+	// run red either.
+	result.Findings = status.StaleFindings(result.Findings, status.ReadCards(checkStoreFiles(deps.Store)), maxAge, now)
 	code := gates.ExitCode(result)
 	// R50.5: strict price mode is a data-quality signal, not a broken card. The
 	// findings are appended after the exit code is taken, so strict prices can
@@ -187,11 +194,72 @@ func runCheck(c *cobra.Command, deps CheckDeps) error {
 		if result.Err != nil {
 			fmt.Fprintf(c.ErrOrStderr(), "james check: %v\n", result.Err)
 		}
-		if code == 0 {
-			fmt.Fprintf(c.OutOrStdout(), "check: no findings\n")
+		// The summary is rendered from the same slice the loop above walked and
+		// the envelope below carries, so the surfaces cannot disagree (R61). A
+		// run that could not complete prints no summary: a count over a partial
+		// pass would be a claim about a store check never finished reading.
+		if result.Err == nil {
+			fmt.Fprintln(c.OutOrStdout(), checkSummary(result.Findings))
 		}
 	}
 	return &exitStatus{code: code}
+}
+
+// checkSummary renders the human summary line from the exact finding slice the
+// text renderer printed (S21 §2, R61): "check: no findings" only for the empty
+// slice, otherwise the count of each severity. A run of one severity reads
+// "check: <n> warning(s)"; a mixed run reports the total with each severity so
+// no finding is folded into a count that hides its kind.
+func checkSummary(findings []model.Finding) string {
+	if len(findings) == 0 {
+		return "check: no findings"
+	}
+	errors, warnings := 0, 0
+	for _, f := range findings {
+		switch f.Severity {
+		case model.SeverityError:
+			errors++
+		case model.SeverityWarning:
+			warnings++
+		}
+	}
+	if warnings == len(findings) {
+		return "check: " + findingCount(warnings, "warning")
+	}
+	if errors == len(findings) {
+		return "check: " + findingCount(errors, "error")
+	}
+	return fmt.Sprintf("check: %d findings: %s, %s",
+		len(findings), findingCount(errors, "error"), findingCount(warnings, "warning"))
+}
+
+// findingCount spells "<n> <severity>" with the noun's plural. The total is
+// always len(findings), so a future severity cannot vanish from the summary.
+func findingCount(n int, noun string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, noun)
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// checkStoreFiles reads every file the store lists into the map shape
+// status.ReadCards decodes. It is the byte view `check` already held through
+// fixturePriceFindings; the staleness reconciliation needs the same bytes so it
+// can ask the one predicate instead of trusting the finding it was given
+// (R62.1). An unreadable file is simply absent: the predicate keeps a finding
+// for a card it cannot decode.
+func checkStoreFiles(store CheckStore) map[string][]byte {
+	names, err := store.List()
+	if err != nil {
+		return nil
+	}
+	files := make(map[string][]byte, len(names))
+	for _, name := range names {
+		if data, err := store.Read(name); err == nil {
+			files[name] = data
+		}
+	}
+	return files
 }
 
 // fixturePriceFindings returns exactly one warning per card whose rendered cost

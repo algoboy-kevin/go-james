@@ -27,7 +27,7 @@ criteria:
   - id: "R50.4"
     text: "the text marker names the fix, not just the taint: `(storage: fixture price - run james catalog price-probe gp3 --region us-east-1)`"
     state: passed
-    evidence: '"" (fixture price - run james catalog price-probe t4g.micro --region us-east-1)"; got != want {" -- internal/cmd/price_provenance_test.go:57'
+    evidence: '"" (fixture price - run james catalog set-price t4g.micro --hourly <rate> --region us-east-1)"; got != want {" -- internal/cmd/price_provenance_test.go:57'
     evidence_level: unit
   - id: "R50.5"
     text: "`--strict-prices` and `JAMES_PRICE_STRICT=1` withhold every fixture-backed figure (`?`), raise one `check` finding per affected card, and leave exit codes otherwise unchanged"

@@ -71,40 +71,62 @@ func catalogVolumePriceSource(volumeType, region string) string {
 	return costCatalog().VolumeSource(volumeType, region)
 }
 
-// priceSpecForComponent is the spec id a repair command should name: the
-// observed instance type for the instance component and the declared volume
-// type for the disk. An absent value falls back to the card id (instance) or
-// the placeholder "storage" so the command always names something.
+// priceSpecForComponent is the spec id a repair command names: the observed
+// instance type for the instance component and the declared volume type for the
+// disk. A value the card does not carry becomes an explicit placeholder rather
+// than the card id, which is not a catalog spec: the operator replaces it, and
+// the hint never pretends to name an entry the catalog has.
 func priceSpecForComponent(card model.Card, component string) string {
 	switch component {
 	case status.ComponentStorage:
 		if spec := strings.TrimSpace(card.Declared.VolumeType); spec != "" {
 			return spec
 		}
-		return "storage"
+		return "<volume-type>"
 	default:
 		if spec := strings.TrimSpace(card.Observed.Size); spec != "" {
 			return spec
 		}
-		if spec := strings.TrimSpace(card.ID); spec != "" {
-			return spec
-		}
-		return "instance"
+		return "<spec-id>"
 	}
 }
 
-// priceProbeCommand is the one fix the marker names (R50.4). It is built from
-// the component the fixture actually backs, never from the whole card.
+// priceFixHint is the one hint a fixture-priced component names (R50.4/R60.1):
+// the catalog verb that writes a real price, never a provider probe - the
+// catalog has no probe verb, so v1.7.0's `catalog price-probe` hint exited 2.
+// It names only the component the fixture actually backs, and it carries the
+// price form that component takes: --hourly for an instance spec, --per-gb-month
+// for a volume type. priceSpecForComponent supplies the id to replace; the
+// operator supplies the rate the placeholder stands for.
+func priceFixHint(card model.Card, component string) hint {
+	repair := newHint("catalog", "set-price").withArgs(priceSpecForComponent(card, component))
+	if component == status.ComponentStorage {
+		repair = repair.withFlag("per-gb-month", "<rate>")
+	} else {
+		repair = repair.withFlag("hourly", "<rate>")
+	}
+	if region := cardRegion(card); region != "" {
+		repair = repair.withFlag("region", region)
+	}
+	return repair
+}
+
+// priceProbeCommand renders the fixture repair hint as text. The name is kept
+// because check, plan and show call it; it no longer names a probe, because no
+// such verb exists (R60). Every caller therefore prints the same registry-built
+// invocation.
 func priceProbeCommand(card model.Card, component string) string {
-	command := "james catalog price-probe " + priceSpecForComponent(card, component)
-	region := ""
-	if card.Scope != nil {
-		region = strings.TrimSpace(card.Scope.Region)
+	return priceFixHint(card, component).String()
+}
+
+// cardRegion is the creation-scope region a hint qualifies with, or "" for a
+// scopeless card. It never guesses a default: a region nobody recorded is left
+// out of the command instead of being invented.
+func cardRegion(card model.Card) string {
+	if card.Scope == nil {
+		return ""
 	}
-	if region != "" {
-		command += " --region " + region
-	}
-	return command
+	return strings.TrimSpace(card.Scope.Region)
 }
 
 // priceMarker renders the R50 text suffix for a rendered cost. It names only a
@@ -380,23 +402,22 @@ func draftPathSet(entries []draftEntry) map[string]bool {
 	return out
 }
 
-// withoutDraftStaleness drops the staleness finding for every draft (R51.2/
-// S15 §2). gates.Check is a whole-store rule that answers "how old is the last
-// observation"; a draft has no observation to age, so the answer belongs to
-// the missing launch input instead. Every other finding is left untouched, so
-// a broken card is never hidden by this filter.
+// withoutDraftStaleness drops the staleness finding for every draft (R51.2,
+// R62.1/S21 §3). `next` is its remaining caller and its call site is outside
+// this card's roots, so the signature stays a draft set; the rule it applies is
+// the one R62 predicate, asked with a card that carries no observed.provider_id,
+// which is the whole of what makes a card a draft. A draft short-circuits before
+// the age window is read, so no window is supplied. Every other finding is left
+// untouched, so a broken card is never hidden by this filter.
 func withoutDraftStaleness(findings []model.Finding, drafts map[string]bool) []model.Finding {
 	if len(findings) == 0 || len(drafts) == 0 {
 		return findings
 	}
-	out := make([]model.Finding, 0, len(findings))
-	for _, f := range findings {
-		if f.Code == string(gates.Stale) && drafts[f.Card] {
-			continue
-		}
-		out = append(out, f)
+	cards := make(map[string]model.Card, len(drafts))
+	for path := range drafts {
+		cards[path] = model.Card{}
 	}
-	return out
+	return status.StaleFindings(findings, cards, 0, time.Time{})
 }
 
 // draftActionCode is the advice code `next` reports while a card is a draft.
@@ -454,7 +475,7 @@ func draftLine(entry draftEntry, imageRecorded bool) string {
 	// separately instead of folding it into a completeness verdict.
 	image := "image: recorded"
 	if !imageRecorded {
-		image = `image: not recorded - run 'james catalog set-image --region <region> --arch <arch> --ami <id> --how "<command>"'`
+		image = "image: not recorded - run '" + draftImageHint().String() + "'"
 	}
 	return fmt.Sprintf("draft: %s  missing: %s  %s", entry.Card.ID, detail, image)
 }

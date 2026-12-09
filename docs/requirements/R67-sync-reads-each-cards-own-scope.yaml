@@ -11,13 +11,13 @@ blocked: false
 criteria:
   - id: "R67.1"
     text: "`sync` reads each card in the region its scope declares, and a global `--region` never redirects a card that declares one"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"if got := argValue(call.Args, "--region"); got != region {" -- internal/cmd/sync_scope_test.go:190'
     evidence_level: unit
   - id: "R67.2"
     text: "a card with no scope produces one finding naming that card, not a run-level abort"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"t.Errorf("no_scope findings = %d; want exactly one:\n%s", got, stdout)" -- internal/cmd/sync_scope_test.go:228'
     evidence_level: unit
 body: |
   ## Statement
