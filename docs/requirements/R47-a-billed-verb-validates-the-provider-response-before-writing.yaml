@@ -11,24 +11,29 @@ blocked: false
 criteria:
   - id: "R47.1"
     text: "`start` with rc 0 and unparseable stdout refuses `bad_json` and leaves the card byte-identical"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if refusal.Code != awscli.CodeBadJSON {" -- internal/adapter/stdout_test.go:87'
+    evidence_level: unit
   - id: "R47.2"
     text: "`stop` behaves the same, and the plan id is not consumed by the refusal"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if plan.ID != opt.PlanID {" -- internal/adapter/stdout_test.go:195'
+    evidence_level: unit
   - id: "R47.3"
     text: "`describe` and `terminate` keep their current `bad_json` behaviour and use the shared helper — one table-driven test covers all four calls"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"func TestBilledCallsRefuseUnverifiableStdout(t *testing.T) {" -- internal/adapter/stdout_test.go:31'
+    evidence_level: unit
   - id: "R47.4"
     text: "a refusal says the machine's state is unknown and names the AWS call to run by hand; it never says the instance failed"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if !strings.Contains(text, "unknown") {" -- internal/adapter/stdout_test.go:157'
+    evidence_level: unit
   - id: "R47.5"
     text: "a successful start/stop whose stdout parses writes the card exactly as v1.5.0 does — no new fields, no state taken from the transition reply"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if plan.ID != "plan-abc123" || plan.Operation != verb.name {" -- internal/adapter/stdout_test.go:226'
+    evidence_level: unit
 body: |
 
   ## The ruling (JMS-62, open question)
