@@ -18,7 +18,7 @@ criteria:
     text: "billed verbs resolve scope and refuse scope_mismatch or provider_scope_missing with zero writes and zero provider calls"
     state: passed
     evidence_level: unit
-    evidence: '"func TestDestroyScopeGateNoCall(t *testing.T) {" -- internal/cmd/destroy_test.go:565'
+    evidence: '"func TestDestroyScopeGateNoCall(t *testing.T) {" -- internal/cmd/destroy_test.go:566'
   - id: "R31.3"
     text: "adopt --existing initializes scope once on a legacy card and refuses a second attempt or an id mismatch with zero writes"
     state: passed
