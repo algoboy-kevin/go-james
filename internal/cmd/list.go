@@ -21,6 +21,7 @@ import (
 	"github.com/algoboy-kevin/go-james/internal/gates"
 	"github.com/algoboy-kevin/go-james/internal/ids"
 	"github.com/algoboy-kevin/go-james/internal/model"
+	"github.com/algoboy-kevin/go-james/internal/next"
 	"github.com/algoboy-kevin/go-james/internal/output"
 	"github.com/algoboy-kevin/go-james/internal/status"
 	"github.com/algoboy-kevin/go-james/internal/yamlio"
@@ -344,6 +345,122 @@ func findCard(cards []listCardRecord, ref string) (listCardRecord, bool) {
 	return listCardRecord{}, false
 }
 
+// draftEntry is one unbound card as the read verbs need it: its store path and
+// its decoded value. The missing launch inputs are derived from the card, never
+// stored, so both `status` and `next` print the same answer from the same rule.
+type draftEntry struct {
+	Path string
+	Card model.Card
+}
+
+// draftEntries returns every unbound card in decoded store order. A card is a
+// draft iff observed.provider_id is empty (R51/S15 §1); the predicate lives in
+// model so list, show, status and next cannot disagree about it.
+func draftEntries(cards []listCardRecord) []draftEntry {
+	out := make([]draftEntry, 0)
+	for _, item := range cards {
+		if model.IsDraft(item.card) {
+			out = append(out, draftEntry{Path: item.name, Card: item.card})
+		}
+	}
+	return out
+}
+
+// draftPathSet is the store-relative path of every draft, for filtering the
+// findings gates already produced for a whole store.
+func draftPathSet(entries []draftEntry) map[string]bool {
+	if len(entries) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		out[entry.Path] = true
+	}
+	return out
+}
+
+// withoutDraftStaleness drops the staleness finding for every draft (R51.2/
+// S15 §2). gates.Check is a whole-store rule that answers "how old is the last
+// observation"; a draft has no observation to age, so the answer belongs to
+// the missing launch input instead. Every other finding is left untouched, so
+// a broken card is never hidden by this filter.
+func withoutDraftStaleness(findings []model.Finding, drafts map[string]bool) []model.Finding {
+	if len(findings) == 0 || len(drafts) == 0 {
+		return findings
+	}
+	out := make([]model.Finding, 0, len(findings))
+	for _, f := range findings {
+		if f.Code == string(gates.Stale) && drafts[f.Card] {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// draftActionCode is the advice code `next` reports while a card is a draft.
+// It is a read-model action, like `clean`, not an A6 finding code: nothing is
+// wrong with a card that has not been launched.
+const draftActionCode = "draft"
+
+// draftAction is the one advice line for unbound cards (R51.3/S15 §3): launch
+// the machine or bind an existing one, never write an observation. Steps are
+// fixed text, so a draft can never be sent to the stale-observation step.
+func draftAction(entries []draftEntry) next.Action {
+	files := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		files = append(files, entry.Path)
+	}
+	if len(entries) == 0 {
+		return next.Action{}
+	}
+	first := entries[0]
+	reason := "card " + first.Card.ID + " has no bound instance"
+	if missing := model.MissingLaunchInputs(first.Card); len(missing) != 0 {
+		reason += " (missing: " + strings.Join(missing, ", ") + ")"
+	}
+	if len(entries) > 1 {
+		reason = fmt.Sprintf("%d cards have no bound instance, starting with %s", len(entries), first.Card.ID)
+		if missing := model.MissingLaunchInputs(first.Card); len(missing) != 0 {
+			reason += " (missing: " + strings.Join(missing, ", ") + ")"
+		}
+	}
+	reason += ": launch it or bind an existing instance"
+	return next.Action{
+		Code:   draftActionCode,
+		Reason: reason,
+		Files:  files,
+		Steps: []string{
+			"print the launch command for this card and run it on the provider (james new --spec prints one)",
+			"record the instance on the card: james observe <card> provider_id=<instance-id> --how \"<command you ran>\"",
+			"or bind a machine you already have with james adopt <provider-id>, then run james list to confirm the card is no longer draft",
+		},
+	}
+}
+
+// draftLine is the `status` text row for one draft (R51.2/S15 §3):
+// "draft: <id>  missing: <input>, <input>". A draft that carries every launch
+// input says so instead of printing an empty list.
+func draftLine(entry draftEntry) string {
+	missing := model.MissingLaunchInputs(entry.Card)
+	detail := "none: launch inputs are complete"
+	if len(missing) != 0 {
+		detail = strings.Join(missing, ", ")
+	}
+	return fmt.Sprintf("draft: %s  missing: %s", entry.Card.ID, detail)
+}
+
+// cardPathNames returns the store-relative path of every decoded card, in store
+// order. It is the clean-advice input and keeps a non-card file out of the
+// "read:" list.
+func cardPathNames(cards []listCardRecord) []string {
+	out := make([]string, 0, len(cards))
+	for _, item := range cards {
+		out = append(out, item.name)
+	}
+	return out
+}
+
 // NewListVerb builds the `james list` command: --adapter, --state, --account,
 // --region, --stale, --keep, --json. Every filter narrows the same row slice,
 // so the text and JSON surfaces can never select different cards.
@@ -476,7 +593,7 @@ func runList(c *cobra.Command, deps ReadDeps) error {
 		if adapter != "" && adapter != "all" && item.card.Adapter != adapter {
 			continue
 		}
-		if state != "" && item.card.Observed.State != state {
+		if state != "" && model.DisplayState(item.card) != state {
 			continue
 		}
 		if (account != "" || region != "") && !matchesScope(item.card, account, region) {
@@ -497,7 +614,7 @@ func runList(c *cobra.Command, deps ReadDeps) error {
 			ID:          item.card.ID,
 			Name:        item.card.Name,
 			Adapter:     item.card.Adapter,
-			State:       item.card.Observed.State,
+			State:       model.DisplayState(item.card),
 			Path:        item.name,
 			CostPerDay:  status.RenderCost(cost, strict),
 			PriceSource: priceSourceObject(cost.Sources),

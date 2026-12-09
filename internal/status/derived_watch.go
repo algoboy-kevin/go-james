@@ -158,8 +158,19 @@ func ServiceSet(card model.Card, facts WatchFacts) ([]string, model.Finding) {
 // Derive computes the whole watch section for one card. It never edits the
 // card, and a card without a watch block gets liveness from its observed state
 // and UNKNOWN (with a code) for the two watch-dependent values.
+//
+// R51.5/S15 §2: a draft has no instance to judge, so every value stays the
+// literal UNKNOWN and NO finding is fabricated. Reporting
+// `liveness_unknown_state` or `watch_not_configured` for a machine that does
+// not exist yet reads as breakage; the missing launch input is the real
+// answer, and it belongs to `status`/`next`, not to a derived finding.
 func Derive(card model.Card, facts WatchFacts, now time.Time) DerivedSection {
 	out := DerivedSection{Services: []string{UnknownValue}}
+	if model.IsDraft(card) {
+		out.Liveness = UnknownValue
+		out.Freshness = UnknownValue
+		return out
+	}
 	var findings []model.Finding
 
 	out.Liveness = Liveness(card.Observed.State)

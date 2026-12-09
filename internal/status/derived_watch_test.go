@@ -11,7 +11,7 @@ import (
 
 func watchedCard() model.Card {
 	return model.Card{
-		Observed: model.ObservedFields{State: "active"},
+		Observed: model.ObservedFields{State: "active", ProviderID: "i-fixture"},
 		Watch: &model.WatchConfig{
 			Paths:     []string{"/srv/app"},
 			Processes: []string{"nginx"},
@@ -122,7 +122,7 @@ func TestR22DeniedProbe(t *testing.T) {
 // TestR22NoWatch proves the acceptance case: no watch config means liveness
 // from observed state only and the other two values UNKNOWN with a code.
 func TestR22NoWatch(t *testing.T) {
-	card := model.Card{Observed: model.ObservedFields{State: "stopped"}}
+	card := model.Card{Observed: model.ObservedFields{State: "stopped", ProviderID: "i-fixture"}}
 	section := status.Derive(card, status.WatchFacts{}, time.Unix(1_700_003_600, 0))
 	if section.Liveness != status.Down || section.Freshness != status.UnknownValue ||
 		!reflect.DeepEqual(section.Services, []string{status.UnknownValue}) {
@@ -146,7 +146,7 @@ func hasCode(findings []model.Finding, code string) bool {
 // rules carries no card path, so the render boundary stamps one on a copy and
 // never mutates the slice it was handed.
 func TestWithCardStampsStorePath(t *testing.T) {
-	card := model.Card{Observed: model.ObservedFields{State: "stopped"}}
+	card := model.Card{Observed: model.ObservedFields{State: "stopped", ProviderID: "i-fixture"}}
 	section := status.Derive(card, status.WatchFacts{}, time.Unix(1_700_003_600, 0))
 	if len(section.Findings) == 0 {
 		t.Fatal("precondition: a no-watch card must derive findings")

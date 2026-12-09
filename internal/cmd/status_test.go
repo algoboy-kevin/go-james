@@ -41,7 +41,7 @@ observed:
   size: ""
   specs: ""
   running_build: v1
-  provider_id: ""
+  provider_id: i-fixture
 change_log: []
 ---
 `
@@ -127,6 +127,7 @@ declared:
 observed:
   state: active
   address: 10.0.0.8
+  provider_id: i-fixture
 %s%schange_log: []
 ---
 `, id, id, byCardScopeBlock(account, region), watch)
@@ -390,14 +391,16 @@ observed:
   size: ""
   specs: ""
   running_build: v1
-  provider_id: ""
+  provider_id: i-fixture
 change_log: []
 ---
 `
 
-// watchDraftCardYAML is the same card before any observation: its state does
-// not determine liveness, so all three derived values must print UNKNOWN and
-// none may be guessed.
+// watchDraftCardYAML is a BOUND card whose state does not determine liveness
+// (stored state draft) and whose watch block is absent: all three derived
+// values must print UNKNOWN and none may be guessed. The provider id is what
+// keeps it out of the R51 draft state, so the no-watch refusals below still
+// describe a real machine.
 const watchDraftCardYAML = `---
 id: web-1
 name: web-1
@@ -420,7 +423,7 @@ observed:
   size: ""
   specs: ""
   running_build: ""
-  provider_id: ""
+  provider_id: i-fixture
 change_log: []
 ---
 `
@@ -694,6 +697,7 @@ observed:
   state: %s
   address: 10.0.0.8
   running_build: %q
+  provider_id: i-fixture
 %s%s---`, f.ID, f.Name, f.HourlyRate, f.RateSource, f.DesiredBuild, f.State, f.RunningBuild,
 		byCardScopeBlock(f.Account, f.Region), changeLog)
 }
