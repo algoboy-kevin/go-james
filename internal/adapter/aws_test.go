@@ -197,8 +197,10 @@ func TestAWSRunnerBadJSONIsAClassifiedFailure(t *testing.T) {
 	a := adapter.NewAWSWithRunner(awscli.Profile, []string{"us-east-1"}, fake)
 
 	_, err := a.ObserveInstance(cliOptions(), cliInstanceID)
-	var cli adapter.CLIError
-	if !errors.As(err, &cli) || cli.Code != awscli.CodeBadJSON {
+	// R47 gives the read the same shared refusal the billed legs return, so
+	// one helper and one code cover describe, start, stop and terminate.
+	var refusal adapter.Refusal
+	if !errors.As(err, &refusal) || refusal.Code != awscli.CodeBadJSON {
 		t.Fatalf("ObserveInstance = %v; want code %q", err, awscli.CodeBadJSON)
 	}
 }

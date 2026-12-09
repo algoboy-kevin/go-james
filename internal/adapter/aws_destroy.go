@@ -13,7 +13,6 @@ package adapter
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -118,9 +117,12 @@ func (a *AWS) Destroy(opt Options) (Plan, error) {
 		}
 		return Plan{}, destroyRefusal(denial.Code, "aws", "the AWS CLI call failed", "retry; no card was changed")
 	}
-	if !json.Valid(res.Stdout) {
-		refusal, _ := RefusalForDenial(awscli.BadJSONDenial())
-		return Plan{}, refusal
+	// The response itself must be verifiable before the destroy is trusted
+	// (R47, S13). terminate-instances has validated its stdout since it
+	// landed; the gate now lives in one helper shared with describe and the
+	// start/stop pair, so no leg can drift back to trusting rc.
+	if err := validateStdout("terminate-instances", res.Stdout, res.Stderr, res.RC); err != nil {
+		return Plan{}, err
 	}
 
 	reason := strings.TrimSpace(opt.Reason)

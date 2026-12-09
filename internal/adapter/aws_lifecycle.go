@@ -179,5 +179,23 @@ func (a *AWS) lifecycleRun(op string, opt Options) (Plan, error) {
 		}
 		return Plan{}, lifecycleRefusal(denial.Code)
 	}
+	// rc 0 is not evidence the call took effect (R47, S13): a proxy, a wrapper
+	// or a truncated stream also exits 0. The response must parse before the
+	// plan is handed back, so nothing is written on an unverified start/stop.
+	// The transition reply (StartingInstances[].CurrentState.Name) is
+	// deliberately not read: a start answers "pending", and state stays an
+	// observation owned by describe/observe (S13 §3).
+	if err := validateStdout(lifecycleCall(op), res.Stdout, res.Stderr, res.RC); err != nil {
+		return Plan{}, err
+	}
 	return plan, nil
+}
+
+// lifecycleCall names the EC2 operation a billed lifecycle op issues, for the
+// refusal text that tells the operator which call to run by hand.
+func lifecycleCall(op string) string {
+	if op == StopOp {
+		return "stop-instances"
+	}
+	return "start-instances"
 }

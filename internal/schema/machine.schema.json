@@ -146,11 +146,15 @@
         "required": ["field", "verb"],
         "properties": {
           "field": { "type": "string" },
-          "verb": { "type": "string", "enum": ["set", "observe"] },
+          "verb": { "type": "string", "enum": ["set", "observe", "preflight"] },
           "how": { "type": "string" },
           "at": { "type": "string" }
         }
       }
+    },
+    "permissions": {
+      "type": "string",
+      "description": "permission preflight stamp (R41/S10): omitted when every required permission was verified; \"unverified\" when a --best-effort plan was applied"
     }
   }
 }

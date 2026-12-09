@@ -4,35 +4,41 @@ statement: "When a plan is requested for a billed verb, the system shall error w
 rationale: "go-james#119: a plan is a billing contract, so james must not issue one it cannot honour. Today 'plan start refuses' and 'create does not exist' read identically to an operator, which sends them debugging IAM for a scope gap. `iam:SimulatePrincipalPolicy` is rejected as the probe because it needs its own permission and drifts from SCPs, boundaries and conditions; the real least-privilege call is the evidence."
 priority: must
 phase: "1.6.0"
-state: approved
+state: done
 features: ["F15"]
 needs: []
 blocked: false
 criteria:
   - id: "R41.1"
     text: "a card whose scope lacks a verb-critical permission produces a `POLICY.MISSING` finding at `check` and `plan <verb>` exits non-zero with no plan id, naming the exact action and scope"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if code := preflightRefusalCode(t, err); code != gates.PolicyMissingCode {" -- internal/cmd/preflight_test.go:118'
+    evidence_level: unit
   - id: "R41.2"
     text: "a card that can start but not `DescribeVolumes` produces a `POLICY.PARTIAL` warning, leaves the storage value unknown, shows `per_day` with `?`, and still issues a start plan"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if !strings.Contains(out, "storage: unknown") {" -- internal/cmd/preflight_test.go:175'
+    evidence_level: unit
   - id: "R41.3"
     text: "a verb james does not implement returns `CAPABILITY.NOT_SUPPORTED` with no IAM hint"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if code := preflightRefusalCode(t, err); code != gates.CapabilityNotSupportedCode {" -- internal/cmd/preflight_test.go:209'
+    evidence_level: unit
   - id: "R41.4"
     text: "`--best-effort` downgrades `POLICY.MISSING` to a warning but stamps the plan `permissions: unverified` and requires an explicit `--yes`; it never downgrades `CAPABILITY.NOT_SUPPORTED`"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if !strings.Contains(out, "permissions: unverified") {" -- internal/cmd/preflight_test.go:237'
+    evidence_level: unit
   - id: "R41.5"
     text: "the probe is recorded as a `change_log` observation (`verb: preflight`, `how: <command>`) whose TTL matches the plan's `expires_at`"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if got := at.Add(planTTL); !got.Equal(expires) {" -- internal/cmd/preflight_test.go:343'
+    evidence_level: unit
   - id: "R41.6"
     text: "every case is covered by tests driving a fake adapter; no live AWS call is made in the test suite"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"type preflightProber struct {" -- internal/cmd/preflight_test.go:23'
+    evidence_level: unit
 body: |
   ## Acceptance
 
@@ -48,3 +54,9 @@ body: |
   ## Boundaries
 
   No create verb (JMS-52). No probe cache beyond the plan TTL. The contract body is S10.
+
+  ## Closes
+
+  go-james#119 in full (the contract is S10, approved in v1.5.0), and with R44 it closes #118's
+  `DescribeVolumes` half: R41.2 is the criterion that a missing `DescribeVolumes` warns, leaves the
+  storage value `unknown` and still issues a start plan.

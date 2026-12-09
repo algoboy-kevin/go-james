@@ -344,9 +344,17 @@ func (a *AWS) regionFacts(region, providerID string) (facts map[string]string, h
 		return nil, how, false, CLIError{Code: denial.Code}
 	}
 
+	// One gate for the response itself (R47, S13): rc, stderr and the body,
+	// not rc alone. A zero exit with an unreadable body refuses bad_json
+	// here, before any fact is mapped onto a card.
+	if err := validateStdout("describe-instances", res.Stdout, res.Stderr, res.RC); err != nil {
+		return nil, how, false, err
+	}
 	instances, parseErr := awscli.ParseDescribe(res.Stdout)
 	if parseErr != nil {
-		return nil, how, false, fmt.Errorf("%w: %v", CLIError{Code: awscli.CodeBadJSON}, parseErr)
+		// Valid JSON in a shape describe-instances never prints is the same
+		// unreadable response as garbage bytes, so it earns the same refusal.
+		return nil, how, false, badResponseRefusal("describe-instances")
 	}
 	if providerID == "" {
 		switch len(instances) {

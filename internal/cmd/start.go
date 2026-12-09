@@ -93,16 +93,27 @@ type ActionDeps struct {
 	// --account is absent. An empty value reads no config, so a test that
 	// injects a store cannot pick up the operator's real ~/.james.
 	Root string
+	// Prober proves the permissions a billed plan requires (R41/S10). A nil
+	// prober runs no preflight — tests that do not exercise the gate keep
+	// their fake adapter and touch nothing. Production wires
+	// adapter.NewAWSProber(runner.ExecRunner{}) in defaultActionDeps.
+	Prober gates.Prober
 }
 
+// bestEffortFlag is the per-verb escape hatch name (R41.4). It is bound by
+// bindActionFlags for start/stop/destroy and by the plan verb itself, never on
+// the root command, so one plan's accepted risk cannot weaken another verb.
+const bestEffortFlag = "best-effort"
+
 type actionFlags struct {
-	card    string
-	account string
-	regions []string
-	how     string
-	planID  string
-	yes     bool
-	reason  string
+	card       string
+	account    string
+	regions    []string
+	how        string
+	planID     string
+	yes        bool
+	reason     string
+	bestEffort bool
 }
 
 // bindActionFlags binds the shared adapter flags plus the A9 two-step gate.
@@ -114,6 +125,12 @@ func bindActionFlags(c *cobra.Command, withReason bool) {
 	c.Flags().String(adapter.HowFlag, "", "named command or API that observed the facts")
 	c.Flags().String(adapter.PlanFlag, "", "exact plan id printed by the plan step")
 	c.Flags().Bool(adapter.YesFlag, false, "confirm the exact printed plan")
+	// --best-effort is per verb, never global (S10 §6 ruling 1): the risk an
+	// operator accepts belongs to the one plan they are minting. It downgrades
+	// POLICY.MISSING to a warning, stamps the plan permissions: unverified and
+	// still requires an explicit --yes to apply (R41.4). It never downgrades
+	// CAPABILITY.NOT_SUPPORTED, which no flag can reach.
+	c.Flags().Bool(bestEffortFlag, false, "downgrade a POLICY.MISSING preflight to a warning; the plan is stamped permissions: unverified and still needs --yes")
 	if withReason {
 		c.Flags().String("reason", "", "why a retired machine is destroyed; no credential value")
 	}
@@ -125,13 +142,15 @@ func readActionFlags(c *cobra.Command, args []string, withReason bool) actionFla
 		return strings.TrimSpace(v)
 	}
 	yes, _ := c.Flags().GetBool(adapter.YesFlag)
+	bestEffort, _ := c.Flags().GetBool(bestEffortFlag)
 	regions, _ := c.Flags().GetStringSlice(adapter.RegionFlag)
 	f := actionFlags{
-		account: str(adapter.AccountFlag),
-		regions: regions,
-		how:     str(adapter.HowFlag),
-		planID:  str(adapter.PlanFlag),
-		yes:     yes,
+		account:    str(adapter.AccountFlag),
+		regions:    regions,
+		how:        str(adapter.HowFlag),
+		planID:     str(adapter.PlanFlag),
+		yes:        yes,
+		bestEffort: bestEffort,
 	}
 	if len(args) != 0 {
 		f.card = strings.TrimSpace(args[0])
@@ -154,6 +173,16 @@ type prepared struct {
 	regions    []string // the card's creation-time scope, already validated
 	how        string   // the source the observation was made with, after the default
 	newAdapter func() (adapter.Adapter, error)
+	// The permission preflight (R41/S10) runs before a plan id exists. A nil
+	// prober leaves all four zero-valued: no probe ran, so no permission claim
+	// is made. preflight holds the warnings (POLICY.PARTIAL, and a downgraded
+	// POLICY.MISSING); an undowngraded POLICY.MISSING refuses planFor instead.
+	prober         gates.Prober
+	preflight      []model.Finding
+	permissions    string // "" (no probe), verified or unverified
+	volumesUnknown bool   // DescribeVolumes denied: storage unknown, per_day ?
+	preflightHow   string // the exact least-privilege command, recorded on apply
+	at             string // caller-supplied plan stamp, the preflight entry's `at`
 }
 
 // resolveCardRef maps a positional card reference onto one name the store
@@ -341,7 +370,65 @@ func prepareAction(deps ActionDeps, f actionFlags) (*prepared, error) {
 		name: name, card: card, body: body, obs: obs,
 		proposals: proposals, account: account, regions: scopeRegions,
 		how: f.how, newAdapter: factory,
+		prober: deps.Prober, at: deps.At,
 	}, nil
+}
+
+// preflightAction proves the permissions op requires before a plan id exists
+// (R41/S10). It runs only for an AWS card that named its instance and only
+// with an injected prober: a non-AWS adapter has no EC2 permission contract,
+// and a caller that wired no prober makes no permission claim. The probe is
+// never cached: every plan re-probes, and once a plan exists its expires_at
+// governs apply (S10 §6 ruling 2). A POLICY.MISSING refuses here, so no plan
+// id is minted; --best-effort downgrades it to a warning and stamps the plan
+// permissions: unverified. CAPABILITY.NOT_SUPPORTED is decided earlier by the
+// plan verb and never reaches this function.
+func preflightAction(op string, p *prepared, f actionFlags) error {
+	if p.prober == nil || !strings.EqualFold(strings.TrimSpace(p.card.Adapter), "aws") {
+		return nil
+	}
+	if strings.TrimSpace(p.card.Observed.ProviderID) == "" {
+		return nil
+	}
+	result, err := p.prober.Probe(op, gates.ProbeScope{
+		Account:    p.account,
+		Region:     firstRegion(p.regions),
+		InstanceID: p.card.Observed.ProviderID,
+	})
+	if err != nil {
+		if refusal, ok := err.(adapter.Refusal); ok {
+			return refuse(refusal)
+		}
+		return refuseText("preflight_unavailable", "permissions",
+			"james could not probe the permissions this plan requires",
+			"check that the AWS CLI and the card's profile are usable, then re-plan")
+	}
+	findings := gates.PreflightFindings(p.name, result, f.bestEffort)
+	if refused, ok := gates.FirstError(findings); ok {
+		return refuse(adapter.Refusal{
+			Code: refused.Code, Field: refused.Field,
+			Message: refused.Message, Fix: refused.Fix,
+		})
+	}
+	p.preflight = findings
+	p.volumesUnknown = gates.VolumesDenied(result)
+	p.preflightHow = gates.ProbeCommand(result)
+	if len(gates.DeniedRequired(result)) != 0 {
+		p.permissions = gates.PermissionsUnverified
+	} else {
+		p.permissions = gates.PermissionsVerified
+	}
+	return nil
+}
+
+// firstRegion is the one region a probe reads. A billed plan commits to the
+// card's single creation region (W-1); an empty set stays empty and the
+// prober refuses it rather than guessing a default.
+func firstRegion(regions []string) string {
+	if len(regions) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(regions[0])
 }
 
 // planFor derives the exact printed id from the current cloud inputs. It is
@@ -354,7 +441,7 @@ func prepareAction(deps ActionDeps, f actionFlags) (*prepared, error) {
 // otherwise derive the plan from an empty --region. The flags argument is kept
 // so the four call sites stay unchanged; the resolved scope is the only
 // trustworthy source (W-1, JMS-79).
-func planFor(op string, p *prepared, _ actionFlags) (adapter.Plan, error) {
+func planFor(op string, p *prepared, f actionFlags) (adapter.Plan, error) {
 	// A billed plan must bind to the card's own instance. A card with no
 	// observed provider id would otherwise be planned against whatever the
 	// legacy list-and-first read returned, which can be another card's
@@ -365,6 +452,12 @@ func planFor(op string, p *prepared, _ actionFlags) (adapter.Plan, error) {
 		return adapter.Plan{}, refuseText(NoProviderIDCode, "observed.provider_id",
 			fmt.Sprintf("card %q has no observed.provider_id, so a %s plan cannot name its instance", p.name, op),
 			fmt.Sprintf("run 'james adopt' to bind the card to its instance, or 'james observe %s provider_id=<id> --how \"<command you ran>\"' (provider_id is observed-only: set refuses it)", p.name))
+	}
+	// The permission preflight is the plan gate (S10 §2): no id is minted for
+	// a permission the verb requires. It runs before the id is derived and
+	// writes nothing.
+	if err := preflightAction(op, p, f); err != nil {
+		return adapter.Plan{}, err
 	}
 	id := p.card.ID
 	if strings.TrimSpace(id) == "" {
@@ -402,8 +495,7 @@ func applyPlan(c *cobra.Command, deps ActionDeps, p *prepared, op string, f acti
 		})
 	}
 	if !f.yes && f.planID == "" {
-		fmt.Fprintf(c.OutOrStdout(), "%s plan %s: %s\n", op, plan.ID, plan.Summary)
-		fmt.Fprintf(c.OutOrStdout(), "%s: 0 files written; apply with --yes --plan %s\n", op, plan.ID)
+		printPlan(c, op, p, plan)
 		return nil
 	}
 	// The apply step must record and validate the same source the printed plan
@@ -420,6 +512,18 @@ func applyPlan(c *cobra.Command, deps ActionDeps, p *prepared, op string, f acti
 		return refuse(adapter.Refusal{
 			Code: finding.Code, Field: "plan",
 			Message: finding.Message, Fix: finding.Fix,
+		})
+	}
+	// --best-effort downgraded a POLICY.MISSING to a warning, so the plan
+	// carries permissions: unverified. A plan id alone is not consent for a
+	// risk the operator accepted by flag; applying needs an explicit --yes
+	// (R41.4). A verified plan keeps the ordinary two-step gate.
+	if p.permissions == gates.PermissionsUnverified && !f.yes {
+		return refuse(adapter.Refusal{
+			Code:    gates.PermissionsUnverifiedCode,
+			Field:   "plan",
+			Message: "this plan was issued with --best-effort, so its permissions are unverified; applying it needs an explicit --yes",
+			Fix:     "re-run with --yes and the exact --plan <id> to accept the unverified permissions, or grant the action and re-plan",
 		})
 	}
 	opt := adapter.Options{
@@ -601,7 +705,23 @@ func recordIncarnation(card *model.Card, yielded, previous string) {
 
 // renderCard writes one complete card with preserved Markdown body. It is
 // shared by the three apply paths so a write cannot be shaped differently.
+//
+// It is also where the preflight evidence lands (R41.5/S10 §4): the plan
+// stamps `permissions` (omitted when no probe ran, "unverified" after a
+// --best-effort apply) and appends one change_log observation whose verb is
+// preflight, whose how is the exact least-privilege command, and whose at is
+// the plan stamp. Its lifetime is therefore the plan's expires_at — the TTL
+// the probe result is allowed to live (S10 §6 ruling 2).
 func renderAppliedCard(p *prepared) ([]byte, error) {
+	p.card.Permissions = p.permissions
+	if strings.TrimSpace(p.preflightHow) != "" {
+		p.card.ChangeLog = append(p.card.ChangeLog, model.Change{
+			Field: "permissions",
+			Verb:  model.PreflightVerb,
+			How:   p.preflightHow,
+			At:    p.at,
+		})
+	}
 	front, err := yaml.Marshal(&p.card)
 	if err != nil {
 		return nil, fmt.Errorf("render card %q: %w", p.name, err)

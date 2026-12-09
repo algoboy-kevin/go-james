@@ -27,10 +27,53 @@ type Card struct {
 
 // Input is one dashboard computation. MaxAge <= 0 disables the stale rule;
 // Now is the caller's clock so the boundary is testable without time.Now.
+// VolumeRate overrides the wired catalog lookup for this computation; nil uses
+// SetVolumeRate's hook, so `status` prices a declared disk from the same table
+// `list` and `show` read.
 type Input struct {
-	Cards  []Card
-	MaxAge time.Duration
-	Now    time.Time
+	Cards      []Card
+	MaxAge     time.Duration
+	Now        time.Time
+	VolumeRate VolumeRateInput
+}
+
+// VolumeRateInput resolves one volume type's per-GB-month rate for a region.
+// The empty string means the type has no known price, which leaves per_day
+// UNKNOWN instead of billing a rate nobody supplied.
+type VolumeRateInput func(volumeType, region string) string
+
+// volumeRateHook is wired once by the command layer (internal/cmd/catalog.go)
+// to the offline catalog. It holds no data of its own, so this package still
+// reads no store and no file: it asks its caller for the one price it needs.
+var volumeRateHook VolumeRateInput
+
+// SetVolumeRate wires the offline catalog's volume lookup. A nil resolver, and
+// a package with none wired at all, leaves every declared disk UNKNOWN.
+func SetVolumeRate(fn VolumeRateInput) { volumeRateHook = fn }
+
+// VolumePriceFor returns the card's declared disk price in dollars per GB per
+// month from the wired catalog, or "" when the card declares no disk or no
+// type, or when the catalog does not price that type in the card's region. The
+// region is the card's creation scope; a scopeless card has no region, so only
+// a wildcard price can serve it. No default type and no default rate is ever
+// substituted.
+func VolumePriceFor(card model.Card) string {
+	return volumePriceFor(card, volumeRateHook)
+}
+
+func volumePriceFor(card model.Card, resolve VolumeRateInput) string {
+	if resolve == nil || card.Declared.StorageGB <= 0 {
+		return ""
+	}
+	volumeType := strings.TrimSpace(card.Declared.VolumeType)
+	if volumeType == "" {
+		return ""
+	}
+	region := ""
+	if card.Scope != nil {
+		region = strings.TrimSpace(card.Scope.Region)
+	}
+	return resolve(volumeType, region)
 }
 
 // CountRow is one state and its card count, in deterministic state order.
@@ -67,6 +110,10 @@ type Dashboard struct {
 func Build(in Input) Dashboard {
 	out := Dashboard{}
 	counts := make(map[string]int)
+	resolve := in.VolumeRate
+	if resolve == nil {
+		resolve = volumeRateHook
+	}
 	for _, item := range in.Cards {
 		if state := strings.TrimSpace(item.Card.Observed.State); state != "" {
 			counts[state]++
@@ -74,11 +121,12 @@ func Build(in Input) Dashboard {
 		out.Total++
 
 		cost := CostPerDay(item.Path, RateInput{
-			Source:     item.Card.Declared.RateSource,
-			Hourly:     item.Card.Declared.HourlyRate,
-			Monthly:    item.Card.Declared.MonthlyRate,
-			StorageGB:  item.Card.Declared.StorageGB,
-			VolumeType: item.Card.Declared.VolumeType,
+			Source:           item.Card.Declared.RateSource,
+			Hourly:           item.Card.Declared.HourlyRate,
+			Monthly:          item.Card.Declared.MonthlyRate,
+			StorageGB:        item.Card.Declared.StorageGB,
+			VolumeType:       item.Card.Declared.VolumeType,
+			VolumePerGBMonth: volumePriceFor(item.Card, resolve),
 		})
 		row := CostRow{Card: item.Path, PerDay: cost.PerDay}
 		if cost.Finding.Code != "" {

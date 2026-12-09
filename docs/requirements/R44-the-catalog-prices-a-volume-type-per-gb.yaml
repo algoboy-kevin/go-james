@@ -4,27 +4,31 @@ statement: "When the offline catalog is asked for a volume type's price, the sys
 rationale: "go-james#118's second half: JMS-98 shipped the declared disk, its render and the cost formula, but no verb supplies a per-GB volume price, so every declared disk currently renders `per_day: ?` — measured on the built binary (10 GB gp3 → `cost/day: ?`). The catalog prices instances only, so the value the formula needs does not exist yet. Without this, the disk is declared but invisible to the bill, which is half the reason the field was asked for."
 priority: should
 phase: "1.6.0"
-state: draft
-features: ["F16"]
+state: done
+features: ["F17"]
 needs: ["R43"]
 blocked: false
 criteria:
   - id: "R44.1"
     text: "the catalog returns a per-GB-month price for at least gp3, per region, versioned and dated like the instance seed"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '""per_gb_month": 0.08," -- internal/catalog/specs.json:185'
+    evidence_level: unit
   - id: "R44.2"
     text: "a card declaring `storage_gb` and a priced `volume_type` shows a `per_day` that includes `storage_gb × rate / 30`"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if got := priced["gp3"]; got != "1.23" {" -- internal/cmd/volume_price_test.go:237'
+    evidence_level: unit
   - id: "R44.3"
     text: "a volume type the catalog does not price leaves `per_day` at `?` — never `0` and never a guessed rate"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"t.Fatalf("unpriced volume type per_day = %q, want %q", got, status.Unknown)" -- internal/cmd/volume_price_test.go:241'
+    evidence_level: unit
   - id: "R44.4"
     text: "`james catalog show` prints the volume price it used, with its source and date, the way instance rates already print"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '""volume us-east-1: 0.0800/GB-month (synthetic-seed-fixture, 2026-12-01)\n"," -- internal/cmd/volume_price_test.go:98'
+    evidence_level: unit
 body: |
   ## Acceptance
 
@@ -42,3 +46,11 @@ body: |
 
   No volume lifecycle (create/attach/resize). No per-IOPS or throughput pricing (gp3 baseline
   only); a type outside that stays `?` until someone adds its rate to the seed.
+
+  ## Closes (with R41)
+
+  go-james#118's remaining half. With R43 shipped, this requirement supplies the rate that makes a
+  declared disk visible in the bill; R41's implementation supplies the `POLICY.PARTIAL` warning for a
+  scope without `DescribeVolumes`. Together they close #118; the create verb (#117) stays JMS-52.
+
+  Contract: S11.

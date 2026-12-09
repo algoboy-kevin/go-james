@@ -36,7 +36,10 @@ const CardRefPrefix = "card:"
 // optional Markdown body is the only place an owner can record one.
 const reasonBodyPrefix = "Reason:"
 
-// Options is one check invocation. All I/O is supplied by the caller.
+// Options is one check invocation. All I/O is supplied by the caller. A nil
+// Prober runs no permission preflight, so a caller that cannot probe (show,
+// a read at rest) never touches the network (R19). When set, it is consulted
+// only for a card that declares a billed intent and names an AWS adapter.
 type Options struct {
 	Store       store.Store
 	Config      []byte            // config.yaml bytes; nil skips the config pass
@@ -44,6 +47,7 @@ type Options struct {
 	Now         time.Time         // injected clock for staleness
 	Strict      bool              // --strict treats warnings as findings
 	DeniedReads map[string]string // card name -> denied cloud call; no call is made here
+	Prober      Prober            // nil = no permission preflight
 }
 
 // Result is the check outcome. Err means "cannot run" (exit 2); Findings are
@@ -134,6 +138,36 @@ func Check(opts Options) Result {
 					out = append(out, UnresolvedRefGate(item.name, "declared."+field, ref))
 				}
 			}
+		}
+	}
+
+	// Permission preflight is opt-in and bounded: only a card that declares a
+	// billed intent, names the AWS adapter and carries an instance is probed,
+	// and only with a Prober the caller supplied. A nil Prober (show, a read
+	// at rest) leaves the store offline (R19, S10 §6 ruling 4). A probe that
+	// cannot run proves nothing, so it adds no finding rather than a guessed
+	// one; the plan verb still refuses when its own probe errors.
+	if opts.Prober != nil {
+		for _, item := range cards {
+			if !BilledIntent(item.card) || !strings.EqualFold(strings.TrimSpace(item.card.Adapter), "aws") {
+				continue
+			}
+			if item.card.Scope == nil || strings.TrimSpace(item.card.Observed.ProviderID) == "" {
+				continue
+			}
+			verb := PrimaryVerb(item.card)
+			if verb == "" {
+				continue
+			}
+			result, err := opts.Prober.Probe(verb, ProbeScope{
+				Account:    item.card.Scope.Account,
+				Region:     item.card.Scope.Region,
+				InstanceID: item.card.Observed.ProviderID,
+			})
+			if err != nil {
+				continue
+			}
+			out = append(out, PreflightFindings(item.name, result, false)...)
 		}
 	}
 

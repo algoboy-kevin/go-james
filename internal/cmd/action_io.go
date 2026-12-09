@@ -137,7 +137,8 @@ func defaultActionDeps() ActionDeps {
 		NewAdapter: func(name, account string, regions []string) (adapter.Adapter, error) {
 			return adapter.NewAdapterWithRunner(name, account, regions, runner.ExecRunner{})
 		},
-		At:   time.Now().UTC().Format(time.RFC3339),
-		Root: root,
+		At:     time.Now().UTC().Format(time.RFC3339),
+		Root:   root,
+		Prober: adapter.NewAWSProber(runner.ExecRunner{}),
 	}
 }
