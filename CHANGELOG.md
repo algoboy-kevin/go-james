@@ -8,7 +8,8 @@ version), never from a constant in the source.
 
 Opened 2026-12-09 from go-james#133. Test for the whole release: a cold run - empty store, no console,
 no source reading - takes a card from `new` to a bound, `check`-clean, costed, permission-verified
-machine using only james verbs plus the one provider command james itself printed.
+machine using only james verbs plus the one provider command james itself printed. Carries three fixes
+folded from the planned v1.6.1 patch (R48-R50).
 
 ### Features (planned, not landed)
 
@@ -24,6 +25,22 @@ machine using only james verbs plus the one provider command james itself printe
 - **F27 / R56** (JMS-109) — `new` prints the exact provider command that would create a matching
   instance, tagged with the card id, so running it and `sync` proposes adopting it into that card.
 
+### Fixes (planned, not landed)
+
+Folded from the planned v1.6.1 patch by owner ruling 2026-12-09: none of the three is new behaviour, and
+shipping them in the minor keeps one release number instead of two. The patch number never existed and no
+tag was ever created for it.
+
+- **JMS-102 / R48 / F20** — `list --json` rows carried no `storage_gb`/`volume_type` and their `specs`
+  string ended `/ unspecified disk` for a card whose `cost_per_day` already charged for a 10 GB gp3 disk
+  (#132). Rows gain the declared fields; `specs` stays the stored observation verbatim. Commit: pending.
+- **JMS-103 / R49 / F21** — `set` and `observe` resolved a card path against `$PWD`, so
+  `james set machines/<id>.yaml f=v` only worked with the shell inside `~/.james`. References resolve
+  against the store root and may not escape `machines/`. Commit: pending.
+- **JMS-104 / R50 / F22** — the embedded seed prices are `synthetic-seed-fixture` and a day cost built on
+  them rendered exactly like a measured one. Text gains ` (fixture price)`, `--json` gains
+  `price_source`, and `check` warns per card. Commit: pending.
+
 ### In scope not yet landed
 
 - **Priced probe of the AWS Price List API** (#133 item 6). Measured before deferring: the bulk offer
@@ -38,29 +55,6 @@ machine using only james verbs plus the one provider command james itself printe
 - `RefusalForDenial`'s `bad_json` text is unreachable from the four billed legs (kept, unused).
 - #117's create verb is still JMS-52, blocked on the owner's provisioning ruling. F27 is the scoped-down
   substitute for this release; a real create verb is not in scope.
-
-## v1.6.1 — patch (unreleased)
-
-Three defects verified against the shipped v1.6.0 binary, each with its own requirement. No new
-behaviour: R52's id-addressed and atomic batch `set` is deliberately excluded and waits for v1.7.0.
-
-### Fixes (planned, not landed)
-
-- **JMS-102 / R48 / F20** — `list --json` rows carried no `storage_gb`/`volume_type` and their `specs`
-  string ended `/ unspecified disk` for a card whose `cost_per_day` already charged for a 10 GB gp3
-  disk (#132). Rows gain the declared fields; `specs` stays the stored observation verbatim.
-  Commit: pending.
-- **JMS-103 / R49 / F21** — `set` and `observe` resolved a card path against `$PWD`, so
-  `james set machines/<id>.yaml f=v` only worked with the shell inside `~/.james`. References resolve
-  against the store root and may not escape `machines/`. Commit: pending.
-- **JMS-104 / R50 / F22** — the embedded seed prices are `synthetic-seed-fixture` and a day cost built
-  on them rendered exactly like a measured one. Text gains ` (fixture price)`, `--json` gains
-  `price_source`, and `check` warns per card. Commit: pending.
-
-### Known issues carried from v1.6.0
-
-- Same three as the v1.7.0 section: the generic stderr fix line (R46.4), the unreachable `bad_json`
-  text, and #117/JMS-52.
 
 ## v1.6.0 — features (2026-12-09)
 

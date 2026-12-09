@@ -1,13 +1,13 @@
 ---
 id: S14
-title: "v1.6.1 correctness contracts"
+title: "v1.7.0 correctness contracts"
 summary: "Three small contracts: declared disk in every view, card references resolved against the store, and a rendered price carrying its source."
 state: approved
 requirements: ["R48", "R49", "R50"]
 needs: []
 paths: ["internal/cmd", "internal/status", "internal/catalog"]
 blocked: false
-body: "One document for the three v1.6.1 fixes: each is a few lines of contract and they share one rule - a view may not contradict the store."
+body: "One document for the three v1.7.0 correctness fixes (folded from the v1.6.1 patch by owner ruling 2026-12-09): each is a few lines of contract and they share one rule - a view may not contradict the store."
 ---
 
 ## Contract

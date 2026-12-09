@@ -3,7 +3,7 @@ title: "the declared disk is reported the same way by every view"
 statement: "When a card declares `storage_gb` and `volume_type`, the system shall report those values in every rendered view of that card, so no view states the disk is unspecified while the day cost already charges for it."
 rationale: "go-james#132 on released v1.6.0: `show` prints `storage: 10 GB gp3` and `cost/day: 0.29` for the same card whose `list --json` row carries no storage field and whose `specs` string ends `/ unspecified disk` - the row both denies and charges for the disk. `specs` is a stored observation (R37/S9 section 7), so the string must stay verbatim; the fix is to stop making it the only place a consumer can find a disk, not to derive it from a declared field."
 priority: must
-phase: "1.6.1"
+phase: "1.7.0"
 state: approved
 features: ["F20"]
 needs: []

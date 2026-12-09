@@ -3,7 +3,7 @@ title: "a rendered price states where it came from"
 statement: "When a rendered cost or unit price depends on a catalog entry whose source is not a provider read and not a user entry, the system shall mark that price as such wherever it renders, so a fixture number is never presented as an operational cost."
 rationale: "The embedded seed prices are `synthetic-seed-fixture` (verified in v1.6.0: t4g.micro us-east-1 0.0136/h, gp3 us-east-1 0.0800/GB-month). `catalog show` prints the source line, but `list`, `show` and `status` render the resulting day cost with no marker, so a card in a seeded region carries a fabricated cost that reads exactly like a real one. Same class as R41/R46: james must not claim what it did not measure."
 priority: should
-phase: "1.6.1"
+phase: "1.7.0"
 state: approved
 features: ["F22"]
 needs: []

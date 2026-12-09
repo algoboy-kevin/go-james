@@ -9,7 +9,7 @@ specs: ["S14"]
 requirements: ["R48"]
 paths: ["internal/cmd/list.go", "internal/cmd/show.go", "internal/status", "internal/model"]
 blocked: false
-body: "v1.6.1 patch: #132 - the row that prices a 10 GB disk must not also say the disk is unspecified."
+body: "v1.7.0: #132 - the row that prices a 10 GB disk must not also say the disk is unspecified."
 ---
 
 ## Outcome

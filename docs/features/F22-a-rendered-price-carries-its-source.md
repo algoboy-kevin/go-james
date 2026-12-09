@@ -9,7 +9,7 @@ specs: ["S14"]
 requirements: ["R50"]
 paths: ["internal/status", "internal/cmd/list.go", "internal/cmd/show.go", "internal/catalog"]
 blocked: false
-body: "v1.6.1 patch: the seed prices are synthetic fixtures, and the rendered day cost never said so."
+body: "v1.7.0: the seed prices are synthetic fixtures, and the rendered day cost never said so."
 ---
 
 ## Outcome

@@ -9,7 +9,7 @@ specs: ["S14"]
 requirements: ["R49"]
 paths: ["internal/cmd/set.go", "internal/cmd/observe.go", "internal/store"]
 blocked: false
-body: "v1.6.1 patch: `set`/`observe` resolved a card path against `$PWD`, so they only worked inside `~/.james`."
+body: "v1.7.0: `set`/`observe` resolved a card path against `$PWD`, so they only worked inside `~/.james`."
 ---
 
 ## Outcome
