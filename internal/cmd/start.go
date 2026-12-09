@@ -21,7 +21,6 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/algoboy-kevin/go-james/internal/adapter"
-	"github.com/algoboy-kevin/go-james/internal/awscli"
 	"github.com/algoboy-kevin/go-james/internal/fields"
 	"github.com/algoboy-kevin/go-james/internal/gates"
 	"github.com/algoboy-kevin/go-james/internal/ids"
@@ -350,8 +349,9 @@ func prepareAction(deps ActionDeps, f actionFlags) (*prepared, error) {
 		if errors.Is(err, adapter.ErrInstanceNotFound) {
 			// A describe that does not list the card's instance is a stable
 			// refusal, not an unclassified error: no plan can be printed for a
-			// machine the provider does not have.
-			notFound, _ := adapter.RefusalForDenial(awscli.Denial{Code: awscli.CodeNotFound})
+			// machine the provider does not have. The provider's own code and
+			// message travel with it (JMS-118, R64.1).
+			notFound, _ := adapter.RefusalForInstanceMiss(err)
 			return nil, refuse(notFound)
 		}
 		return nil, err

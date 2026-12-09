@@ -246,10 +246,14 @@ func failingDeps(t *testing.T, fx fixture, code string) ActionDeps {
 	}
 }
 
-// wantAdapterStderr is the v1.5.0 stderr text for a classified provider
-// failure on a billed verb: the generic fix line, measured on the built
-// binary before this change (R46.4, R46.5).
-const wantAdapterStderr = "james: aws: aws_failed\nfix: " + genericHelpFix + "\n"
+// wantAdapterStderr is the text surface for a classified provider failure on a
+// billed verb. v1.5.0 printed "james: aws: aws_failed" and the generic help fix;
+// R64 (JMS-118) supersedes that text: the message is the refusal's own
+// sentence and the fix is selected from the cause. The code and the exit status
+// are unchanged, which is what R46.1/R46.2 pin.
+const wantAdapterStderr = "james: the AWS CLI call failed\nfix: " +
+	"read the provider's message and correct the request; if it named nothing, " +
+	"check the profile, region and provider id with 'james preflight <card>'; no card was changed\n"
 
 // TestPlanJSONAdapterFailureEmitsEnvelope is R46.1 and R46.2 for the plan
 // verb: start, stop and destroy each exit non-zero and print exactly one

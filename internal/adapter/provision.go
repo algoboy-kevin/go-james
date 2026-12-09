@@ -102,28 +102,28 @@ func ProvisionArgv(req ProvisionRequest) ([]string, error) {
 		}
 	}
 	if strings.TrimSpace(req.Region) == "" {
-		return nil, Refusal{ProvisionRegionCode, "scope.region", "the card does not record the region the instance would live in", "pass --region <region-id> when you scaffold the card"}
+		return nil, Refusal{Code: ProvisionRegionCode, Field: "scope.region", Message: "the card does not record the region the instance would live in", Fix: "pass --region <region-id> when you scaffold the card"}
 	}
 	if strings.TrimSpace(req.Account) == "" {
-		return nil, Refusal{ProvisionAccountCode, "scope.account", "the card does not record the profile the command would run under", "pass --account <profile> when you scaffold the card"}
+		return nil, Refusal{Code: ProvisionAccountCode, Field: "scope.account", Message: "the card does not record the profile the command would run under", Fix: "pass --account <profile> when you scaffold the card"}
 	}
 	if strings.TrimSpace(req.ImageID) == "" {
-		return nil, Refusal{ProvisionImageCode, "image", "no image is known for this card's region and arch", "add one to the offline image table, or pass --spec so james knows the arch"}
+		return nil, Refusal{Code: ProvisionImageCode, Field: "image", Message: "no image is known for this card's region and arch", Fix: "add one to the offline image table, or pass --spec so james knows the arch"}
 	}
 	if strings.TrimSpace(req.InstanceType) == "" {
-		return nil, Refusal{ProvisionSizeCode, "size", "the card declares no instance type", "pass --spec <spec-id> when you scaffold the card (see 'james catalog list')"}
+		return nil, Refusal{Code: ProvisionSizeCode, Field: "size", Message: "the card declares no instance type", Fix: "pass --spec <spec-id> when you scaffold the card (see 'james catalog list')"}
 	}
 	if strings.TrimSpace(req.KeyName) == "" {
-		return nil, Refusal{ProvisionKeyCode, "key_pointer", "the card names no key pair", "set key_pointer on the card with 'james set <card> key_pointer=<path>'"}
+		return nil, Refusal{Code: ProvisionKeyCode, Field: "key_pointer", Message: "the card names no key pair", Fix: "set key_pointer on the card with 'james set <card> key_pointer=<path>'"}
 	}
 	if strings.TrimSpace(req.CardID) == "" {
-		return nil, Refusal{ProvisionImageCode, "id", "the card has no id to tag the instance with", "run 'james new' so the card gets an id"}
+		return nil, Refusal{Code: ProvisionImageCode, Field: "id", Message: "the card has no id to tag the instance with", Fix: "run 'james new' so the card gets an id"}
 	}
 	if req.StorageGB > 0 && strings.TrimSpace(req.VolumeType) == "" {
-		return nil, Refusal{ProvisionVolumeTypeCode, "volume_type", "the card declares a disk size but no volume type", "pass --volume-type <gp3|gp2|io1|...> with --storage-gb, or clear the disk"}
+		return nil, Refusal{Code: ProvisionVolumeTypeCode, Field: "volume_type", Message: "the card declares a disk size but no volume type", Fix: "pass --volume-type <gp3|gp2|io1|...> with --storage-gb, or clear the disk"}
 	}
 	if req.StorageGB <= 0 && strings.TrimSpace(req.VolumeType) != "" {
-		return nil, Refusal{ProvisionStorageCode, "storage_gb", "the card declares a volume type but no disk size", "pass --storage-gb <GB> with --volume-type, or clear the volume type"}
+		return nil, Refusal{Code: ProvisionStorageCode, Field: "storage_gb", Message: "the card declares a volume type but no disk size", Fix: "pass --storage-gb <GB> with --volume-type, or clear the volume type"}
 	}
 
 	region := strings.TrimSpace(req.Region)
