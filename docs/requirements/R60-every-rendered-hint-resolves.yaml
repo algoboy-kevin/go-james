@@ -1,0 +1,34 @@
+id: "R60"
+title: "every rendered hint names an invocation that exists"
+statement: "The system shall render every hint that names a `james` invocation from the command registry, so that no output instructs the operator to run a verb, flag or source the build does not offer."
+rationale: "v1.7.0 prints `run james catalog price-probe t4g.micro --region us-east-1` for every fixture-priced card, and `catalog` has no such verb: the hint exits 2 with `unknown flag: --region`. Ten test lines assert that dead string, and `internal/status/provenance.go` accepts `price-probe` as a source value nothing can write."
+priority: must
+phase: "1.8.0"
+state: approved
+features: ["F29"]
+needs: []
+blocked: false
+criteria:
+  - id: "R60.1"
+    text: "every hint naming a `james` invocation is rendered from the command registry rather than from a literal"
+    state: not_run
+    evidence: ""
+    evidence_level: unit
+  - id: "R60.2"
+    text: "a test walks every `run 'james …'` string the binary emits and asserts the verb path and each flag resolve"
+    state: not_run
+    evidence: ""
+    evidence_level: unit
+  - id: "R60.3"
+    text: "no price-source value is accepted that no writer can produce: `price-probe` and `api` are removed from the enum or backed by a real verb"
+    state: not_run
+    evidence: ""
+    evidence_level: unit
+body: |
+  ## Statement
+
+  The system shall render every hint that names a `james` invocation from the command registry, so that no output instructs the operator to run a verb, flag or source the build does not offer.
+
+  ## Rationale
+
+  v1.7.0 prints `run james catalog price-probe t4g.micro --region us-east-1` for every fixture-priced card, and `catalog` has no such verb: the hint exits 2 with `unknown flag: --region`. Ten test lines assert that dead string, and `internal/status/provenance.go` accepts `price-probe` as a source value nothing can write.

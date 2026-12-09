@@ -1,0 +1,44 @@
+id: "R59"
+title: "provisioning inputs are adapter-neutral card fields"
+statement: "The system shall carry the provider-side key identity, network group and network subnet as declared card fields (`provider_key`, `network_group`, `network_subnet`), so that the same card vocabulary renders on any adapter and a missing input is refused rather than guessed."
+rationale: "The printed command currently derives `--key-name` from the stem of the local `key_pointer` (`id_ed25519`), which is a locally satisfied input rendered as a resolved one: the account's real key pairs are named differently and the launch fails with InvalidKeyPair.NotFound. Network placement is not rendered at all, so the command silently depends on the account's default VPC and security group."
+priority: must
+phase: "1.8.0"
+state: approved
+features: ["F28"]
+needs: []
+blocked: false
+criteria:
+  - id: "R59.1"
+    text: "`new --provider-key`, `--network-group` and `--network-subnet` declare the three fields, and `set <id> provider_key=…` writes them"
+    state: not_run
+    evidence: ""
+    evidence_level: unit
+  - id: "R59.2"
+    text: "`validate` accepts the three fields and a card that carries none of them still validates"
+    state: not_run
+    evidence: ""
+    evidence_level: unit
+  - id: "R59.3"
+    text: "a command that needs `provider_key` and lacks it refuses, naming `james set <id> provider_key=…`, and never derives a key name from a file stem"
+    state: not_run
+    evidence: ""
+    evidence_level: unit
+  - id: "R59.4"
+    text: "when the network fields are unset the output carries a note naming what the provider will select by default"
+    state: not_run
+    evidence: ""
+    evidence_level: unit
+  - id: "R59.5"
+    text: "the fields stay adapter-neutral: the AWS adapter maps them to an EC2 key pair, security group and subnet, and a second adapter maps the same fields to its own vocabulary"
+    state: not_run
+    evidence: ""
+    evidence_level: unit
+body: |
+  ## Statement
+
+  The system shall carry the provider-side key identity, network group and network subnet as declared card fields (`provider_key`, `network_group`, `network_subnet`), so that the same card vocabulary renders on any adapter and a missing input is refused rather than guessed.
+
+  ## Rationale
+
+  The printed command currently derives `--key-name` from the stem of the local `key_pointer` (`id_ed25519`), which is a locally satisfied input rendered as a resolved one: the account's real key pairs are named differently and the launch fails with InvalidKeyPair.NotFound. Network placement is not rendered at all, so the command silently depends on the account's default VPC and security group.

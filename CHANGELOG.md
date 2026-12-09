@@ -4,6 +4,47 @@ All notable changes to `go-james`. Versions follow semantic versioning; the
 version a binary reports comes from the build (`-ldflags -X` or the module
 version), never from a constant in the source.
 
+## v1.8.0 — features (unreleased)
+
+Opened 2026-12-09 from issue #145 (which folded #146): the last james change for a while. Eleventh defects
+found by exercising every verb on v1.7.0, plus the structural change that removes their cause: provision
+rendering moves behind the adapter contract, so no provider's vocabulary lives in `internal/cmd`.
+
+Eleven requirements, 27 criteria. All eleven defects are violations of requirements v1.7.0 shipped, so they
+enter as fixes against those contracts, not as new scope.
+
+### Structure
+
+- **F28 / R58 + R59** — `Adapter.Provision(card, ProvisionInput) (Provision, error)` renders the handoff
+  command; the card carries `provider_key`, `network_group` and `network_subnet`, so the key name is declared
+  instead of guessed from a local file stem and the network default is stated instead of silent.
+
+### Surfaces
+
+- **F29 / R60** — every hint that names a `james` invocation is rendered from the command registry, and a
+  test walks each one; no price-source value survives that no writer can produce (`catalog price-probe` was
+  printed by v1.7.0 and does not exist).
+- **F29 / R61** — a summary counts what it printed: `check: no findings` while printing a warning is gone.
+- **F30 / R62** — one staleness predicate behind `list`, `status`, `doctor` and `check` (`doctor` called a
+  draft stale while the other three did not).
+- **F30 / R63** — `ssh --print` renders the observed address; a card id is never a hostname.
+- **F30 / R68** — `status` names every row by card id.
+
+### Facts
+
+- **F31 / R64** — a provider failure carries the provider's code and message and a fix derived from the
+  cause (`InvalidInstanceID.NotFound`, not "retry").
+- **F31 / R65** — `catalog list` and `catalog show` agree on a price's per-region source (`user overlay` for a
+  seed fixture is gone).
+- **F31 / R66** — `catalog show <adapter>/<region>/<arch>` returns the recorded image, and `catalog list`
+  reports each spec's image state.
+- **F31 / R67** — `sync` reads each card in the scope it declares; a scopeless card is one finding, not an
+  aborted run.
+
+### Gates
+
+Not yet cut. Target: `david gate --phase 1.8.0`, 27 criteria.
+
 ## v1.7.0 — features (2026-12-09)
 
 Opened 2026-12-09 from go-james#133. Test for the whole release: a cold run - empty store, no console,

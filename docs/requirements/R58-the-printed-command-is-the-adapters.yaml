@@ -1,0 +1,44 @@
+id: "R58"
+title: "the printed provisioning command is the adapter's, not the CLI's"
+statement: "The system shall render every printed provisioning command inside the adapter that owns the provider's vocabulary, returning the command, the inputs it could not resolve, and the assumptions it makes, so that no provider flag is constructed in the CLI layer."
+rationale: "v1.7.0 builds the run-instances line in internal/cmd/new.go, so the provider's vocabulary lives in the CLI: a second adapter cannot print anything without copying or forking it, and the two provider defects found on v1.7.0 (a key name guessed from a local file stem, a silent default network) are consequences of that placement."
+priority: must
+phase: "1.8.0"
+state: approved
+features: ["F28"]
+needs: []
+blocked: false
+criteria:
+  - id: "R58.1"
+    text: "`adapter.Adapter` declares `Provision(model.Card, ProvisionInput) (Provision, error)` and every adapter in the build implements it"
+    state: not_run
+    evidence: ""
+    evidence_level: unit
+  - id: "R58.2"
+    text: "`james new` prints exactly the command the adapter returned: byte-identical to the v1.7.0 block for a fully declared AWS card"
+    state: not_run
+    evidence: ""
+    evidence_level: unit
+  - id: "R58.3"
+    text: "no provider flag for the provision command is constructed in `internal/cmd`: constructing those literals is a compile-time or grep-checked absence"
+    state: not_run
+    evidence: ""
+    evidence_level: unit
+  - id: "R58.4"
+    text: "an adapter that cannot print a command returns a refusal naming itself and the operation, never another provider's vocabulary"
+    state: not_run
+    evidence: ""
+    evidence_level: unit
+  - id: "R58.5"
+    text: "every `Provision.Missing` entry names a card field and a `james` invocation that resolves in the command registry"
+    state: not_run
+    evidence: ""
+    evidence_level: unit
+body: |
+  ## Statement
+
+  The system shall render every printed provisioning command inside the adapter that owns the provider's vocabulary, returning the command, the inputs it could not resolve, and the assumptions it makes, so that no provider flag is constructed in the CLI layer.
+
+  ## Rationale
+
+  v1.7.0 builds the run-instances line in internal/cmd/new.go, so the provider's vocabulary lives in the CLI: a second adapter cannot print anything without copying or forking it, and the two provider defects found on v1.7.0 (a key name guessed from a local file stem, a silent default network) are consequences of that placement.

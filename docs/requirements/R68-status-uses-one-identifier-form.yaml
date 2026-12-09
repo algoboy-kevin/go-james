@@ -1,0 +1,29 @@
+id: "R68"
+title: "status uses one identifier form for one card"
+statement: "The system shall identify a card by its id on every `status` line, so that a draft row and its cost row name the same thing."
+rationale: "On v1.7.0 `status` prints `draft: aws-sweep-card-3` and, for the same card, `cost machines/aws-sweep-card-3.yaml: 0.35`, mixing an id with a store path that other verbs accept as input but that reads as a different object."
+priority: should
+phase: "1.8.0"
+state: approved
+features: ["F30"]
+needs: []
+blocked: false
+criteria:
+  - id: "R68.1"
+    text: "`status` keys cost rows by card id, the form its draft rows use"
+    state: not_run
+    evidence: ""
+    evidence_level: unit
+  - id: "R68.2"
+    text: "no line of `status` places a store path where a card identifier belongs"
+    state: not_run
+    evidence: ""
+    evidence_level: unit
+body: |
+  ## Statement
+
+  The system shall identify a card by its id on every `status` line, so that a draft row and its cost row name the same thing.
+
+  ## Rationale
+
+  On v1.7.0 `status` prints `draft: aws-sweep-card-3` and, for the same card, `cost machines/aws-sweep-card-3.yaml: 0.35`, mixing an id with a store path that other verbs accept as input but that reads as a different object.
