@@ -43,6 +43,12 @@ func refuseText(code, field, message, fix string) error {
 	return refuse(adapter.Refusal{Code: code, Field: field, Message: message, Fix: fix})
 }
 
+// NoProviderIDCode refuses a start, stop or destroy plan for a card whose
+// observed.provider_id is empty. It is additive and never renamed (A9.2). No
+// plan id exists for such a card: a plan with no instance to name could bind
+// to an unrelated machine (GH #115, JMS-94).
+const NoProviderIDCode = "PLAN.NO_PROVIDER_ID"
+
 // exitCode is the A7 mapping for an apply attempt. It reuses gates.ExitCode
 // rather than keeping a second 0/1/2 table: a refusal is an error finding
 // (1), an infrastructure failure is "cannot run" (2), success is 0.
@@ -349,6 +355,17 @@ func prepareAction(deps ActionDeps, f actionFlags) (*prepared, error) {
 // so the four call sites stay unchanged; the resolved scope is the only
 // trustworthy source (W-1, JMS-79).
 func planFor(op string, p *prepared, _ actionFlags) (adapter.Plan, error) {
+	// A billed plan must bind to the card's own instance. A card with no
+	// observed provider id would otherwise be planned against whatever the
+	// legacy list-and-first read returned, which can be another card's
+	// machine (GH #115, JMS-94). Refuse before any plan id is minted. This
+	// is the one refusal site: BuildPlan stays pure and the has-id path below
+	// is unchanged from JMS-75.
+	if strings.TrimSpace(p.card.Observed.ProviderID) == "" {
+		return adapter.Plan{}, refuseText(NoProviderIDCode, "observed.provider_id",
+			fmt.Sprintf("card %q has no observed.provider_id, so a %s plan cannot name its instance", p.name, op),
+			fmt.Sprintf("run 'james adopt' to bind the card to its instance, or 'james set %s provider_id=<id>'", p.name))
+	}
 	id := p.card.ID
 	if strings.TrimSpace(id) == "" {
 		id = p.name

@@ -620,7 +620,9 @@ func TestBilledVerbsTargetCardInstanceEndToEnd(t *testing.T) {
 
 // TestBilledVerbsRefuseBadCardInstancesBeforeBilling is cases B, C and D,
 // table-driven over both verbs. Every refusal returns before the billed call,
-// writes no bytes and leaves the card byte-identical.
+// writes no bytes and leaves the card byte-identical. The missing-id row moved
+// to the plan step in JMS-94 (PLAN.NO_PROVIDER_ID, GH #115): its one recorded
+// call is the cardless describe prepareAction performs before planFor refuses.
 func TestBilledVerbsRefuseBadCardInstancesBeforeBilling(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -629,7 +631,7 @@ func TestBilledVerbsRefuseBadCardInstancesBeforeBilling(t *testing.T) {
 		want      string
 		wantCalls int
 	}{
-		{"missing provider id", "", describePayloadForCmd(regionOnlyInstanceID), adapter.ProviderIDRequiredCode, 1},
+		{"missing provider id", "", describePayloadForCmd(regionOnlyInstanceID), NoProviderIDCode, 1},
 		{"malformed provider id", "web-1", describePayloadForCmd(lifecycleInstanceID), adapter.InvalidInstanceIDCode, 0},
 		{"instance not found", lifecycleInstanceID, []byte(`{"Reservations":[]}`), awscli.CodeNotFound, 1},
 	}
@@ -905,5 +907,138 @@ func assertNoIncarnationWrite(t *testing.T, fx fixture, sink *recordingSink, bef
 	}
 	if got := decodeIncarnationCard(t, after, fx.name).Incarnations; len(got) != 0 {
 		t.Fatalf("a refused apply recorded incarnations %+v; want none", got)
+	}
+}
+
+// --- JMS-94: a billed plan must name the card's own instance, or refuse. ---
+
+// lifecycleVerbCases is start, stop and destroy. All three bill the provider
+// and all three derive their plan id through the one planFor site, so the
+// JMS-94 refusal and the JMS-75 has-id contract are proven for the whole
+// family rather than for start alone. newDestroyVerbWith is the injected-deps
+// spelling of the production verb (destroy_test.go's helper).
+var lifecycleVerbCases = []struct {
+	name  string
+	verb  func(ActionDeps) *cobra.Command
+	state string
+}{
+	{"start", NewStartVerb, "stopped"},
+	{"stop", NewStopVerb, "active"},
+	{"destroy", newDestroyVerbWith, "active"},
+}
+
+// isBilledArgv reports whether one recorded call bills the provider, for all
+// three billed verbs. billedInvocation covers start and stop only, so a
+// destroy plan assertion that reused it would be vacuous.
+func isBilledArgv(inv runner.Invocation) bool {
+	for _, arg := range inv.Args {
+		switch arg {
+		case "start-instances", "stop-instances", "terminate-instances":
+			return true
+		}
+	}
+	return false
+}
+
+// TestBilledVerbsRefuseNoProviderIDNoPlan is GH #115: a card whose
+// observed.provider_id is blank must be refused at the PLAN step with the
+// stable PLAN.NO_PROVIDER_ID code, before any plan id is minted. The runner's
+// default branch answers the cardless list with the region's only instance —
+// the exact mis-binding the owner reproduced — so passing proves the refusal
+// does not depend on the observation coming back empty.
+func TestBilledVerbsRefuseNoProviderIDNoPlan(t *testing.T) {
+	for _, tc := range lifecycleVerbCases {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := lifecycleFixture(t, tc.state)
+			setFixtureProviderID(t, &fx, "")
+			before, err := fx.store.Read(fx.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := &lifecycleCaseRunner{describeJSON: describePayloadForCmd(lifecycleInstanceID)}
+			sink := &recordingSink{}
+			deps := lifecycleDeps(fx, sink, r)
+
+			out, err := runCommand(tc.verb(deps), baseArgs(fx.name)...)
+			var refusal *actionRefusal
+			if !errors.As(err, &refusal) {
+				t.Fatalf("plan step error = %v (%T); want the %q refusal", err, err, NoProviderIDCode)
+			}
+			if refusal.refusal.Code != NoProviderIDCode {
+				t.Fatalf("refusal code = %q; want %q", refusal.refusal.Code, NoProviderIDCode)
+			}
+			if refusal.refusal.Field != "observed.provider_id" {
+				t.Errorf("refusal field = %q; want observed.provider_id", refusal.refusal.Field)
+			}
+			if got := exitCode(err); got != ExitFindings {
+				t.Errorf("exit code = %d; want %d for a stable refusal", got, ExitFindings)
+			}
+			if id := planIDPattern.FindString(out); id != "" {
+				t.Errorf("a refused plan printed an id: %q (output %q)", id, out)
+			}
+			if strings.Contains(out, "0 files written") {
+				t.Errorf("a refused plan printed the plan footer: %q", out)
+			}
+			if !strings.Contains(refusal.refusal.Fix, "james adopt") {
+				t.Errorf("fix = %q; want it to name james adopt", refusal.refusal.Fix)
+			}
+			if !strings.Contains(refusal.refusal.Fix, "james set "+fx.name) {
+				t.Errorf("fix = %q; want it to name 'james set %s'", refusal.refusal.Fix, fx.name)
+			}
+			if len(sink.Calls) != 0 {
+				t.Errorf("a refused plan wrote %d time(s); want 0", len(sink.Calls))
+			}
+			for _, inv := range r.calls {
+				if isBilledArgv(inv) {
+					t.Errorf("a refused plan reached the billed call: %q", inv.Args)
+				}
+			}
+			after, err := fx.store.Read(fx.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(before, after) {
+				t.Fatalf("a refused plan changed the card bytes:\nbefore:\n%s\nafter:\n%s", before, after)
+			}
+		})
+	}
+}
+
+// TestBilledVerbsWithProviderIDIssuePlanNamingIt is the other side of JMS-94 and
+// keeps JMS-75's contract green: a card that HAS observed.provider_id still
+// gets a plan, and the printed plan still names exactly that instance, even
+// when a cardless list in the same region would have found a different one.
+func TestBilledVerbsWithProviderIDIssuePlanNamingIt(t *testing.T) {
+	for _, tc := range lifecycleVerbCases {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := lifecycleFixture(t, tc.state)
+			r := &lifecycleCaseRunner{describeJSON: describePayloadForCmd(lifecycleInstanceID)}
+			sink := &recordingSink{}
+			deps := lifecycleDeps(fx, sink, r)
+
+			out, err := runCommand(tc.verb(deps), baseArgs(fx.name)...)
+			if err != nil {
+				t.Fatalf("plan step: %v", err)
+			}
+			planIDFrom(t, out)
+			if !strings.Contains(out, lifecycleInstanceID) {
+				t.Errorf("plan output = %q; want it to name the card's instance %q", out, lifecycleInstanceID)
+			}
+			if strings.Contains(out, regionOnlyInstanceID) {
+				t.Errorf("plan output = %q; named the region's only instance", out)
+			}
+			if strings.Contains(out, NoProviderIDCode) {
+				t.Errorf("plan output = %q; a card with an id was refused", out)
+			}
+			if len(sink.Calls) != 0 {
+				t.Errorf("plan step wrote %d time(s); want 0", len(sink.Calls))
+			}
+			for _, inv := range r.calls {
+				if isBilledArgv(inv) {
+					t.Errorf("the plan step issued a billed call: %q", inv.Args)
+				}
+			}
+			assertCmdNoListArgv(t, r.calls)
+		})
 	}
 }
