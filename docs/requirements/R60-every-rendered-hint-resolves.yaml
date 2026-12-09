@@ -12,12 +12,12 @@ criteria:
   - id: "R60.1"
     text: "every hint naming a `james` invocation is rendered from the command registry rather than from a literal"
     state: passed
-    evidence: '"t.Errorf("%s hint does not resolve: %v", component, err)" -- internal/cmd/hint_resolve_test.go:69'
+    evidence: '"t.Errorf("a literal hint at %s does not resolve: %v", hint.where, err)" -- internal/cmd/hint_literals_test.go:190'
     evidence_level: unit
   - id: "R60.2"
     text: "a test walks every `run 'james …'` string the binary emits and asserts the verb path and each flag resolve"
     state: passed
-    evidence: '"t.Errorf("hint %q does not resolve: %v", text, err)" -- internal/cmd/hint_resolve_test.go:44'
+    evidence: '"t.Fatalf("the sweep accepted %q; a dead literal would pass unnoticed", bad)" -- internal/cmd/hint_literals_test.go:212'
     evidence_level: unit
   - id: "R60.3"
     text: "no price-source value is accepted that no writer can produce: `price-probe` and `api` are removed from the enum or backed by a real verb"

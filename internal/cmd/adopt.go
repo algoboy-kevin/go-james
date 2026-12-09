@@ -162,7 +162,7 @@ func runAdopt(c *cobra.Command, deps AdoptDeps, args []string) error {
 	if strings.TrimSpace(existing) != "" && strings.TrimSpace(override) != "" {
 		return refuse(adoptNameWithExistingCode,
 			"--name cannot be combined with --existing; a legacy card keeps its name",
-			"run 'james adopt --existing' without --name, or create a new card to rename it")
+			"run 'james adopt --existing <card-id>' without --name, or create a new card to rename it")
 	}
 
 	// The account is resolved once: --account wins, then the store config's aws
@@ -272,13 +272,13 @@ func runAdopt(c *cobra.Command, deps AdoptDeps, args []string) error {
 		data, err := renderAdoptCard(card)
 		if err != nil {
 			return refuse("render_failed", err.Error(),
-				"fix the card content and run 'james adopt --existing' again")
+				"fix the card content and run 'james adopt --existing <card-id>' again")
 		}
 		data = append(data, target.body...)
 		path := filepath.Join(root, filepath.FromSlash(target.name))
 		if err := writeCard(path, data); err != nil {
 			return refuse("write_failed", err.Error(),
-				"check the card is a writable regular file and run 'james adopt --existing' again")
+				"check the card is a writable regular file and run 'james adopt --existing <card-id>' again")
 		}
 		fmt.Fprintf(c.OutOrStdout(), "adopt: initialized scope on %s (id %s, account %s, region %s, how: %s)\n",
 			path, card.ID, card.Scope.Account, card.Scope.Region, facts.How)

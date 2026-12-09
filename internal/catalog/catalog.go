@@ -440,7 +440,7 @@ func Enrich(card map[string]string, spec Entry, region string) (map[string]strin
 		return nil, &Error{
 			Code:    "catalog_price_missing",
 			Message: fmt.Sprintf("spec %q has no price for region %q", spec.ID, region),
-			Fix:     fmt.Sprintf("run 'james catalog set-price %s %s --hour N --source T'", spec.ID, region),
+			Fix:     fmt.Sprintf("run 'james catalog set-price %s --region %s --hourly N' to set a price", spec.ID, region),
 		}
 	}
 	out := make(map[string]string, len(card)+7)

@@ -212,7 +212,7 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 			fmt.Sprintf("unknown adapter %q", adapterName),
 			"use --adapter aws, or omit --adapter to scan every registered adapter")
 	}
-	how := "james sync --adapter " + target
+	how := newHint("sync").withFlag("adapter", target).String()
 	if apply, _ := c.Flags().GetBool("apply"); apply {
 		args := c.Flags().Args()
 		if len(args) != 1 {

@@ -299,13 +299,14 @@ func failureFinding(c *cobra.Command, err error) output.Finding {
 	// "usage" is the stable code the CLI already reports for that class. The
 	// fix names the command's own help so it is not the generic root line.
 	name := failureCommandName(c)
-	if name == "" {
-		name = "james"
+	help := newHint().withFlag("help", "")
+	if name != "" {
+		help = newHint(strings.Fields(name)...).withFlag("help", "")
 	}
 	return output.Finding{
 		Code:    "usage",
 		Message: err.Error(),
-		Fix:     fmt.Sprintf("check the arguments against 'james %s --help', fix them, then retry", name),
+		Fix:     fmt.Sprintf("check the arguments against '%s', fix them, then retry", help.String()),
 	}
 }
 

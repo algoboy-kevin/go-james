@@ -281,7 +281,8 @@ func prepareAction(deps ActionDeps, f actionFlags) (*prepared, error) {
 		return nil, errors.New("billed action needs an adapter factory")
 	}
 	if f.card == "" {
-		return nil, refuseText("card_required", "card", "a billed action names exactly one card", "run 'james <verb> <card>'")
+		return nil, refuseText("card_required", "card", "a billed action names exactly one card",
+			"name the card: run 'james plan <verb> <card> --json', then apply the printed plan")
 	}
 	name, err := resolveCardRef(deps.Store, f.card)
 	if err != nil {
@@ -544,7 +545,7 @@ func applyPlan(c *cobra.Command, deps ActionDeps, p *prepared, op string, f acti
 	if f.planID != plan.ID {
 		return refuseText("stale_plan", adapter.PlanFlag,
 			"the plan id no longer matches the current cloud inputs",
-			fmt.Sprintf("print a fresh plan with 'james %s %s' and apply that exact id", op, p.name))
+			fmt.Sprintf("print a fresh plan with '%s' and apply that exact id", newHint(op, p.name).String()))
 	}
 	if strings.TrimSpace(f.reason) != "" && adapter.SecretShaped(f.reason) {
 		return refuse(adapter.Refusal{
