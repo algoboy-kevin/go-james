@@ -4,7 +4,7 @@ statement: "When a billed lifecycle verb is planned for a card whose `observed.p
 rationale: "go-james#115: `planFor` passes an empty provider_id into `adapter.BuildPlan`, which then resolves an instance from DescribeInstances and presents it as the target. On the shipped v1.4.0 a `james new` draft was bound to another card's host (i-080a2beab250eb953) and its declared size was rewritten. JMS-75 fixed the has-id path; this is the has-none path it left open. A plan is a billing contract, so a target it cannot prove must be a refusal, not a guess."
 priority: must
 phase: "1.5.0"
-state: draft
+state: done
 features: ["F4"]
 needs: []
 blocked: false

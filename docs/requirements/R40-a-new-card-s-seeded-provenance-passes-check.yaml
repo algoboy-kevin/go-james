@@ -4,7 +4,7 @@ statement: "When `james new` seeds a change_log entry from the offline catalog, 
 rationale: "go-james#116: the catalog writer emits `catalog:<spec>@<date>` (internal/catalog/catalog.go:414) while `ResolveEvidence` (internal/gates/evidence.go:58) requires a command or API reference, so `james new` produces a card that fails `james check` before the operator has touched it. james rejecting james's own output is a self-inconsistency, not a user error — and the workaround (hand-editing YAML behind the CLI's back) violates the store's own single-writer rule."
 priority: must
 phase: "1.5.0"
-state: draft
+state: done
 features: ["F12"]
 needs: []
 blocked: false

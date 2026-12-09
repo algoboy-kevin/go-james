@@ -2,7 +2,7 @@
 id: "F16"
 title: "Disk and volume declaration, observation and pricing"
 layer: "schema"
-state: planned
+state: shipped
 needs: []
 optional_needs: []
 specs: []

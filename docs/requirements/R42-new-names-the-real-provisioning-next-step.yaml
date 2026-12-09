@@ -4,7 +4,7 @@ statement: "When `james new` scaffolds a card, the system shall print the real p
 rationale: "go-james#117: `new` scaffolds a card that can never become a machine — there is no RunInstances path — yet its help reads as creation, so an operator follows it to a card with no host and a plan that cannot run. This is the carve-out of #117: the create verb is JMS-52's scope, and the refusal half belongs to R39."
 priority: should
 phase: "1.5.0"
-state: draft
+state: done
 features: ["F1"]
 needs: ["R39"]
 blocked: false

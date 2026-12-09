@@ -4,7 +4,7 @@ statement: "A card shall be able to declare `storage_gb` and `volume_type`, shal
 rationale: "go-james#118: the card has no disk field, so `specs` reads 'unspecified disk' and `per_day` counts the instance rate only. For a capture or storage workload the disk is half the decision — 10 GB gp3 against 100 GB is a different bill and the actual failure mode (a full disk ends a 5-day capture). `DescribeVolumes` is the natural observation and gp3 has a per-GB price to carry beside `hourly_rate`."
 priority: should
 phase: "1.5.0"
-state: draft
+state: done
 features: ["F16"]
 needs: ["R41"]
 blocked: false
