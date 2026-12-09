@@ -1,0 +1,40 @@
+id: "R57"
+title: "an image can be recorded without editing a JSON file"
+statement: "When the operator knows the image id a draft card should launch, the system shall record it for a region and architecture through a verb, so the printed provisioning command can resolve it without anyone hand-editing the store."
+rationale: "R56 prints the exact run-instances command, but its image table ships empty and no verb writes it - verified on a cold store: `james new` answers `missing: image for aws/us-east-1/arm64 / supply: add {\"images\":{\"aws/us-east-1/arm64\":\"ami-...\"}} to the store's images.json`. That leaves the release's headline capability inert until an operator edits JSON by hand, which is the translation exercise R56 exists to end. Seeding real AMI ids is not an option: they change per release, and a stale fixture presented as an image is the same class of claim R50 forbids for prices. The operator supplies it once, with the source that established it - mirroring `catalog set-price`."
+priority: must
+phase: "1.7.0"
+state: approved
+features: ["F27"]
+needs: ["R56"]
+blocked: false
+criteria:
+  - id: "R57.1"
+    text: "`james catalog set-image --region <r> --arch <a> --ami <id>` records the image in the store's image table, and the very next `james new` in that region+arch prints the runnable command instead of refusing"
+    state: passed
+    evidence: '"if !strings.Contains(stdout, "--image-id ami-0123456789abcdef0") {" -- internal/cmd/catalog_image_test.go:51'
+    evidence_level: unit
+  - id: "R57.2"
+    text: "a malformed AMI id, an unknown arch, or a missing flag refuses, names the expected form, and writes nothing"
+    state: passed
+    evidence: '"if !strings.Contains(err.Error(), "AMI") {" -- internal/cmd/catalog_image_test.go:71'
+    evidence_level: unit
+  - id: "R57.3"
+    text: "the recorded image carries the `--how` source that established it, printed beside the image, the same way a price carries its source"
+    state: passed
+    evidence: '""aws ec2 describe-images --owners amazon"," -- internal/cmd/catalog_image_test.go:104'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  When the operator knows the image id a draft card should launch, the system shall record it for a region and architecture through a verb, so the printed provisioning command can resolve it without anyone hand-editing the store.
+
+  ## Rationale
+
+  R56 prints the exact `run-instances` command, but its image table ships empty and no verb writes it. On a cold store `james new` refuses with `missing: image for aws/us-east-1/arm64` and tells the operator to edit `images.json` by hand. Seeding AMI ids is not an option - they change per release, and a stale fixture passed off as an image is the class of claim R50 forbids for prices.
+
+  ## Acceptance
+
+  - `james catalog set-image --region <r> --arch <a> --ami <id>` records the image in the store's image table, and the very next `james new` in that region+arch prints the runnable command instead of refusing
+  - a malformed AMI id, an unknown arch, or a missing flag refuses, names the expected form, and writes nothing
+  - the recorded image carries the `--how` source that established it, printed beside the image, the same way a price carries its source

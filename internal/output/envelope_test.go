@@ -42,7 +42,7 @@ var nonJSONVerbs = map[string]string{
 	"start":      "billed action: --plan, --yes",
 	"stop":       "billed action: --plan, --yes",
 	"export":     "backup verb: --out, --dry-run, --force; text-only, writes a file, never stdout",
-	"import-ops": "import verb: --dry-run; text-only, writes one card per machine", "catalog": "catalog command group: five verbs, no --json on the group", "catalog set-price": "overlay write verb: --region, --hourly, --monthly; text-only", "catalog apply": "card write verb: enrich one draft; text-only",
+	"import-ops": "import verb: --dry-run; text-only, writes one card per machine", "catalog": "catalog command group: five verbs, no --json on the group", "catalog set-price": "overlay write verb: --region, --hourly, --monthly; text-only", "catalog apply": "card write verb: enrich one draft; text-only", "catalog set-image": "image write verb: --ami, --arch, --region, --how; text-only", "catalog show-image": "image read verb: prints one line per recorded image; text-only",
 	"help":       "cobra-provided help",
 	"completion": "cobra-provided completion",
 }

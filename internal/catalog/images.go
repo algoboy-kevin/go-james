@@ -20,6 +20,7 @@
 package catalog
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -32,11 +33,45 @@ import (
 // understands. There is no coercion: an unknown version is refused.
 const ImagesSchemaVersion = "1.0"
 
+// ImageEntry is one recorded image: the id, and where it came from. The source
+// is not decoration - an image id the operator typed and one a provider read
+// returned are different claims, and the release's rule is that a rendered
+// value states its origin (R50 carried to images by R57).
+type ImageEntry struct {
+	ID     string `json:"id"`
+	Source string `json:"source,omitempty"`
+	Date   string `json:"date,omitempty"`
+}
+
+// UnmarshalJSON accepts both spellings of one image entry: the bare string form
+// the table shipped with (`"aws/us-east-1/arm64": "ami-..."`), and the object
+// form that carries the source (R57.3). Decoding is deliberately tolerant so a
+// table an operator wrote before the source was recorded keeps working; the
+// write path always emits the object form.
+func (e *ImageEntry) UnmarshalJSON(data []byte) error {
+	trimmed := strings.TrimSpace(string(data))
+	if strings.HasPrefix(trimmed, `"`) {
+		var id string
+		if err := json.Unmarshal(data, &id); err != nil {
+			return err
+		}
+		*e = ImageEntry{ID: id}
+		return nil
+	}
+	type plain ImageEntry
+	var decoded plain
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*e = ImageEntry(decoded)
+	return nil
+}
+
 // ImageTable is one decoded offline image table: provider/region/arch keys to
-// the image id that arch needs there.
+// the image that arch needs there.
 type ImageTable struct {
-	SchemaVersion string            `json:"schema_version"`
-	Images        map[string]string `json:"images"`
+	SchemaVersion string                `json:"schema_version"`
+	Images        map[string]ImageEntry `json:"images"`
 }
 
 // ImageKey is the one spelling of an image-table key: <provider>/<region>/<arch>.
@@ -53,12 +88,12 @@ func ImageKey(provider, region, arch string) string {
 // silently ignored.
 func LoadImages(path string) (*ImageTable, error) {
 	if strings.TrimSpace(path) == "" {
-		return &ImageTable{SchemaVersion: ImagesSchemaVersion, Images: map[string]string{}}, nil
+		return &ImageTable{SchemaVersion: ImagesSchemaVersion, Images: map[string]ImageEntry{}}, nil
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return &ImageTable{SchemaVersion: ImagesSchemaVersion, Images: map[string]string{}}, nil
+			return &ImageTable{SchemaVersion: ImagesSchemaVersion, Images: map[string]ImageEntry{}}, nil
 		}
 		return nil, fmt.Errorf("catalog: read image table %q: %w", path, err)
 	}
@@ -103,9 +138,12 @@ func (t *ImageTable) Validate() error {
 				return fmt.Errorf("image key %q: every part must be non-empty and trimmed", key)
 			}
 		}
-		value := t.Images[key]
-		if strings.TrimSpace(value) == "" || strings.TrimSpace(value) != value {
-			return fmt.Errorf("image key %q: field %q must be a non-empty image id", key, "value")
+		entry := t.Images[key]
+		if strings.TrimSpace(entry.ID) == "" || strings.TrimSpace(entry.ID) != entry.ID {
+			return fmt.Errorf("image key %q: field %q must be a non-empty image id", key, "id")
+		}
+		if entry.Source != strings.TrimSpace(entry.Source) || entry.Date != strings.TrimSpace(entry.Date) {
+			return fmt.Errorf("image key %q: source and date must be trimmed", key)
 		}
 	}
 	return nil
@@ -118,7 +156,11 @@ func (t *ImageTable) Resolve(provider, region, arch string) (string, bool) {
 	if t == nil || len(t.Images) == 0 {
 		return "", false
 	}
-	value := strings.TrimSpace(t.Images[ImageKey(provider, region, arch)])
+	entry, ok := t.Images[ImageKey(provider, region, arch)]
+	if !ok {
+		return "", false
+	}
+	value := strings.TrimSpace(entry.ID)
 	if value == "" {
 		return "", false
 	}
@@ -140,4 +182,72 @@ func (t *ImageTable) sortedKeys() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// Set records one image, replacing any entry for the same key. It validates the
+// key parts and the id and touches nothing on disk: the caller decides when to
+// write, so a refused command leaves the table byte-identical.
+func (t *ImageTable) Set(provider, region, arch, id, source, date string) error {
+	if t == nil {
+		return fmt.Errorf("nil image table")
+	}
+	for _, part := range []struct{ name, value string }{
+		{"provider", provider}, {"region", region}, {"arch", arch},
+	} {
+		if strings.TrimSpace(part.value) == "" || strings.TrimSpace(part.value) != part.value {
+			return fmt.Errorf("%s must be non-empty and trimmed", part.name)
+		}
+	}
+	if strings.TrimSpace(id) == "" || strings.TrimSpace(id) != id {
+		return fmt.Errorf("image id must be non-empty and trimmed")
+	}
+	if t.Images == nil {
+		t.Images = make(map[string]ImageEntry)
+	}
+	t.Images[ImageKey(provider, region, arch)] = ImageEntry{
+		ID: id, Source: strings.TrimSpace(source), Date: strings.TrimSpace(date),
+	}
+	return t.Validate()
+}
+
+// Entry returns the recorded entry for one provider, region and arch.
+func (t *ImageTable) Entry(provider, region, arch string) (ImageEntry, bool) {
+	if t == nil {
+		return ImageEntry{}, false
+	}
+	entry, ok := t.Images[ImageKey(provider, region, arch)]
+	if !ok || strings.TrimSpace(entry.ID) == "" {
+		return ImageEntry{}, false
+	}
+	return entry, true
+}
+
+// SaveImages writes the table canonically: sorted keys (encoding/json sorts map
+// keys), two-space indent, one trailing newline, through a temp file and a
+// rename so a crash cannot leave a half-written table. It is the only writer of
+// this file; nothing here invents an entry.
+func SaveImages(path string, table *ImageTable) error {
+	if table == nil {
+		return fmt.Errorf("nil image table")
+	}
+	if table.SchemaVersion == "" {
+		table.SchemaVersion = ImagesSchemaVersion
+	}
+	if err := table.Validate(); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(table, "", "  ")
+	if err != nil {
+		return fmt.Errorf("catalog: encode image table: %w", err)
+	}
+	data = append(data, '\n')
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return fmt.Errorf("catalog: write image table %q: %w", path, err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("catalog: replace image table %q: %w", path, err)
+	}
+	return nil
 }
