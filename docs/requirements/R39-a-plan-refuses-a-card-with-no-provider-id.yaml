@@ -11,16 +11,19 @@ blocked: false
 criteria:
   - id: "R39.1"
     text: "`plan start|stop|destroy` on a card with an empty `observed.provider_id` exits non-zero with code `PLAN.NO_PROVIDER_ID` and prints no plan id"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if refusal.refusal.Code != NoProviderIDCode {" -- internal/cmd/start_test.go:967'
+    evidence_level: unit
   - id: "R39.2"
     text: "a card that HAS a provider_id still plans, and the plan names that instance (JMS-75's contract is unchanged)"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"t.Errorf("plan output = %q; want it to name the card''s instance %q", out, lifecycleInstanceID)" -- internal/cmd/start_test.go:1028'
+    evidence_level: unit
   - id: "R39.3"
     text: "the refusal's fix line names `adopt` and `observe … provider_id=…` and never `set`, which refuses observed fields, so the operator is not sent to a dead end"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if !strings.Contains(refusal.refusal.Fix, "james observe "+fx.name) {" -- internal/cmd/start_test.go:985'
+    evidence_level: unit
 body: |
   ## Acceptance
 

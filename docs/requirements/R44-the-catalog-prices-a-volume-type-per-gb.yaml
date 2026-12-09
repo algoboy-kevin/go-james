@@ -3,7 +3,7 @@ title: "the catalog prices a volume type per GB"
 statement: "When the offline catalog is asked for a volume type's price, the system shall return that type's per-GB-month rate for the region, and a card that declares `storage_gb` and `volume_type` shall include that volume in `per_day`; a type the catalog does not price shall leave `per_day` at `?`, never `0` and never an assumed rate."
 rationale: "go-james#118's second half: JMS-98 shipped the declared disk, its render and the cost formula, but no verb supplies a per-GB volume price, so every declared disk currently renders `per_day: ?` — measured on the built binary (10 GB gp3 → `cost/day: ?`). The catalog prices instances only, so the value the formula needs does not exist yet. Without this, the disk is declared but invisible to the bill, which is half the reason the field was asked for."
 priority: should
-phase: "1.5.0"
+phase: "1.6.0"
 state: draft
 features: ["F16"]
 needs: ["R43"]

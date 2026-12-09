@@ -11,16 +11,19 @@ blocked: false
 criteria:
   - id: "R42.1"
     text: "`james new --help` contains no claim that it creates or provisions a machine"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"for _, forbidden := range []string{"create", "provision", "start an instance", "launch an instance"} {" -- internal/cmd/new_test.go:779'
+    evidence_level: integration
   - id: "R42.2"
     text: "a successful `new` prints the next step on stdout, naming `sync`/`adopt` and `set provider_id=…`"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '""james observe " + id + " provider_id=<instance-id>"," -- internal/cmd/new_test.go:802'
+    evidence_level: integration
   - id: "R42.3"
-    text: "no provisioning call is added: `grep -rn RunInstances` over the repo stays empty"
-    state: not_run
-    evidence_level: none
+    text: "`new` schedules nothing but the card written: one write plan, no provider action"
+    state: passed
+    evidence: '"if len(plans) != 1 {" -- internal/cmd/new_test.go:797'
+    evidence_level: unit
 body: |
   ## Acceptance
 

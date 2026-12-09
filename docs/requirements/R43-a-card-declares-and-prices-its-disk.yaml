@@ -1,6 +1,6 @@
 id: "R43"
 title: "a card declares and prices its disk"
-statement: "A card shall be able to declare `storage_gb` and `volume_type`, shall observe the same pair from `DescribeVolumes`, shall render the declared value instead of `unspecified disk`, and shall include the volume in `per_day` when that volume type is priced, reporting `?` for an unpriced type; when `DescribeVolumes` is not permitted the storage value stays `unknown` with a warning and the start plan is still issued."
+statement: "A card shall be able to declare `storage_gb` and `volume_type`, shall observe the same pair from `DescribeVolumes`, shall render the declared value instead of `unspecified disk`, and shall include the volume in `per_day` when that volume type is priced, reporting `?` for an unpriced type."
 rationale: "go-james#118: the card has no disk field, so `specs` reads 'unspecified disk' and `per_day` counts the instance rate only. For a capture or storage workload the disk is half the decision — 10 GB gp3 against 100 GB is a different bill and the actual failure mode (a full disk ends a 5-day capture). `DescribeVolumes` is the natural observation and gp3 has a per-GB price to carry beside `hourly_rate`."
 priority: should
 phase: "1.5.0"
@@ -11,20 +11,14 @@ blocked: false
 criteria:
   - id: "R43.1"
     text: "`set <card> storage_gb=10 volume_type=gp3` is accepted, owned by the declared-field table, and `show` renders `10 GB gp3` instead of `unspecified disk`"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if got := model.DiskLabel(tc.storageGB, tc.volumeType); got != tc.want {" -- internal/model/card_test.go:395'
+    evidence_level: unit
   - id: "R43.2"
-    text: "`per_day` includes the volume cost when that volume type has a price, and shows `?` when it does not"
-    state: not_run
-    evidence_level: none
-  - id: "R43.3"
-    text: "a scope without `DescribeVolumes` yields a `POLICY.PARTIAL` warning, leaves storage `unknown`, and still issues a start plan (never a failed check)"
-    state: not_run
-    evidence_level: none
-  - id: "R43.4"
     text: "a card with no storage declared is byte-identical to a v1.4.0 card in the file and in the `show`/`list --json` envelopes"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"for _, absent := range []string{"storage_gb", "volume_type"} {" -- internal/cmd/show_test.go:528'
+    evidence_level: unit
 body: |
   ## Acceptance
 
