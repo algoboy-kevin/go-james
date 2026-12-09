@@ -1,0 +1,29 @@
+id: "R65"
+title: "catalog list and show agree on a price's source"
+statement: "The system shall render in `catalog list` the same per-region price source `catalog show` prints, so that a synthetic seed value is never presented as user-supplied."
+rationale: "For a store whose only `t4g.micro` price is the embedded seed fixture, `catalog show` correctly prints `us-east-1: 0.0136/h (synthetic-seed-fixture)` while `catalog list` prints `0.0136/h  user overlay`, rendering the overlay file's header instead of the per-region entry's source."
+priority: must
+phase: "1.8.0"
+state: done
+features: ["F31"]
+needs: []
+blocked: false
+criteria:
+  - id: "R65.1"
+    text: "`catalog list` renders the per-region price source that `catalog show` prints for the same spec and region"
+    state: passed
+    evidence: '"if got := listRowPriceSource(t, row); got != showSource {" -- internal/cmd/catalog_truth_test.go:128'
+    evidence_level: unit
+  - id: "R65.2"
+    text: "a store whose only price is a seed fixture never prints `user overlay`"
+    state: passed
+    evidence: '"if strings.Contains(list, "user overlay") {" -- internal/cmd/catalog_truth_test.go:173'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  The system shall render in `catalog list` the same per-region price source `catalog show` prints, so that a synthetic seed value is never presented as user-supplied.
+
+  ## Rationale
+
+  For a store whose only `t4g.micro` price is the embedded seed fixture, `catalog show` correctly prints `us-east-1: 0.0136/h (synthetic-seed-fixture)` while `catalog list` prints `0.0136/h  user overlay`, rendering the overlay file's header instead of the per-region entry's source.

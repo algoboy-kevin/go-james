@@ -1,0 +1,34 @@
+id: "R63"
+title: "ssh never puts a card id where a host belongs"
+statement: "The system shall render the observed address in the host position of every ssh command it prints, and refuse with a fix naming the observation when no address is recorded."
+rationale: "On v1.7.0, with `address=1.2.3.4` observed, `james ssh <id> --print` renders `ssh … -p 22 aws-sweep-card-3`: syntactically valid and silently wrong, because ssh resolves the card id as a hostname. It is the one output that, pasted, connects somewhere unintended."
+priority: must
+phase: "1.8.0"
+state: done
+features: ["F30"]
+needs: []
+blocked: false
+criteria:
+  - id: "R63.1"
+    text: "`ssh --print` renders the observed `address` in the host position"
+    state: passed
+    evidence: '"if !strings.HasSuffix(line, " "+sshHostTestAddress) {" -- internal/cmd/ssh_host_test.go:78'
+    evidence_level: unit
+  - id: "R63.2"
+    text: "without an observed address it exits non-zero and names `james observe <id> address=<value>` as the fix"
+    state: passed
+    evidence: '"if !strings.Contains(refusal.Fix, "james observe "+sshHostTestID+" address=") {" -- internal/cmd/ssh_host_test.go:164'
+    evidence_level: unit
+  - id: "R63.3"
+    text: "no rendering path places a card id where a host is expected"
+    state: passed
+    evidence: '"if strings.Contains(rendered, bad) {" -- internal/cmd/ssh_host_test.go:232'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  The system shall render the observed address in the host position of every ssh command it prints, and refuse with a fix naming the observation when no address is recorded.
+
+  ## Rationale
+
+  On v1.7.0, with `address=1.2.3.4` observed, `james ssh <id> --print` renders `ssh … -p 22 aws-sweep-card-3`: syntactically valid and silently wrong, because ssh resolves the card id as a hostname. It is the one output that, pasted, connects somewhere unintended.

@@ -61,7 +61,10 @@
           "desired_build",
           "desired_builds",
           "storage_gb",
-          "volume_type"
+          "volume_type",
+          "provider_key",
+          "network_group",
+          "network_subnet"
         ]
       },
       "properties": {
@@ -89,6 +92,18 @@
         "volume_type": {
           "type": "string",
           "description": "declared disk volume type as the provider spells it, e.g. gp3; omitted when undeclared (R43)"
+        },
+        "provider_key": {
+          "type": "string",
+          "description": "provider-side key identity the launch attaches, e.g. an EC2 key pair name; omitted when undeclared, and never derived from key_pointer (R59)"
+        },
+        "network_group": {
+          "type": "string",
+          "description": "provider-side network group the instance joins, e.g. a security group id; omitted when undeclared, and the provider default then applies (R59)"
+        },
+        "network_subnet": {
+          "type": "string",
+          "description": "provider-side subnet the instance launches into, e.g. a subnet id; omitted when undeclared, and the provider default then applies (R59)"
         }
       }
     },

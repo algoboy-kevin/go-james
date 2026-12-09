@@ -1,0 +1,29 @@
+id: "R67"
+title: "sync reads each card in the card's own scope"
+statement: "The system shall read every card in the region and account its scope declares, using a global `--region` only for a card that declares none, and shall report a scopeless card as one finding rather than aborting the run."
+rationale: "A draft card's adoption path already reads `card.Scope`; the bound-card path builds its adapter from the `--region` flag, so `james sync` with no flags aborts on a card that declares `scope: {account: kevin, region: us-east-1}` with `aws_region_required`, and the run produces nothing."
+priority: must
+phase: "1.8.0"
+state: done
+features: ["F31"]
+needs: []
+blocked: false
+criteria:
+  - id: "R67.1"
+    text: "`sync` reads each card in the region its scope declares, and a global `--region` never redirects a card that declares one"
+    state: passed
+    evidence: '"if got := argValue(call.Args, "--region"); got != region {" -- internal/cmd/sync_scope_test.go:190'
+    evidence_level: unit
+  - id: "R67.2"
+    text: "a card with no scope produces one finding naming that card, not a run-level abort"
+    state: passed
+    evidence: '"t.Errorf("no_scope findings = %d; want exactly one:\n%s", got, stdout)" -- internal/cmd/sync_scope_test.go:228'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  The system shall read every card in the region and account its scope declares, using a global `--region` only for a card that declares none, and shall report a scopeless card as one finding rather than aborting the run.
+
+  ## Rationale
+
+  A draft card's adoption path already reads `card.Scope`; the bound-card path builds its adapter from the `--region` flag, so `james sync` with no flags aborts on a card that declares `scope: {account: kevin, region: us-east-1}` with `aws_region_required`, and the run produces nothing.

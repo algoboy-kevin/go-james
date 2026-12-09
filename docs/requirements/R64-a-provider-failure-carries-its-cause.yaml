@@ -1,0 +1,34 @@
+id: "R64"
+title: "a provider failure carries the provider's cause"
+statement: "The system shall carry the provider's own error code and message into the refusal it returns, and derive the fix from that cause, so that a deterministic failure is never reported as something to retry."
+rationale: "On v1.7.0 a launch of a card whose instance does not exist renders `aws_failed: the AWS CLI call failed` with `fix: retry; no card was changed`, discarding `InvalidInstanceID.NotFound`. The text path adds `fix: run 'james --help' for the list of commands`. Both tell the operator to retry something that cannot succeed."
+priority: must
+phase: "1.8.0"
+state: done
+features: ["F31"]
+needs: []
+blocked: false
+criteria:
+  - id: "R64.1"
+    text: "a failed provider call carries the provider's code and message into the refusal, e.g. `aws_failed: InvalidInstanceID.NotFound — The instance ID 'i-…' does not exist`"
+    state: passed
+    evidence: '"if want := "aws_failed: InvalidInstanceID.NotFound — The instance ID ''i-0123abcd'' does not exist"; sentence != want {" -- internal/cmd/provider_cause_test.go:128'
+    evidence_level: unit
+  - id: "R64.2"
+    text: "`fix:` is derived from the cause and never advises a retry for a deterministic failure"
+    state: passed
+    evidence: '"if strings.Contains(refusal.Fix, "retry") != tc.mayRetry {" -- internal/adapter/refusal_cause_test.go:150'
+    evidence_level: unit
+  - id: "R64.3"
+    text: "text and `--json` render the same sentence for the same failure"
+    state: passed
+    evidence: '"if finding.Message != sentence {" -- internal/cmd/provider_cause_test.go:174'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  The system shall carry the provider's own error code and message into the refusal it returns, and derive the fix from that cause, so that a deterministic failure is never reported as something to retry.
+
+  ## Rationale
+
+  On v1.7.0 a launch of a card whose instance does not exist renders `aws_failed: the AWS CLI call failed` with `fix: retry; no card was changed`, discarding `InvalidInstanceID.NotFound`. The text path adds `fix: run 'james --help' for the list of commands`. Both tell the operator to retry something that cannot succeed.

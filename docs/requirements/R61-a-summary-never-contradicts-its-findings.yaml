@@ -1,0 +1,29 @@
+id: "R61"
+title: "a summary line never contradicts the findings it summarises"
+statement: "The system shall make a verb's human summary report the findings it printed, counting each severity, so that the summary and the structured output of one run never disagree."
+rationale: "On v1.7.0 `james --strict-prices check` prints a `price_fixture` warning and then concludes `check: no findings`, while `--json` for the same run reports `findings: 1`. The summary is the line an operator scans, so a dropped warning is a finding silently suppressed."
+priority: must
+phase: "1.8.0"
+state: done
+features: ["F29"]
+needs: []
+blocked: false
+criteria:
+  - id: "R61.1"
+    text: "`check` prints `check: 1 warning` when it printed one warning, and `check: no findings` only when it printed none"
+    state: passed
+    evidence: '"if summary != tc.wantSummary {" -- internal/cmd/check_summary_test.go:97'
+    evidence_level: unit
+  - id: "R61.2"
+    text: "text and `--json` agree on the finding count and per-severity counts for the same run"
+    state: passed
+    evidence: '"if want := checkSummaryFromEnvelope(env.Findings); summary != want {" -- internal/cmd/check_summary_test.go:102'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  The system shall make a verb's human summary report the findings it printed, counting each severity, so that the summary and the structured output of one run never disagree.
+
+  ## Rationale
+
+  On v1.7.0 `james --strict-prices check` prints a `price_fixture` warning and then concludes `check: no findings`, while `--json` for the same run reports `findings: 1`. The summary is the line an operator scans, so a dropped warning is a finding silently suppressed.

@@ -260,6 +260,24 @@ func newTunnelVerbWith(r runner.Runner) *cobra.Command {
 				"run 'james tunnel <host> --local [BIND:]PORT:HOST:PORT'")
 		}
 
+		// The target position is a card's observed address, or a literal host
+		// (R63/S21 §4). Resolving it here keeps a card id out of the rendered
+		// command, where ssh would resolve it as a hostname and reach somewhere
+		// unintended.
+		cardHost, cardID, isCard, cardRefusal := sshHostForRef(args[0])
+		if cardRefusal != nil {
+			return &verbError{name: tunnelName, err: cardRefusal}
+		}
+		host := args[0]
+		if isCard {
+			host = cardHost
+		}
+		if isCard && host == "" {
+			return refuse(sshCodeNoAddress,
+				fmt.Sprintf("card %q has recorded no address, so the tunnel has no host to reach", cardID),
+				"run 'james observe "+cardID+" address=<value>' with the machine's address, then retry")
+		}
+
 		forward, ok := tunnelForwardSpec(local, remote)
 		if !ok {
 			return refuse(tunnelCodeInvalidSpec,
@@ -267,7 +285,7 @@ func newTunnelVerbWith(r runner.Runner) *cobra.Command {
 				"pass one forward such as 15432:127.0.0.1:5432, or '--local 15432 --remote 127.0.0.1:5432'")
 		}
 
-		opts := tunnelOptions{Host: args[0], User: user, Port: port, KeyPointer: key, Forward: forward}
+		opts := tunnelOptions{Host: host, User: user, Port: port, KeyPointer: key, Forward: forward}
 		if !validHost(opts.Host) {
 			return refuse(tunnelCodeInvalidTarget,
 				"tunnel needs a plain host name or address",

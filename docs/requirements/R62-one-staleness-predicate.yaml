@@ -1,0 +1,34 @@
+id: "R62"
+title: "one predicate decides staleness for every verb"
+statement: "The system shall decide staleness in one place and have `list`, `status`, `doctor` and `check` all report it through that decision, so that no two verbs disagree about the same card."
+rationale: "On v1.7.0 the same never-observed draft answers `stale: false` in `list`, is absent from `status`'s stale list, is absent from `check`, and is raised as a `stale` finding by `doctor` (last observation never is older than 24h). R51 exempted drafts; three verbs honour it and `doctor` does not."
+priority: must
+phase: "1.8.0"
+state: done
+features: ["F30"]
+needs: []
+blocked: false
+criteria:
+  - id: "R62.1"
+    text: "a single predicate decides staleness and the four verbs report it through that predicate"
+    state: passed
+    evidence: '"if got.Stale != tc.wantStale || got.Reason != tc.wantWhy {" -- internal/status/staleness_test.go:48'
+    evidence_level: unit
+  - id: "R62.2"
+    text: "a table test over draft-never-observed, draft-observed, bound-never-observed, bound-stale and bound-fresh asserts all four verbs agree on every row"
+    state: passed
+    evidence: '"if verdicts[verb] != tc.wantStale {" -- internal/cmd/staleness_verbs_test.go:259'
+    evidence_level: unit
+  - id: "R62.3"
+    text: "`doctor` raises no `stale` finding for a card with no provider id"
+    state: passed
+    evidence: '"t.Fatal("doctor raised a stale finding for a card with no observed.provider_id")" -- internal/cmd/staleness_verbs_test.go:202'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  The system shall decide staleness in one place and have `list`, `status`, `doctor` and `check` all report it through that decision, so that no two verbs disagree about the same card.
+
+  ## Rationale
+
+  On v1.7.0 the same never-observed draft answers `stale: false` in `list`, is absent from `status`'s stale list, is absent from `check`, and is raised as a `stale` finding by `doctor` (last observation never is older than 24h). R51 exempted drafts; three verbs honour it and `doctor` does not.

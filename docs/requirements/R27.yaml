@@ -13,7 +13,7 @@ criteria:
     text: "with the plan gate confirmed, start and stop issue exactly `aws --profile <resolved account> --region <region> ec2 start-instances|stop-instances --instance-ids <id> --output json` through the CLI seam"
     state: passed
     evidence_level: unit
-    evidence: "\"if !reflect.DeepEqual(fake.calls[1].Args, wantStart[1:]) {\" -- internal/adapter/aws_lifecycle_test.go:288"
+    evidence: '"if !reflect.DeepEqual(fake.calls[1].Args, wantStart[1:]) {" -- internal/adapter/aws_lifecycle_test.go:297'
   - id: "R27.2"
     text: "a missing plan id or a missing --yes is refused with the shared stable code before any provider argv exists and with zero provider calls"
     state: passed
@@ -23,7 +23,7 @@ criteria:
     text: "a policy refusal is the stable `provider_permission_denied` code, carries no provider text, makes no retry and returns no applicable plan"
     state: passed
     evidence_level: unit
-    evidence: "\"if refusal.Code != awscli.CodePermission {\" -- internal/adapter/aws_lifecycle_test.go:165"
+    evidence: '"if refusal.Code != awscli.CodePermission {" -- internal/adapter/aws_lifecycle_test.go:166'
   - id: "R27.4"
     text: "a denied start or stop leaves the card byte-identical"
     state: passed

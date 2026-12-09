@@ -21,7 +21,6 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/algoboy-kevin/go-james/internal/adapter"
-	"github.com/algoboy-kevin/go-james/internal/awscli"
 	"github.com/algoboy-kevin/go-james/internal/fields"
 	"github.com/algoboy-kevin/go-james/internal/gates"
 	"github.com/algoboy-kevin/go-james/internal/ids"
@@ -282,7 +281,8 @@ func prepareAction(deps ActionDeps, f actionFlags) (*prepared, error) {
 		return nil, errors.New("billed action needs an adapter factory")
 	}
 	if f.card == "" {
-		return nil, refuseText("card_required", "card", "a billed action names exactly one card", "run 'james <verb> <card>'")
+		return nil, refuseText("card_required", "card", "a billed action names exactly one card",
+			"name the card: run 'james plan <verb> <card> --json', then apply the printed plan")
 	}
 	name, err := resolveCardRef(deps.Store, f.card)
 	if err != nil {
@@ -350,8 +350,9 @@ func prepareAction(deps ActionDeps, f actionFlags) (*prepared, error) {
 		if errors.Is(err, adapter.ErrInstanceNotFound) {
 			// A describe that does not list the card's instance is a stable
 			// refusal, not an unclassified error: no plan can be printed for a
-			// machine the provider does not have.
-			notFound, _ := adapter.RefusalForDenial(awscli.Denial{Code: awscli.CodeNotFound})
+			// machine the provider does not have. The provider's own code and
+			// message travel with it (JMS-118, R64.1).
+			notFound, _ := adapter.RefusalForInstanceMiss(err)
 			return nil, refuse(notFound)
 		}
 		return nil, err
@@ -544,7 +545,7 @@ func applyPlan(c *cobra.Command, deps ActionDeps, p *prepared, op string, f acti
 	if f.planID != plan.ID {
 		return refuseText("stale_plan", adapter.PlanFlag,
 			"the plan id no longer matches the current cloud inputs",
-			fmt.Sprintf("print a fresh plan with 'james %s %s' and apply that exact id", op, p.name))
+			fmt.Sprintf("print a fresh plan with '%s' and apply that exact id", newHint(op, p.name).String()))
 	}
 	if strings.TrimSpace(f.reason) != "" && adapter.SecretShaped(f.reason) {
 		return refuse(adapter.Refusal{

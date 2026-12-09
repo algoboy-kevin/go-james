@@ -92,7 +92,7 @@ func TestStatusDerivedFindingsCarryCard(t *testing.T) {
 	}
 
 	text := runWatchStatusText(t, cardPathDeps(), &watchFakeRunner{})
-	if !strings.Contains(text, cardPathName+": derived.freshness ["+status.CodeNoWatch+"]") {
+	if !strings.Contains(text, "web-1: derived.freshness ["+status.CodeNoWatch+"]") {
 		t.Fatalf("status text does not prefix the finding with its card: %q", text)
 	}
 }
@@ -229,10 +229,10 @@ func TestStatusCardFiltersToOneRow(t *testing.T) {
 	// another card is still reported, so a leaked web-2 finding is expected.
 	// What must not leak is web-2 as a cost or derived row.
 	text := runWatchStatusTextArgs(t, deps, &watchFakeRunner{}, "--card", "web-1")
-	if !strings.Contains(text, "cost machines/web-1.yaml") {
+	if !strings.Contains(text, "cost web-1:") {
 		t.Fatalf("text --card web-1 lost its own cost row: %q", text)
 	}
-	if strings.Contains(text, "cost machines/web-2.yaml") || strings.Contains(text, "derived machines/web-2.yaml") {
+	if strings.Contains(text, "cost web-2:") || strings.Contains(text, "derived web-2:") {
 		t.Fatalf("text --card web-1 kept web-2's dashboard rows: %q", text)
 	}
 }
@@ -483,8 +483,8 @@ func TestStatusJSONDerivedMemberUnknownWithoutWatch(t *testing.T) {
 		t.Fatalf("derived has %d rows, want 1: %+v", len(rows), rows)
 	}
 	row := rows[0]
-	if row.Card != "machines/web-1.yaml" {
-		t.Errorf("derived card = %q, want the store path", row.Card)
+	if row.Card != "web-1" {
+		t.Errorf("derived card = %q, want the card id", row.Card)
 	}
 	if row.Liveness != status.UnknownValue || row.Freshness != status.UnknownValue {
 		t.Errorf("derived liveness/freshness = %q/%q, want UNKNOWN/UNKNOWN", row.Liveness, row.Freshness)
@@ -545,11 +545,11 @@ func TestStatusJSONDerivedMatchesTextAfterSet(t *testing.T) {
 	}
 
 	text := runWatchStatusTextArgs(t, deps, cannedWatchRunner())
-	want := "derived machines/web-1.yaml: liveness=live freshness=fresh services=nginx\n"
+	want := "derived web-1: liveness=live freshness=fresh services=nginx\n"
 	if !strings.Contains(text, want) {
 		t.Fatalf("text row does not report the same values as the envelope (%+v):\n%s", row, text)
 	}
-	if !strings.Contains(text, "derived machines/web-1.yaml: liveness="+row.Liveness+
+	if !strings.Contains(text, "derived web-1: liveness="+row.Liveness+
 		" freshness="+row.Freshness+" services="+strings.Join(row.ServiceSet, ",")) {
 		t.Fatalf("text row and derived member disagree: %+v in\n%s", row, text)
 	}
@@ -642,17 +642,17 @@ func decodeByCardFactRows(t *testing.T, stdout string) []byCardFactRow {
 	return rows
 }
 
-// preByCardStatusEnvelope is the exact default `status --json` payload for the
-// one-card fixture in TestStatusDefaultEnvelopeBytesUnchangedByByCard, captured
+// idKeyedStatusEnvelope is the exact default `status --json` payload for the
+// one-card fixture in TestStatusDefaultEnvelopeMatchesIDKeyedGolden, captured
 // from HEAD 7d830b3 before the by-card row gained its R34.1 members (JMS-89).
 // TestStatusDefaultEnvelopeStaysFrozen pins the member names; this pins every
 // byte, so an additive by-card change can never reach the default envelope.
-const preByCardStatusEnvelope = `{"schema":1,"command":"status","ok":true,"total":1,"counts":[{"state":"active","count":1}],"costs":[{"card":"machines/web-1.yaml","per_day":"2.40","price_source":{"instance":"manual"}}],"cost_total":"2.40","excluded_fixture":0,"stale":["machines/web-1.yaml"],"mismatches":null,"findings":[{"code":"stale","severity":"warning","card":"machines/web-1.yaml","field":"change_log","message":"last observation \"never\" is older than 24h0m0s","fix":"refresh the observation with a named --how command or API read"}],"derived_findings":[{"code":"watch_not_configured","severity":"warning","card":"machines/web-1.yaml","field":"derived.freshness","message":"no watched process or path is declared","fix":"fix the watch source and run the read verb again; UNKNOWN is not a negative result"},{"code":"watch_not_configured","severity":"warning","card":"machines/web-1.yaml","field":"derived.service_set","message":"no service names are declared in the watch block","fix":"fix the watch source and run the read verb again; UNKNOWN is not a negative result"}],"next":{"code":"stale","reason":"last observation \"never\" is older than 24h0m0s","files":["machines/web-1.yaml"],"steps":["read the card's newest change_log observation","refresh it with james observe --how \"\u003ccommand you ran or API you read\u003e\"","run james status --json to confirm the card is no longer stale"]},"derived":[{"card":"machines/web-1.yaml","liveness":"live","freshness":"UNKNOWN","service_set":["UNKNOWN"]}]}`
+const idKeyedStatusEnvelope = `{"schema":1,"command":"status","ok":true,"total":1,"counts":[{"state":"active","count":1}],"costs":[{"card":"web-1","path":"machines/web-1.yaml","per_day":"2.40","price_source":{"instance":"manual"}}],"cost_total":"2.40","excluded_fixture":0,"stale":["machines/web-1.yaml"],"mismatches":null,"findings":[{"code":"stale","severity":"warning","card":"machines/web-1.yaml","field":"change_log","message":"last observation \"never\" is older than 24h0m0s","fix":"refresh the observation with a named --how command or API read"}],"derived_findings":[{"code":"watch_not_configured","severity":"warning","card":"machines/web-1.yaml","field":"derived.freshness","message":"no watched process or path is declared","fix":"fix the watch source and run the read verb again; UNKNOWN is not a negative result"},{"code":"watch_not_configured","severity":"warning","card":"machines/web-1.yaml","field":"derived.service_set","message":"no service names are declared in the watch block","fix":"fix the watch source and run the read verb again; UNKNOWN is not a negative result"}],"next":{"code":"stale","reason":"last observation \"never\" is older than 24h0m0s","files":["machines/web-1.yaml"],"steps":["read the card's newest change_log observation","refresh it with james observe --how \"\u003ccommand you ran or API you read\u003e\"","run james status --json to confirm the card is no longer stale"]},"derived":[{"card":"web-1","path":"machines/web-1.yaml","liveness":"live","freshness":"UNKNOWN","service_set":["UNKNOWN"]}]}`
 
-// TestStatusDefaultEnvelopeBytesUnchangedByByCard is A-4: only the by-card wire
+// TestStatusDefaultEnvelopeMatchesIDKeyedGolden is A-4: only the by-card wire
 // entry moves. The default `status --json` bytes are the pre-change golden,
 // byte for byte, with no new member and no re-ordering.
-func TestStatusDefaultEnvelopeBytesUnchangedByByCard(t *testing.T) {
+func TestStatusDefaultEnvelopeMatchesIDKeyedGolden(t *testing.T) {
 	deps := byCardDeps(map[string]string{
 		"web-1.yaml": byCardYAML("web-1", "aws-main", "us-east-1", false),
 	})
@@ -660,8 +660,8 @@ func TestStatusDefaultEnvelopeBytesUnchangedByByCard(t *testing.T) {
 	if err != nil && ExitCode(err) == 0 {
 		t.Fatalf("status --json: %v; stdout=%q", err, stdout)
 	}
-	if stdout != preByCardStatusEnvelope+"\n" {
-		t.Fatalf("default status --json moved by the by-card change:\n got %s\nwant %s", stdout, preByCardStatusEnvelope)
+	if stdout != idKeyedStatusEnvelope+"\n" {
+		t.Fatalf("default status --json moved from its R68 golden:\n got %s\nwant %s", stdout, idKeyedStatusEnvelope)
 	}
 }
 

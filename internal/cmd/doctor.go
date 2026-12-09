@@ -63,12 +63,19 @@ func runDoctor(c *cobra.Command, deps ReadDeps) error {
 		f := gates.DuplicateIDGate(pair.Card, pair.ID, pair.Other)
 		findings = append(findings, modelFinding{Code: f.Code, Message: f.Message, Fix: f.Fix})
 	}
+	now := deps.Now()
 	checked := gates.Check(gates.Options{
 		Store:  deps.Store,
 		Config: deps.Config,
 		MaxAge: deps.MaxAge,
-		Now:    deps.Now(),
+		Now:    now,
 	})
+	// R62.1/R62.3/S21 §3: doctor reports the same staleness verdict as list,
+	// status and check, so a card with no observed.provider_id is never raised
+	// as stale here while the other verbs withhold it. The reconciliation runs
+	// before the exit code is taken; freshness findings (R19) are a different
+	// judgement and are untouched.
+	checked.Findings = status.StaleFindings(checked.Findings, status.ReadCards(files), deps.MaxAge, now)
 	code := gates.ExitCode(checked)
 	ok := health.StoreOK && code == 0
 

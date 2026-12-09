@@ -56,7 +56,7 @@ var wantRefusals = []struct {
 			Code:    awscli.CodeBadJSON,
 			Field:   "aws",
 			Message: "the AWS CLI returned an unreadable response",
-			Fix:     "retry; no card was changed",
+			Fix:     "run the same aws call by hand to see what the endpoint returned, then record it with james observe; no card was changed",
 		},
 	},
 	{
@@ -66,7 +66,7 @@ var wantRefusals = []struct {
 			Code:    awscli.CodeNotFound,
 			Field:   "observed.provider_id",
 			Message: "the instance was not found in the configured regions",
-			Fix:     "refresh the card's observation with james observe",
+			Fix:     "run 'james sync' to rediscover the instance, or record where it lives with 'james adopt --existing <provider-id> --account <profile> --region <region>'",
 		},
 	},
 	{
@@ -76,7 +76,7 @@ var wantRefusals = []struct {
 			Code:    awscli.CodeGeneric,
 			Field:   "aws",
 			Message: "the AWS CLI call failed",
-			Fix:     "retry; no card was changed",
+			Fix:     "read the provider's message and correct the request; if it named nothing, check the profile, region and provider id with 'james preflight <card>'; no card was changed",
 		},
 	},
 }

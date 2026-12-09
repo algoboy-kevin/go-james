@@ -59,10 +59,58 @@ const (
 )
 
 // CLIError is a classified AWS CLI failure carrying its stable code
-// (awscli.Code*). It never echoes stderr, which can contain account text.
-type CLIError struct{ Code string }
+// (awscli.Code*) and, when the call printed one, the provider's own code and
+// message. It never echoes stderr, which can contain account text: the
+// provider message is the filtered one Refusal carries (JMS-118, R64).
+type CLIError struct {
+	Code string
+	// ProviderCode is the provider's own error code, e.g.
+	// InvalidInstanceID.NotFound. Empty when the call printed none.
+	ProviderCode string
+	// ProviderMessage is the provider's one-line explanation, filtered of
+	// credential-shaped material.
+	ProviderMessage string
+}
 
 func (e CLIError) Error() string { return "aws: " + e.Code }
+
+// Refusal maps the classified failure onto its stable refusal, carrying the
+// provider's cause when the call recorded one. The second result is false for
+// a code the adapter has no mapping for.
+func (e CLIError) Refusal() (Refusal, bool) {
+	hasCause := e.ProviderCode != ""
+	return refusalWithCause(
+		awscli.Denial{Code: e.Code},
+		awscli.ProviderError{Code: e.ProviderCode, Message: e.ProviderMessage},
+		hasCause,
+	)
+}
+
+// cliErrorFor builds the error a read path returns for one classified call,
+// attaching the provider's own code and message when its stderr carried them.
+func cliErrorFor(denial awscli.Denial, stderr string) CLIError {
+	err := CLIError{Code: denial.Code}
+	if cause, ok := awscli.ParseProviderError(stderr); ok {
+		err.ProviderCode = cause.Code
+		err.ProviderMessage = safeProviderMessage(cause.Message)
+	}
+	return err
+}
+
+// instanceMiss is a describe miss that carries the provider's own error, so a
+// caller can report the cause instead of only "not found". It unwraps to
+// ErrInstanceNotFound, which stays the one predicate a caller tests.
+type instanceMiss struct {
+	providerID string
+	cause      awscli.ProviderError
+	hasCause   bool
+}
+
+func (e *instanceMiss) Error() string {
+	return ErrInstanceNotFound.Error() + ": " + e.providerID
+}
+
+func (e *instanceMiss) Unwrap() error { return ErrInstanceNotFound }
 
 // awsName is the provider name NewAdapter and the plan text use.
 const awsName = "aws"
@@ -278,40 +326,70 @@ func (a *AWS) readCLI(providerID string) (map[string]string, string, error) {
 	}
 
 	denied := false
+	var deniedCause awscli.ProviderError
+	hasDeniedCause := false
+	var lastMiss *awscli.ProviderError
 	for _, region := range a.Regions {
-		facts, how, found, err := a.regionFacts(region, providerID)
+		facts, how, found, missCause, err := a.regionFacts(region, providerID)
 		if err != nil {
 			if errors.Is(err, ErrDeniedRead) {
 				denied = true
+				var cli CLIError
+				if errors.As(err, &cli) && cli.ProviderCode != "" && !hasDeniedCause {
+					deniedCause = awscli.ProviderError{Code: cli.ProviderCode, Message: cli.ProviderMessage}
+					hasDeniedCause = true
+				}
 				continue
 			}
 			return nil, how, err
 		}
 		if !found {
+			if missCause != nil {
+				miss := *missCause
+				lastMiss = &miss
+			}
 			continue
 		}
 		return facts, how, nil
 	}
 	if denied {
-		return nil, "", fmt.Errorf("%w: %w", ErrDeniedRead, CLIError{Code: awscli.CodePermission})
+		deniedCLI := CLIError{Code: awscli.CodePermission}
+		if hasDeniedCause {
+			deniedCLI.ProviderCode = deniedCause.Code
+			deniedCLI.ProviderMessage = safeProviderMessage(deniedCause.Message)
+		}
+		return nil, "", fmt.Errorf("%w: %w", ErrDeniedRead, deniedCLI)
 	}
 	if providerID == "" {
 		return nil, "", fmt.Errorf("%w: no instance in regions %s",
 			ErrInstanceNotFound, strings.Join(a.Regions, ","))
 	}
-	return nil, "", fmt.Errorf("%w: %s", ErrInstanceNotFound, providerID)
+	return nil, "", missError(providerID, lastMiss)
+}
+
+// missError builds the describe miss for providerID, carrying the provider's
+// own error when the last region described one.
+func missError(providerID string, cause *awscli.ProviderError) error {
+	miss := &instanceMiss{providerID: providerID}
+	if cause != nil {
+		miss.cause, miss.hasCause = *cause, true
+	}
+	return miss
 }
 
 // regionFacts runs one AWS CLI read in one region. found is false when the
 // provider answered successfully but does not list providerID in that region.
-func (a *AWS) regionFacts(region, providerID string) (facts map[string]string, how string, found bool, err error) {
+// A miss the provider described (InvalidInstanceID.NotFound) also returns its
+// cause, so the caller can report what the provider said instead of only that
+// the instance is absent (R64).
+func (a *AWS) regionFacts(region, providerID string) (facts map[string]string, how string, found bool, cause *awscli.ProviderError, err error) {
 	var argv []string
 	if providerID == "" {
 		argv = awscli.ListArgvWithProfile(a.Account, region)
 	} else {
 		built, buildErr := awscli.DescribeArgvWithProfile(a.Account, region, providerID)
 		if buildErr != nil {
-			return nil, "", false, Refusal{
+			return nil, "", false, nil, Refusal{
 				Code:    InvalidInstanceIDCode,
 				Field:   "observed.provider_id",
 				Message: "the provider id on the card is not an EC2 instance id",
@@ -329,50 +407,54 @@ func (a *AWS) regionFacts(region, providerID string) (facts map[string]string, h
 	if runErr != nil {
 		timedOut := errors.Is(runErr, context.DeadlineExceeded) || errors.Is(runErr, context.Canceled)
 		denial := awscli.Classify("", 0, timedOut, !timedOut)
-		return nil, how, false, CLIError{Code: denial.Code}
+		return nil, how, false, nil, CLIError{Code: denial.Code}
 	}
 
 	denial := awscli.Classify(string(res.Stderr), res.RC, false, false)
 	switch denial.Kind {
 	case awscli.DenialPermission:
-		return nil, how, false, fmt.Errorf("%w: %w", ErrDeniedRead, CLIError{Code: denial.Code})
+		return nil, how, false, nil, fmt.Errorf("%w: %w", ErrDeniedRead, cliErrorFor(denial, string(res.Stderr)))
 	case awscli.DenialNotFound:
-		// A describe miss: the next region may still list the instance.
-		return nil, how, false, nil
+		// A describe miss: the next region may still list the instance, and
+		// the provider's own sentence is carried for the caller's refusal.
+		if parsed, ok := awscli.ParseProviderError(string(res.Stderr)); ok {
+			cause = &parsed
+		}
+		return nil, how, false, cause, nil
 	}
 	if denial.Code != "" {
-		return nil, how, false, CLIError{Code: denial.Code}
+		return nil, how, false, nil, cliErrorFor(denial, string(res.Stderr))
 	}
 
 	// One gate for the response itself (R47, S13): rc, stderr and the body,
 	// not rc alone. A zero exit with an unreadable body refuses bad_json
 	// here, before any fact is mapped onto a card.
 	if err := validateStdout("describe-instances", res.Stdout, res.Stderr, res.RC); err != nil {
-		return nil, how, false, err
+		return nil, how, false, nil, err
 	}
 	instances, parseErr := awscli.ParseDescribe(res.Stdout)
 	if parseErr != nil {
 		// Valid JSON in a shape describe-instances never prints is the same
 		// unreadable response as garbage bytes, so it earns the same refusal.
-		return nil, how, false, badResponseRefusal("describe-instances")
+		return nil, how, false, nil, badResponseRefusal("describe-instances")
 	}
 	if providerID == "" {
 		switch len(instances) {
 		case 0:
-			return nil, how, false, nil
+			return nil, how, false, nil, nil
 		case 1:
 			for _, instance := range instances {
-				return factsFrom(instance), how, true, nil
+				return factsFrom(instance), how, true, nil, nil
 			}
 		default:
-			return nil, how, false, ErrInstanceAmbiguous
+			return nil, how, false, nil, ErrInstanceAmbiguous
 		}
 	}
 	instance, ok := instances[providerID]
 	if !ok {
-		return nil, how, false, nil
+		return nil, how, false, nil, nil
 	}
-	return factsFrom(instance), how, true, nil
+	return factsFrom(instance), how, true, nil, nil
 }
 
 // factsFrom maps one parsed EC2 instance onto the card fields observe owns.

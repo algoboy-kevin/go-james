@@ -4,6 +4,82 @@ All notable changes to `go-james`. Versions follow semantic versioning; the
 version a binary reports comes from the build (`-ldflags -X` or the module
 version), never from a constant in the source.
 
+## v1.8.0 — features (2026-12-09)
+
+Opened 2026-12-09 from issue #145 (which folded #146): the last james change for a while. Eleventh defects
+found by exercising every verb on v1.7.0, plus the structural change that removes their cause: provision
+rendering moves behind the adapter contract, so no provider's vocabulary lives in `internal/cmd`.
+
+Eleven requirements, 33 criteria. All eleven defects are violations of requirements v1.7.0 shipped, so they
+enter as fixes against those contracts, not as new scope.
+
+### Structure
+
+- **F28 / R58 + R59** — `Adapter.Provision(card, ProvisionInput) (Provision, error)` renders the handoff
+  command; the card carries `provider_key`, `network_group` and `network_subnet`, so the key name is declared
+  instead of guessed from a local file stem and the network default is stated instead of silent.
+
+### Surfaces
+
+- **F29 / R60** — every hint that names a `james` invocation is rendered from the command registry, and a
+  test walks each one; no price-source value survives that no writer can produce (`catalog price-probe` was
+  printed by v1.7.0 and does not exist).
+- **F29 / R61** — a summary counts what it printed: `check: no findings` while printing a warning is gone.
+- **F30 / R62** — one staleness predicate behind `list`, `status`, `doctor` and `check` (`doctor` called a
+  draft stale while the other three did not).
+- **F30 / R63** — `ssh --print` renders the observed address; a card id is never a hostname.
+- **F30 / R68** — `status` names every row by card id.
+
+### Facts
+
+- **F31 / R64** — a provider failure carries the provider's code and message and a fix derived from the
+  cause (`InvalidInstanceID.NotFound`, not "retry").
+- **F31 / R65** — `catalog list` and `catalog show` agree on a price's per-region source (`user overlay` for a
+  seed fixture is gone).
+- **F31 / R66** — `catalog show <adapter>/<region>/<arch>` returns the recorded image, and `catalog list`
+  reports each spec's image state.
+- **F31 / R67** — `sync` reads each card in the scope it declares; a scopeless card is one finding, not an
+  aborted run.
+
+### Gates at the cut
+
+```
+gofmt -l . · go build ./... · go vet ./...   clean / ok
+go test -p 1 -count=1 ./...                  22 packages, rc=0, no FAIL
+go test -race -p 1 -count=1 ./...            22 packages, rc=0, no FAIL
+david validate                               123 files, 0 problems
+david check                                  0 errors, 18 warnings (pre-existing classes)
+david gate --phase 1.8.0                     accepted — 33 criteria
+```
+
+Card PRs: #147 #148 #149 #150 #151 #152 #153 #154 #155 #156 #157, plus two parent commits on the wave
+(`fix(tunnel)` for the same host defect ssh had, `fix(provision)` for a declared network placement).
+
+### Amendments and known issues at cut
+
+- **R46.4 is amended by R64** (2026-12-09): the non-`--json` text surface is still byte-identical except
+  for a classified provider failure, whose fix is now selected from the cause instead of the generic help
+  line. The message line did not move. The witness was renamed from `…TextSurfaceIsUnchanged` to
+  `TestPlanProviderFailureTextCarriesTheCause`, because a test named "unchanged" that asserts changed text is
+  the class this release exists to remove.
+- **R58.2 is amended**: "byte-identical to v1.7.0" holds for the inputs v1.7.0 knew; a declared
+  `network_group`/`network_subnet` now appears as `--security-group-ids`/`--subnet-id`, which is new output
+  by design.
+- **`provider_key` is now required to print a command.** A card scaffolded on v1.7.0 refuses with
+  `missing: provider_key` and `supply: james set <id> provider_key=…` until that one `set` runs — the stem
+  guess that used to satisfy it produced a command that failed at launch.
+- **`resolveHint` resolves verbs and flags, not positional arity.** The scanner caught a hint with two
+  positionals by reading the verb's `Use`; a future hint could still pass the sweep with a wrong arity.
+- **Runtime-built hints are invisible to the source scan** (`newHint(op, name)`, the exit help line); their
+  verbs come from closed sets, but the sweep cannot see the composed string.
+- **`internal/next/next.go:191`** carries a hint-shaped sentence (`… with james observe --how`) that is prose
+  with card-specific fields; it is allowlisted with a reason rather than rewritten.
+- **R62's residual**: `internal/gates/state.go` still builds the stale finding from a stamp string and
+  `next.go:53` passes a draft set. `StaleFindings` reconciles both, so the four verbs cannot disagree, but
+  the finding is not yet *constructed* by the predicate.
+- Carried from v1.7.0, still open: `set --json` refuses a batch; the write resolver accepts a display name
+  that `findCard` does not; no `DescribeImages` read exists.
+
 ## v1.7.0 — features (2026-12-09)
 
 Opened 2026-12-09 from go-james#133. Test for the whole release: a cold run - empty store, no console,

@@ -212,7 +212,7 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 			fmt.Sprintf("unknown adapter %q", adapterName),
 			"use --adapter aws, or omit --adapter to scan every registered adapter")
 	}
-	how := "james sync --adapter " + target
+	how := newHint("sync").withFlag("adapter", target).String()
 	if apply, _ := c.Flags().GetBool("apply"); apply {
 		args := c.Flags().Args()
 		if len(args) != 1 {
@@ -265,26 +265,54 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 	var proposals []syncProposal
 	var skipped []string
 	var findings []model.Finding
-	var built map[string]adapter.Adapter
-	builtAccount := make(map[string]string, 1)
-	build := func(name string) (adapter.Adapter, string, error) {
-		if existing, ok := built[name]; ok {
-			return existing, builtAccount[name], nil
+
+	// R67.1: a bound card's read is scoped by the card, not by the flag. The
+	// adopt path below has always read card.Scope; the bound path built its
+	// adapter from --region, so a card that declared us-east-1 and a run with
+	// no --region aborted the whole scan with aws_region_required. The scope
+	// returns the account and the regions the card's read runs in, or ok=false
+	// when the card cannot say where it lives and neither can the flag (R67.2).
+	readScope := func(card model.Card) (string, []string, bool, error) {
+		if card.Scope != nil && strings.TrimSpace(card.Scope.Region) != "" {
+			region := strings.TrimSpace(card.Scope.Region)
+			acct := strings.TrimSpace(card.Scope.Account)
+			if acct == "" {
+				resolved, err := accountFor(card.Adapter)
+				if err != nil {
+					return "", nil, false, err
+				}
+				acct = resolved
+			}
+			return acct, []string{region}, true, nil
 		}
-		acct, err := accountFor(name)
+		// --region is the fallback for a card that declares none: the v1.2.1
+		// card, and the shape every pre-scope fixture uses.
+		if len(regions) > 0 {
+			acct, err := accountFor(card.Adapter)
+			if err != nil {
+				return "", nil, false, err
+			}
+			return acct, regions, true, nil
+		}
+		return "", nil, false, nil
+	}
+
+	// R67.1: one adapter per adapter|account|region, so two cards in one region
+	// share one build. Keying by the adapter name alone (what the flag-keyed
+	// build did) would hand the first card's region to every later card.
+	type buildKey struct{ adapter, account, region string }
+	built := make(map[buildKey]adapter.Adapter)
+	build := func(name, acct string, cardRegions []string) (adapter.Adapter, error) {
+		key := buildKey{adapter: name, account: acct, region: strings.Join(cardRegions, ",")}
+		if existing, ok := built[key]; ok {
+			return existing, nil
+		}
+		found, err := deps.NewAdapter(name, acct, cardRegions)
 		if err != nil {
-			return nil, "", err
+			return nil, err
 		}
-		found, err := deps.NewAdapter(name, acct, regions)
-		if err != nil {
-			return nil, "", err
-		}
-		if built == nil {
-			built = make(map[string]adapter.Adapter, 1)
-		}
-		built[name] = found
-		builtAccount[name] = acct
-		return found, acct, nil
+		built[key] = found
+		return found, nil
 	}
 
 	// R56.2: the printed provisioning command tags its instance with
@@ -438,7 +466,24 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 			continue
 		}
 
-		a, cardAccount, err := build(card.Adapter)
+		// R67.2: a bound card that declares no scope, in a run with no
+		// --region, cannot say where it lives. One finding names it and the
+		// run continues: aborting here would hide every card after it.
+		scopedAccount, cardRegions, scopable, err := readScope(card)
+		if err != nil {
+			if target == "all" {
+				skipped = append(skipped, fmt.Sprintf("%s: provider %q is not registered (%v)",
+					name, card.Adapter, err))
+				continue
+			}
+			return err
+		}
+		if !scopable {
+			findings = append(findings, scopelessFinding(name, card))
+			continue
+		}
+
+		a, err := build(card.Adapter, scopedAccount, cardRegions)
 		if err != nil {
 			if target == "all" {
 				skipped = append(skipped, fmt.Sprintf("%s: provider %q is not registered (%v)",
@@ -448,12 +493,12 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 			return err
 		}
 
-		obs, err := observeCard(a, card, adapter.Options{Account: cardAccount, Regions: regions, How: how})
+		obs, err := observeCard(a, card, adapter.Options{Account: scopedAccount, Regions: cardRegions, How: how})
 		if err != nil {
 			if errors.Is(err, adapter.ErrDeniedRead) {
 				// A denial is UNKNOWN, not absent or stopped: the card's state
 				// is passed through unchanged and the finding names the call.
-				_, finding := gates.DeniedReadGate(name, card.Observed.State, adapter.DescribeCall(cardAccount, regions))
+				_, finding := gates.DeniedReadGate(name, card.Observed.State, adapter.DescribeCall(scopedAccount, cardRegions))
 				findings = append(findings, finding)
 				continue
 			}
@@ -518,6 +563,28 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 	fmt.Fprintf(w, "sync: %d proposal(s), %d read(s) skipped, 0 files written\n",
 		len(proposals), len(skipped))
 	return nil
+}
+
+// scopelessFinding is R67.2's one finding for a bound card that cannot say
+// where it lives. It is a warning, not a refusal: the run continues, the cards
+// that can be read are read, and the summary line is printed. The fix names the
+// verb that actually writes a scope — `set` refuses it as immutable, and
+// `adopt --existing` is the one-time initializer (JMS-87) — plus the flag that
+// scopes this run for a card that declares nothing.
+func scopelessFinding(name string, card model.Card) model.Finding {
+	reference := strings.TrimSpace(card.ID)
+	if reference == "" {
+		reference = name
+	}
+	return model.Finding{
+		Code:     "no_scope",
+		Severity: model.SeverityWarning,
+		Card:     name,
+		Field:    "scope",
+		Message:  "the card declares no scope and the run names no --region, so james cannot tell which region to read it in",
+		Fix: fmt.Sprintf("run 'james adopt %s --existing %s --account <profile> --region <region-id>', "+
+			"or pass --region <region-id>", card.Observed.ProviderID, reference),
+	}
 }
 
 // instanceObserver is the optional adapter capability one card's read uses.

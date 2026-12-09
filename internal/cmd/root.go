@@ -73,10 +73,23 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		// every registration above at the line its evidence cites.
 		newPreflightVerb(),
 	)
-	root.InitDefaultHelpFlag()
+	// cobra installs --help on each command lazily, when that command executes.
+	// Install it up front on every command that exists now, so the tree the
+	// hint resolver walks is the tree the binary dispatches from: a hint may
+	// legitimately point at `james new --help`.
+	initHelpFlags(root)
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
 	return root
+}
+
+// initHelpFlags installs cobra's default --help flag on a command and every
+// descendant, matching what execute() would do before resolving a hint.
+func initHelpFlags(cmd *cobra.Command) {
+	cmd.InitDefaultHelpFlag()
+	for _, child := range cmd.Commands() {
+		initHelpFlags(child)
+	}
 }
 
 // bootstrapRefusal is the single refusal text at bootstrap. No store, schema,

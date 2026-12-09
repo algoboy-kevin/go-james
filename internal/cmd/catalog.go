@@ -149,6 +149,9 @@ func catalogJSON(c *cobra.Command, verb string) (bool, error) {
 // catalogSpecRow is the list/refresh row: the fields R30 asks for plus the
 // entry's provenance. `source` says seed or user overlay, not the rate's
 // provider, so a viewer never mistakes an overlay for a cloud read.
+// `price_source` is the per-region entry's own source, which is the string
+// `catalog show` prints for that region (R65.1). `image_*` carries the spec's
+// image state for the listed region and the spec's architecture (R66.2).
 type catalogSpecRow struct {
 	ID           string  `json:"id"`
 	InstanceType string  `json:"instance_type"`
@@ -159,12 +162,23 @@ type catalogSpecRow struct {
 	DiskGB       *int    `json:"disk_gb,omitempty"`
 	PriceHour    float64 `json:"price_hour"`
 	Source       string  `json:"source"`
+	PriceSource  string  `json:"price_source"`
+	ImageKey     string  `json:"image_key,omitempty"`
+	ImageID      string  `json:"image_id,omitempty"`
+	ImageState   string  `json:"image_state,omitempty"`
 }
 
 func catalogRows(cat, seed *catalog.Catalog, region string) []catalogSpecRow {
 	rows := make([]catalogSpecRow, 0, len(cat.Specs))
 	for _, entry := range cat.List("") {
-		price, _ := entry.Price(region)
+		price, priced := entry.Price(region)
+		priceSource := price.Source
+		if !priced {
+			// No per-region entry and no wildcard: there is no provenance to
+			// print, and a blank column reads as a missing value rather than
+			// as an unpriced spec.
+			priceSource = "unpriced"
+		}
 		rows = append(rows, catalogSpecRow{
 			ID:           entry.ID,
 			InstanceType: entry.InstanceType,
@@ -175,9 +189,40 @@ func catalogRows(cat, seed *catalog.Catalog, region string) []catalogSpecRow {
 			DiskGB:       entry.DiskGB,
 			PriceHour:    price.Hour,
 			Source:       catalogEntrySource(cat, seed, entry.ID),
+			PriceSource:  priceSource,
 		})
 	}
 	return rows
+}
+
+// annotateCatalogImages fills each row's image state for the listed region and
+// the spec's own architecture, so `catalog list` answers the same question
+// `james new` asks when it resolves an image (R66.2). A row whose arch the table
+// does not price is "missing", never silently blank.
+func annotateCatalogImages(rows []catalogSpecRow, table *catalog.ImageTable, region string) {
+	for i := range rows {
+		rows[i].ImageKey = catalog.ImageKey(rows[i].Provider, region, rows[i].Arch)
+		if entry, ok := table.Entry(rows[i].Provider, region, rows[i].Arch); ok {
+			rows[i].ImageID = entry.ID
+			rows[i].ImageState = "recorded"
+			continue
+		}
+		rows[i].ImageID = ""
+		rows[i].ImageState = "missing"
+	}
+}
+
+// imageColumn is the trailing list column: the recorded id, "missing", or "" for
+// a row that was not annotated (the refresh preview).
+func (r catalogSpecRow) imageColumn() string {
+	switch {
+	case r.ImageID != "":
+		return "image=" + r.ImageID
+	case r.ImageState == "missing":
+		return "image=missing"
+	default:
+		return ""
+	}
 }
 
 // catalogEntrySource compares a merged entry with the shipped seed rather
@@ -280,17 +325,47 @@ func newCatalogListVerb(d catalogDeps) *cobra.Command {
 			return catalogRefuse(c, verb, asJSON, "catalog_unreadable", err.Error(),
 				"check the shipped seed and run 'james catalog list' again")
 		}
+		path, err := d.imagesPath()
+		if err != nil {
+			return catalogRefuse(c, verb, asJSON, "image_table_unreadable", err.Error(),
+				"run 'james init' first, then check the store directory is readable")
+		}
+		images, err := catalog.LoadImages(path)
+		if err != nil {
+			return catalogRefuse(c, verb, asJSON, "image_table_invalid", err.Error(),
+				"fix or remove "+path+", then run 'james catalog list' again")
+		}
 		rows := catalogRows(cat, seed, region)
+		annotateCatalogImages(rows, images, region)
 		if asJSON {
 			return emitEnvelope(c, verb, true, nil, ExitOK,
 				output.Field{Name: "specs", Value: rows},
 				output.Field{Name: "findings", Value: []output.Finding{}},
 			)
 		}
+		missing := 0
 		for _, row := range rows {
-			fmt.Fprintf(c.OutOrStdout(), "%s  %s  %s  %d vCPU / %d MB RAM / %s  %.4f/h  %s\n",
+			// The rate's provenance is the per-region entry's source, the same
+			// string `catalog show` prints for that region (R65.1); the image
+			// stays a trailing column so the pinned columns keep their shape.
+			line := fmt.Sprintf("%s  %s  %s  %d vCPU / %d MB RAM / %s  %.4f/h  %s",
 				row.ID, row.InstanceType, row.Provider, row.VCPU, row.RAMMB,
-				row.Arch, row.PriceHour, row.Source)
+				row.Arch, row.PriceHour, row.PriceSource)
+			if column := row.imageColumn(); column != "" {
+				line += "  " + column
+			}
+			fmt.Fprintln(c.OutOrStdout(), line)
+			if row.ImageState == "missing" {
+				missing++
+			}
+		}
+		if missing != 0 {
+			// R66.3: the absent record is named, and the verb that creates one
+			// is printed with the flags it needs, once for the whole table.
+			fmt.Fprintf(c.OutOrStdout(),
+				"image: %d spec(s) have no image recorded for %s; record one with "+
+					"'james catalog set-image --adapter <adapter> --region %s --arch <arch> --ami <id> --how \"<command>\"'\n",
+				missing, region, region)
 		}
 		return nil
 	}
@@ -326,8 +401,13 @@ func newCatalogShowVerb(d catalogDeps) *cobra.Command {
 			if volume, priced := cat.VolumeType(args[0]); priced {
 				return showVolumeType(c, verb, asJSON, volume, catalogVolumeSource(cat, seed, volume.ID))
 			}
+			// R66.1: an image is addressed by the key set-image wrote, so the
+			// one input that decides what OS boots is reachable here too.
+			if adapterName, region, arch, isKey := catalogImageKeyParts(args[0]); isKey {
+				return showCatalogImage(c, verb, asJSON, d, adapterName, region, arch)
+			}
 			return catalogRefuse(c, verb, asJSON, "unknown_spec",
-				fmt.Sprintf("unknown spec or volume type %q: known specs are %s; known volume types are %s",
+				fmt.Sprintf("unknown spec or volume type %q: known specs are %s; known volume types are %s; image keys are <adapter>/<region>/<arch>",
 					args[0], knownOrNone(cat.KnownIDs()), knownOrNone(cat.KnownVolumeTypes())),
 				"run 'james catalog list' to choose a known spec")
 		}
@@ -874,6 +954,93 @@ func (d catalogDeps) imagesPath() (string, error) {
 		return "", fmt.Errorf("catalog store %q is not an absolute path", root)
 	}
 	return filepath.Join(root, imagesFileName), nil
+}
+
+// catalogImageRecord is one image as `catalog show <key>` prints it: the key
+// set-image wrote, the scope it was recorded for, and the id, source and date
+// the release requires a rendered value to state (R66.1).
+type catalogImageRecord struct {
+	Key     string `json:"key"`
+	Adapter string `json:"adapter"`
+	Region  string `json:"region"`
+	Arch    string `json:"arch"`
+	ID      string `json:"id"`
+	Source  string `json:"source"`
+	Date    string `json:"date"`
+}
+
+// catalogImageKeyParts splits the one spelling `catalog set-image` writes:
+// <adapter>/<region>/<arch>. Anything else is not an image address and falls
+// through to the spec/volume resolution.
+func catalogImageKeyParts(arg string) (adapterName, region, arch string, ok bool) {
+	parts := strings.Split(strings.TrimSpace(arg), "/")
+	if len(parts) != 3 {
+		return "", "", "", false
+	}
+	for _, part := range parts {
+		if strings.TrimSpace(part) == "" || strings.TrimSpace(part) != part {
+			return "", "", "", false
+		}
+	}
+	return parts[0], parts[1], parts[2], true
+}
+
+// showCatalogImage prints the record one image key resolves to. A key the table
+// does not carry is a refusal that names the recording verb, never a blank and
+// never "unknown spec" (R66.1, R66.3).
+func showCatalogImage(c *cobra.Command, verb string, asJSON bool, d catalogDeps, adapterName, region, arch string) error {
+	key := catalog.ImageKey(adapterName, region, arch)
+	path, err := d.imagesPath()
+	if err != nil {
+		return catalogRefuse(c, verb, asJSON, "image_table_unreadable", err.Error(),
+			"run 'james init' first, then check the store directory is readable")
+	}
+	table, err := catalog.LoadImages(path)
+	if err != nil {
+		return catalogRefuse(c, verb, asJSON, "image_table_invalid", err.Error(),
+			"fix or remove "+path+", then run 'james catalog show "+key+"' again")
+	}
+	entry, ok := table.Entry(adapterName, region, arch)
+	if !ok {
+		return catalogRefuse(c, verb, asJSON, "image_missing",
+			fmt.Sprintf("no image is recorded for %s in %s", key, path),
+			fmt.Sprintf("run 'james catalog set-image --adapter %s --region %s --arch %s --ami <id> --how \"<command>\"' to record one",
+				adapterName, region, arch))
+	}
+	source := strings.TrimSpace(entry.Source)
+	if source == "" {
+		source = "unrecorded"
+	}
+	date := strings.TrimSpace(entry.Date)
+	if date == "" {
+		date = "undated"
+	}
+	record := catalogImageRecord{
+		Key: key, Adapter: adapterName, Region: region, Arch: arch,
+		ID: entry.ID, Source: source, Date: date,
+	}
+	if asJSON {
+		// The verb's frozen three members hold: the image is the entity under
+		// `spec`, and `source` names the file the fact came from, exactly as it
+		// names seed or user overlay for a price.
+		return emitEnvelope(c, verb, true, nil, ExitOK,
+			output.Field{Name: "spec", Value: record},
+			output.Field{Name: "source", Value: imagesFileName},
+			output.Field{Name: "findings", Value: []output.Finding{}},
+		)
+	}
+	for _, line := range []string{
+		"image: " + record.Key,
+		"adapter: " + record.Adapter,
+		"region: " + record.Region,
+		"arch: " + record.Arch,
+		"id: " + record.ID,
+		"source: " + record.Source,
+		"date: " + record.Date,
+	} {
+		fmt.Fprintln(c.OutOrStdout(), line)
+	}
+	return nil
 }
 
 // newCatalogSetImageVerb records one machine image so the provisioning command
