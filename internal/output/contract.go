@@ -41,7 +41,7 @@ type Contract struct {
 // added later without an entry still fails TestContractCoversAllJSONVerbs.
 func Registry() Contract {
 	verbs := []Verb{
-		{Name: "adapters", Fields: []string{"providers", "flags"}},
+		{Name: "adapters", Fields: []string{"providers", "flags", "capabilities"}},
 		{Name: "catalog list", Fields: []string{"specs", "findings"}},
 		{Name: "catalog refresh", Fields: []string{"specs", "source", "findings"}},
 		{Name: "catalog show", Fields: []string{"spec", "source", "findings"}},
@@ -63,6 +63,7 @@ func Registry() Contract {
 			"instance_id", "changes", "cost_delta", "price_source", "expires_at",
 			"requires_approval", "source", "summary",
 		}},
+		{Name: "preflight", Fields: []string{"card", "adapter", "verdicts"}},
 		{Name: "set", Fields: []string{"card", "field", "value"}},
 		{Name: "show", Fields: []string{"card", "body", "section", "cost_per_day", "price_source", "findings", "derived"}},
 		{Name: "ssh", Fields: []string{"argv", "host", "port", "user", "key_path"}},

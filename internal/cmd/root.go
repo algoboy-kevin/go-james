@@ -68,6 +68,10 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		// The machine-readable plan verb (JMS-80) is appended last for the
 		// same reason: every line above keeps its evidence citation.
 		newPlanVerb(),
+		// preflight (R53/S17) is appended after plan for the same reason: it
+		// asks the S10 probe table before a plan exists, and appending keeps
+		// every registration above at the line its evidence cites.
+		newPreflightVerb(),
 	)
 	root.InitDefaultHelpFlag()
 	root.InitDefaultHelpCmd()

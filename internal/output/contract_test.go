@@ -19,6 +19,7 @@ import (
 
 	"github.com/algoboy-kevin/go-james/internal/catalog"
 	"github.com/algoboy-kevin/go-james/internal/cmd"
+	"github.com/algoboy-kevin/go-james/internal/gates"
 	"github.com/algoboy-kevin/go-james/internal/output"
 )
 
@@ -332,6 +333,10 @@ func contractSamples() []sampleCase {
 			payload: []output.Field{
 				{Name: "providers", Value: []string{"aws"}},
 				{Name: "flags", Value: map[string][]string{"aws": {"--json"}}},
+				// The capability table is derived from internal/gates, so the
+				// golden pins the real verbs, the real gaps and the real S10
+				// action list instead of a hand-copied fixture (R54).
+				{Name: "capabilities", Value: []gates.Capability{gates.Capabilities("aws")}},
 			},
 		},
 		{
@@ -518,6 +523,27 @@ func contractSamples() []sampleCase {
 				{Name: "user", Value: "fixture"},
 				{Name: "key_path", Value: "fixture-key-path"},
 				{Name: "forward", Value: "15432:127.0.0.1:5432"},
+			},
+		},
+		{
+			verb: "preflight", ok: true,
+			payload: []output.Field{
+				{Name: "card", Value: "fixture"},
+				{Name: "adapter", Value: "aws"},
+				// One verdict per required action, carrying the plan's own
+				// codes (R53.3). The golden pins the wire spelling: an OK
+				// action carries no code member at all.
+				{Name: "verdicts", Value: []gates.PreflightVerdict{
+					{
+						Verb: "start", Action: "ec2:StartInstances", Verdict: gates.VerdictOK,
+						Scope: gates.ProbeScope{Account: "fixture-profile", Region: "us-east-1"},
+					},
+					{
+						Verb: "start", Action: "ec2:DescribeVolumes", Verdict: gates.VerdictPartial,
+						Code:  gates.PolicyPartialCode,
+						Scope: gates.ProbeScope{Account: "fixture-profile", Region: "us-east-1"},
+					},
+				}},
 			},
 		},
 		{

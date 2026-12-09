@@ -18,7 +18,7 @@ body: |
 
   | verb | envelope keys | source |
   |---|---|---|
-  | adapters | schema, command, ok, providers, flags | `internal/output/contract.go`, `testdata/json/adapters.json` |
+  | adapters | schema, command, ok, providers, flags, capabilities | `internal/output/contract.go`, `testdata/json/adapters.json` |
   | catalog list | schema, command, ok, specs, findings | `internal/output/contract.go`, `testdata/json/catalog list.json` |
   | catalog refresh | schema, command, ok, specs, source, findings | `internal/output/contract.go`, `testdata/json/catalog refresh.json` |
   | catalog show | schema, command, ok, spec, source, findings | `internal/output/contract.go`, `testdata/json/catalog show.json` |
@@ -29,6 +29,7 @@ body: |
   | next | schema, command, ok, action | `internal/output/contract.go`, `testdata/json/next.json` |
   | observe | schema, command, ok, card, field, how | `internal/output/contract.go`, `testdata/json/observe.json` |
   | plan | schema, command, ok, plan_id, verb, card, scope, adapter, account, regions, instance_id, changes, cost_delta, price_source, expires_at, requires_approval, source, summary | `internal/output/contract.go`, `testdata/json/plan.json` |
+  | preflight | schema, command, ok, card, adapter, verdicts | `internal/output/contract.go`, `testdata/json/preflight.json` |
   | set | schema, command, ok, card, field, value | `internal/output/contract.go`, `testdata/json/set.json` |
   | show | schema, command, ok, card, body, section, cost_per_day, price_source, findings, derived | `internal/output/contract.go`, `testdata/json/show.json` |
   | ssh | schema, command, ok, argv, host, port, user, key_path | `internal/output/contract.go`, `testdata/json/ssh.json` |
