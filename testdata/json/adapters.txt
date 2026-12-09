@@ -1,1 +1,1 @@
-schema=1 command=adapters ok=true fields=providers,flags
+schema=1 command=adapters ok=true fields=providers,flags,capabilities

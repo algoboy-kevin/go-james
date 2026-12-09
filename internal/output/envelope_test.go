@@ -70,9 +70,12 @@ var jsonExpectations = map[string]struct {
 	"status":          {cmd.ExitOK, true},
 	// sync resolves the default account (JMS-68), so a seeded store with a
 	// draft card is a successful no-op rather than the old account refusal.
-	"sync":     {cmd.ExitOK, true},
-	"validate": {cmd.ExitFindings, false},
-	"version":  {cmd.ExitOK, true},
+	"sync": {cmd.ExitOK, true},
+	// preflight with no card is a usage error (exit 2) that still owes one
+	// envelope; the verdict surfaces are proven in internal/cmd.
+	"preflight": {cmd.ExitUsage, false},
+	"validate":  {cmd.ExitFindings, false},
+	"version":   {cmd.ExitOK, true},
 }
 
 // rootVerbs is the enumeration: the cobra command tree, not a hand-written

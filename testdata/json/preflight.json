@@ -1,0 +1,1 @@
+{"schema":1,"command":"preflight","ok":true,"card":"fixture","adapter":"aws","verdicts":[{"verb":"start","action":"ec2:StartInstances","verdict":"OK","scope":{"account":"fixture-profile","region":"us-east-1"}},{"verb":"start","action":"ec2:DescribeVolumes","verdict":"PARTIAL","code":"POLICY.PARTIAL","scope":{"account":"fixture-profile","region":"us-east-1"}}]}

@@ -102,10 +102,17 @@ func Permissions(verb string) ([]Permission, bool) {
 // unknown operation.
 func ImplementedVerbs() []string { return []string{"start", "stop", "destroy"} }
 
+// unimplementedVerbs is the one table of verbs james knows by name but does
+// not implement. It is a package variable so a test can extend it and prove
+// both surfaces (`adapters`' not-implemented list and the
+// CAPABILITY.NOT_SUPPORTED verdict) read this table and nothing else (R54.2).
+var unimplementedVerbs = []string{"create"}
+
 // UnimplementedVerbs returns the verbs james knows by name but does not
 // implement. It is deliberately narrow: a typo stays an unknown operation,
 // while `create` — the S10 example — is a capability gap, not a bad spelling.
-func UnimplementedVerbs() []string { return []string{"create"} }
+// The slice is fresh, so a caller cannot edit the table through it.
+func UnimplementedVerbs() []string { return append([]string(nil), unimplementedVerbs...) }
 
 // IsUnimplementedVerb reports whether verb is a capability gap.
 func IsUnimplementedVerb(verb string) bool {
@@ -117,13 +124,63 @@ func IsUnimplementedVerb(verb string) bool {
 	return false
 }
 
+// PermissionAdapter is the adapter whose verbs carry a provider-permission
+// contract. It is the S10 table's adapter: the actions are EC2 IAM names, so a
+// card on another adapter has nothing to probe even though it has the same
+// billed verbs.
+const PermissionAdapter = "aws"
+
+// unimplementedRequirements is the S10 probe set extended to a verb james
+// knows by name but does not implement. It is deliberately apart from
+// permissions(): permissions() is the policy set of a verb james bills, and a
+// capability gap must never become a policy gap (R41.3). Only preflight and
+// `adapters` read this table, to state what launching would require (R53, R54).
+func unimplementedRequirements(verb string) ([]Permission, bool) {
+	switch strings.TrimSpace(verb) {
+	case "create":
+		// R56's launch command implies RunInstances; observation is what the
+		// card needs afterwards to bind and price the instance it gets.
+		return []Permission{
+			{Action: "ec2:RunInstances"},
+			{Action: "ec2:DescribeInstances"},
+			{Action: "ec2:DescribeVolumes", Optional: true},
+		}, true
+	}
+	return nil, false
+}
+
+// UnimplementedRequirements returns the provider actions a verb james does not
+// implement would require, in probe order. The second result is false for a
+// verb with no such entry; the slice is fresh.
+func UnimplementedRequirements(verb string) ([]Permission, bool) {
+	got, ok := unimplementedRequirements(strings.TrimSpace(verb))
+	if !ok {
+		return nil, false
+	}
+	return append([]Permission(nil), got...), true
+}
+
+// RequiredActions is the probe set for one verb: the policy set of an
+// implemented verb, or the would-require set of an unimplemented one. The
+// prober and preflight read this, so a draft card can be probed for the
+// permissions launching would need without a plan ever treating `create` as a
+// policy gap.
+func RequiredActions(verb string) ([]Permission, bool) {
+	if got, ok := Permissions(verb); ok {
+		return got, true
+	}
+	return UnimplementedRequirements(verb)
+}
+
 // ProbeScope is where a permission is probed: the card's creation-time
 // account and region plus the instance the verb would act on. It is a value,
-// so no probe can widen the scope the card records (W-1/JMS-79).
+// so no probe can widen the scope the card records (W-1/JMS-79). The JSON tags
+// are the preflight envelope's spelling of the same two facts; they carry no
+// credential and no ARN.
 type ProbeScope struct {
-	Account    string
-	Region     string
-	InstanceID string
+	Account    string `json:"account"`
+	Region     string `json:"region"`
+	InstanceID string `json:"instance_id,omitempty"`
 }
 
 // String names the scope as a fix line does: account and region ids only,
@@ -193,6 +250,109 @@ func PrimaryVerb(card model.Card) string {
 		return "start"
 	}
 	return ""
+}
+
+// PreflightVerbs returns the verbs `james preflight` probes for one card's
+// shape (S17 §1). A draft has no instance, so the instance verbs cannot be
+// called: its intent is the launch, and the launch set is what launching would
+// require. A bound card is probed for the verb its observed state makes next,
+// the same rule check uses. A terminal card needs nothing.
+func PreflightVerbs(card model.Card) []string {
+	if strings.TrimSpace(card.Observed.State) == "destroyed" {
+		return nil
+	}
+	if model.IsDraft(card) {
+		// create is the launch intent: james prints the command (R56) rather
+		// than running it, but the account still has to be able to run it.
+		return []string{"create"}
+	}
+	switch strings.TrimSpace(card.Observed.State) {
+	case "active":
+		return []string{"stop"}
+	case "stopped":
+		return []string{"start"}
+	}
+	return []string{"start"}
+}
+
+// The preflight verdict vocabulary (R53.1). OK and PARTIAL never refuse; a
+// MISSING is the one verdict that makes preflight exit non-zero (R53.2). They
+// are the words `plan` prints, not a second vocabulary.
+const (
+	VerdictOK      = "OK"
+	VerdictMissing = "MISSING"
+	VerdictPartial = "PARTIAL"
+)
+
+// PreflightVerdict is one printed line: one required action, the verdict the
+// probe reached, the stable code the plan would carry for it, and the scope it
+// was probed in. Code is empty for OK, so a clean run carries no finding code
+// at all and no reader has to translate a new one (R53.3).
+type PreflightVerdict struct {
+	Verb    string     `json:"verb"`
+	Action  string     `json:"action"`
+	Verdict string     `json:"verdict"`
+	Code    string     `json:"code,omitempty"`
+	Scope   ProbeScope `json:"scope"`
+}
+
+// String renders the line R53.1 asks for: verb, action, verdict, code and
+// scope, in that order. A reader can grep the verdict column and paste the
+// action without stripping punctuation.
+func (v PreflightVerdict) String() string {
+	code := strings.TrimSpace(v.Code)
+	if code == "" {
+		code = "-"
+	}
+	return fmt.Sprintf("%-9s %-24s %-7s %-15s %s", v.Verb, v.Action, v.Verdict, code, v.Scope)
+}
+
+// VerdictsFrom turns one probe result into one verdict per required action.
+// The typing is the one PreflightFindings already uses: a denied required
+// action is MISSING/POLICY.MISSING and a denied optional action is
+// PARTIAL/POLICY.PARTIAL, so the two surfaces cannot disagree about a card.
+func VerdictsFrom(result ProbeResult) []PreflightVerdict {
+	var out []PreflightVerdict
+	for _, outcome := range result.Outcomes {
+		verdict := PreflightVerdict{
+			Verb:    result.Verb,
+			Action:  outcome.Action,
+			Verdict: VerdictOK,
+			Scope:   result.Scope,
+		}
+		if outcome.Denied {
+			if outcome.Optional {
+				verdict.Verdict, verdict.Code = VerdictPartial, PolicyPartialCode
+			} else {
+				verdict.Verdict, verdict.Code = VerdictMissing, PolicyMissingCode
+			}
+		}
+		out = append(out, verdict)
+	}
+	return out
+}
+
+// AnyMissing reports whether any verdict is MISSING, the only condition that
+// makes preflight exit non-zero (R53.2). A PARTIAL is a warning and an empty
+// set is a clean run.
+func AnyMissing(verdicts []PreflightVerdict) bool {
+	for _, verdict := range verdicts {
+		if verdict.Verdict == VerdictMissing {
+			return true
+		}
+	}
+	return false
+}
+
+// PreflightLines renders a whole report as the text surface prints it, one
+// line per verdict. It is shared with the tests so the printed form is checked
+// against the same rule the command uses.
+func PreflightLines(verdicts []PreflightVerdict) []string {
+	out := make([]string, 0, len(verdicts))
+	for _, verdict := range verdicts {
+		out = append(out, verdict.String())
+	}
+	return out
 }
 
 // CapabilityFinding refuses a verb james does not implement. It names the
