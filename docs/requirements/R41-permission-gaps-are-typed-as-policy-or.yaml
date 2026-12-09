@@ -48,3 +48,9 @@ body: |
   ## Boundaries
 
   No create verb (JMS-52). No probe cache beyond the plan TTL. The contract body is S10.
+
+  ## Closes
+
+  go-james#119 in full (the contract is S10, approved in v1.5.0), and with R44 it closes #118's
+  `DescribeVolumes` half: R41.2 is the criterion that a missing `DescribeVolumes` warns, leaves the
+  storage value `unknown` and still issues a start plan.

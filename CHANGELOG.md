@@ -4,6 +4,43 @@ All notable changes to `go-james`. Versions follow semantic versioning; the
 version a binary reports comes from the build (`-ldflags -X` or the module
 version), never from a constant in the source.
 
+## v1.6.0 — features (unreleased)
+
+Opened 2026-12-09, the release after v1.5.0. Base: `development` at `5886797`. Two cards, both about
+the halves v1.5.0 deliberately left out — nothing here is a regression.
+
+### Features
+
+- **R41 / F15 / S10 (JMS-100, #119)** — implement the permission preflight contract that v1.5.0
+  approved: `POLICY.MISSING` errors at `check`/`plan` with no plan id, `POLICY.PARTIAL` warns and
+  leaves the field unknown, `CAPABILITY.NOT_SUPPORTED` names a scope gap rather than an IAM gap. Probe
+  with the real least-privilege call, record it in the `change_log` with the plan's TTL, per-verb
+  `--best-effort` stamping `permissions: unverified`, `check` probing only for a declared billed
+  intent. Includes the `DescribeVolumes` warning that #118 needs.
+- **R44 / F16 / S11 (JMS-99, #118)** — the offline catalog prices a volume type per GB-month, so a
+  card that declares `storage_gb` and `volume_type` gets a real `per_day` instead of `?`. Unpriced
+  types stay `?`; `catalog show` prints the rate, source and date.
+
+### Fixes
+
+None.
+
+### In scope not yet landed
+
+- Both cards above; neither is started.
+- go-james#117's create verb stays **JMS-52** (blocked, `needs_input`) — provisioning scope is the
+  owner's ruling, not this release's work.
+
+### Known issues at cut
+
+Filled at the cut.
+
+### Notes
+
+`david gate --phase 1.6.0` cannot pass until both cards land: the phase carries R41's six criteria and
+R44's four, all `not_run`. Neither requirement is a draft, so the phase is ready to work
+(`R41 approved`, `R44 approved`, `S10`/`S11 approved`).
+
 ## v1.5.0 — features (2026-12-09)
 
 Two defects james inflicted on itself are fixed, and three capability changes ride with them. Wave 21,
@@ -49,7 +86,7 @@ provenance this release removes.
 
 ### Known issues at cut
 
-- R44 (catalog volume pricing) and R45 (priced disk + the `POLICY.PARTIAL` warning) are `1.6.0`: a
+- R44 (catalog volume pricing) and R41's implementation (the `POLICY.PARTIAL` warning) are `1.6.0`: a
   declared disk renders `per_day: ?` until they land. Cards JMS-99 and JMS-100.
 - R41/F15 have no implementation yet — `grep -rn "POLICY\.\|CAPABILITY\." internal/` is empty.
 - #117's create verb stays JMS-52. #73 (operations journal) and #81 (card comments) are untouched.

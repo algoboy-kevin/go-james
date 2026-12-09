@@ -4,7 +4,7 @@ statement: "When the offline catalog is asked for a volume type's price, the sys
 rationale: "go-james#118's second half: JMS-98 shipped the declared disk, its render and the cost formula, but no verb supplies a per-GB volume price, so every declared disk currently renders `per_day: ?` — measured on the built binary (10 GB gp3 → `cost/day: ?`). The catalog prices instances only, so the value the formula needs does not exist yet. Without this, the disk is declared but invisible to the bill, which is half the reason the field was asked for."
 priority: should
 phase: "1.6.0"
-state: draft
+state: approved
 features: ["F16"]
 needs: ["R43"]
 blocked: false
@@ -42,3 +42,11 @@ body: |
 
   No volume lifecycle (create/attach/resize). No per-IOPS or throughput pricing (gp3 baseline
   only); a type outside that stays `?` until someone adds its rate to the seed.
+
+  ## Closes (with R41)
+
+  go-james#118's remaining half. With R43 shipped, this requirement supplies the rate that makes a
+  declared disk visible in the bill; R41's implementation supplies the `POLICY.PARTIAL` warning for a
+  scope without `DescribeVolumes`. Together they close #118; the create verb (#117) stays JMS-52.
+
+  Contract: S11.
