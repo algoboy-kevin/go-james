@@ -18,7 +18,7 @@ criteria:
     text: "a draft created from a known spec is filled from the offline catalog with the instance size, a vCPU/RAM/architecture summary and catalog provenance"
     state: passed
     evidence_level: unit
-    evidence: '"for _, want := range []string{"2 vCPU", "2048 MB", "arm64"} {" -- internal/cmd/new_test.go:499'
+    evidence: '"for _, want := range []string{"2 vCPU", "2048 MB", "arm64"} {" -- internal/cmd/new_test.go:501'
   - id: "R30.3"
     text: "offline read, merge and enrich paths make zero provider calls, and only an explicit refresh invokes the provider; draft creation never does"
     state: passed
@@ -28,7 +28,7 @@ criteria:
     text: "an unknown spec or a missing regional price is a stable refusal with a fix line, and no card is written"
     state: passed
     evidence_level: unit
-    evidence: '"if !strings.Contains(stderr, "james catalog list") {" -- internal/cmd/new_test.go:566'
+    evidence: '"if !strings.Contains(stderr, "james catalog list") {" -- internal/cmd/new_test.go:568'
 body: |
   ## Acceptance
 

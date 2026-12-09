@@ -12,7 +12,7 @@ criteria:
   - id: "R40.1"
     text: "a freshly scaffolded card passes `check` with `ok: true` and zero findings"
     state: passed
-    evidence: '"if len(res.Findings) != 0 {" -- internal/cmd/new_test.go:549'
+    evidence: '"if len(res.Findings) != 0 {" -- internal/cmd/new_test.go:551'
     evidence_level: unit
   - id: "R40.2"
     text: "the seeded `how` is a command or API reference the evidence resolver accepts, and still identifies the catalog entry and its date"

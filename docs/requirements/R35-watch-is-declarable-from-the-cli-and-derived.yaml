@@ -13,12 +13,12 @@ criteria:
     text: "set watch.* declares and clears watch configuration with a change-log entry"
     state: passed
     evidence_level: unit
-    evidence: '"func TestSetWatchDeclaresAndClears(t *testing.T) {" -- internal/cmd/set_test.go:685'
+    evidence: '"func TestSetWatchDeclaresAndClears(t *testing.T) {" -- internal/cmd/set_test.go:725'
   - id: "R35.2"
     text: "show and status JSON expose a top-level derived member while keeping derived_findings"
     state: passed
     evidence_level: unit
-    evidence: '"func TestStatusJSONDerivedMatchesTextAfterSet(t *testing.T) {" -- internal/cmd/status_test.go:509'
+    evidence: '"func TestStatusJSONDerivedMatchesTextAfterSet(t *testing.T) {" -- internal/cmd/status_test.go:511'
 body: |
   ## Statement
 

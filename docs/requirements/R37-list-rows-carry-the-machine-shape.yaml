@@ -12,17 +12,17 @@ criteria:
   - id: "R37.1"
     text: "each row carries `size` and `specs` copied verbatim from the card's `observed` section"
     state: passed
-    evidence: '"if shaped.Size != "t4g.large" || shaped.Specs != "2 vCPU / 7802 MiB" {" -- internal/cmd/list_test.go:427'
+    evidence: '"if shaped.Size != "t4g.large" || shaped.Specs != "2 vCPU / 7802 MiB" {" -- internal/cmd/list_test.go:431'
     evidence_level: unit
   - id: "R37.2"
     text: "a card that never observed them reports an empty string, never `null` and never a catalog guess"
     state: passed
-    evidence: '"if string(plain["size"]) != `""` || string(plain["specs"]) != `""` {" -- internal/cmd/list_test.go:461'
+    evidence: '"if string(plain["size"]) != `""` || string(plain["specs"]) != `""` {" -- internal/cmd/list_test.go:465'
     evidence_level: unit
   - id: "R37.3"
     text: "the human `list` text surface stays byte-identical"
     state: passed
-    evidence: '"if withShape != withoutShape {" -- internal/cmd/list_test.go:488'
+    evidence: '"if withShape != withoutShape {" -- internal/cmd/list_test.go:492'
     evidence_level: unit
   - id: "R37.4"
     text: "the JSON golden records the two members and `schema` stays 1, because the change is additive"
