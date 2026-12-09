@@ -482,3 +482,34 @@ change_log:`, 1)
 		})
 	}
 }
+
+// TestBatchChangeEntrySplitsItsFieldList is R52/S16 §4 at the validate layer:
+// a batch set appends ONE change entry whose field is a comma-separated list,
+// so the ownership rule must judge each written field rather than the joined
+// string. Without the split, the card james had just written failed its own
+// validate with `unknown_field: set cannot write unknown field
+// "storage_gb,volume_type"`.
+func TestBatchChangeEntrySplitsItsFieldList(t *testing.T) {
+	batch := strings.Replace(validCard, `  - field: state
+    verb: observe`, `  - field: storage_gb,volume_type
+    verb: set`, 1)
+	if !strings.Contains(batch, "storage_gb,volume_type") {
+		t.Fatal("fixture did not take the batch entry")
+	}
+	dir := t.TempDir()
+	if findings := validate.File(write(t, dir, "aws-prod-01.md", batch)); len(findings) != 0 {
+		t.Fatalf("a batch entry naming two owned fields reported %+v, want no findings", findings)
+	}
+
+	// One unknown name inside the list is still refused, and the finding names
+	// that name, not the joined string.
+	bad := strings.Replace(batch, "storage_gb,volume_type", "storage_gb,bogus_field", 1)
+	badDir := t.TempDir()
+	found := validate.File(write(t, badDir, "aws-prod-01.md", bad))
+	if len(found) != 1 {
+		t.Fatalf("findings = %+v, want exactly one", found)
+	}
+	if found[0].Code != "unknown_field" || found[0].Field != "change_log.bogus_field" {
+		t.Fatalf("finding = %+v, want unknown_field on change_log.bogus_field", found[0])
+	}
+}
