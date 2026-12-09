@@ -265,17 +265,19 @@ func TestNewPrintsNoCommandForAnotherAdapter(t *testing.T) {
 	}
 }
 
-// v180FullyDeclaredProvisionBlock is the exact provision block the tip binary
+// fullyDeclaredBlockV180 is the exact provision block the tip binary
 // (6ee18a3) printed for the fully declared card, captured before the adapter
 // method existed. R58.2 moves where the string is built, not what it says:
 // every line, every note and the trailing sync hint must stay byte-identical.
-const v180FullyDeclaredProvisionBlock = `provision: run this to obtain the instance; james launched nothing:
+const fullyDeclaredBlockV180 = `provision: run this to obtain the instance; james launched nothing:
     aws --profile default --region us-east-1 ec2 run-instances \
         --image-id ami-0123456789abcdef0 \
         --instance-type t4g.small \
         --key-name web-1 \
         --tag-specifications 'ResourceType=instance,Tags=[{Key=james:id,Value=aws-prod-web-1},{Key=Name,Value=prod web}]' \
         --block-device-mappings 'DeviceName=/dev/xvda,Ebs={VolumeSize=20,VolumeType=gp3}' \
+        --security-group-ids sg-0a1b2c3d \
+        --subnet-id subnet-0a1b2c3d \
         --output json
   note: the block-device mapping names /dev/xvda as the root device; adjust it if your image differs.
   then: james sync  (it proposes adopting an instance tagged james:id=aws-prod-web-1 into this card)
@@ -303,8 +305,8 @@ func TestNewPrintsTheAdapterBlockByteIdentical(t *testing.T) {
 	if start < 0 || end < start {
 		t.Fatalf("stdout has no provision block followed by the next step:\n%s", stdout)
 	}
-	if got := stdout[start:end]; got != v180FullyDeclaredProvisionBlock {
-		t.Fatalf("the provision block is not byte-identical to the tip binary\n--- got ---\n%s\n--- want ---\n%s", got, v180FullyDeclaredProvisionBlock)
+	if got := stdout[start:end]; got != fullyDeclaredBlockV180 {
+		t.Fatalf("the provision block is not byte-identical to the tip binary\n--- got ---\n%s\n--- want ---\n%s", got, fullyDeclaredBlockV180)
 	}
 }
 

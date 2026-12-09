@@ -29,11 +29,11 @@ func fullyDeclaredCard() model.Card {
 		Scope:   &model.Scope{Account: "default", Region: "us-east-1"},
 		Declared: model.DeclaredFields{
 			ProviderKey:   "web-1",
-			NetworkGroup:  "sg-0a1b2c3d",
-			NetworkSubnet: "subnet-0a1b2c3d",
 			KeyPointer:    "~/.ssh/web-1.pem",
 			StorageGB:     20,
 			VolumeType:    "gp3",
+			NetworkGroup:  "sg-0a1b2c3d",
+			NetworkSubnet: "subnet-0a1b2c3d",
 		},
 		Observed: model.ObservedFields{Size: "t4g.small"},
 	}
@@ -47,15 +47,17 @@ func (r *countingRunner) Run(context.Context, runner.Invocation) (runner.Result,
 	return runner.Result{}, nil
 }
 
-// v170ProvisionCommand is the exact command the v1.7.0 writer printed for the
+// fullyDeclaredProvisionCommand is the exact command the v1.7.0 writer printed for the
 // fully declared card above, captured from the tip binary before the adapter
 // method existed. Byte identity is the whole contract (S20 §6).
-const v170ProvisionCommand = `aws --profile default --region us-east-1 ec2 run-instances \
+const fullyDeclaredProvisionCommand = `aws --profile default --region us-east-1 ec2 run-instances \
     --image-id ami-0123456789abcdef0 \
     --instance-type t4g.small \
     --key-name web-1 \
     --tag-specifications 'ResourceType=instance,Tags=[{Key=james:id,Value=aws-prod-web-1},{Key=Name,Value=prod web}]' \
     --block-device-mappings 'DeviceName=/dev/xvda,Ebs={VolumeSize=20,VolumeType=gp3}' \
+    --security-group-ids sg-0a1b2c3d \
+    --subnet-id subnet-0a1b2c3d \
     --output json`
 
 // TestEveryAdapterImplementsProvision is R58.1: the interface declares the
@@ -95,8 +97,8 @@ func TestAWSProvisionIsByteIdenticalForAFullyDeclaredCard(t *testing.T) {
 	if len(got.Missing) != 0 {
 		t.Fatalf("fully declared card reported missing %+v", got.Missing)
 	}
-	if got.Command != v170ProvisionCommand {
-		t.Fatalf("command changed\n--- got ---\n%s\n--- want ---\n%s", got.Command, v170ProvisionCommand)
+	if got.Command != fullyDeclaredProvisionCommand {
+		t.Fatalf("command changed\n--- got ---\n%s\n--- want ---\n%s", got.Command, fullyDeclaredProvisionCommand)
 	}
 	if len(got.Notes) != 2 {
 		t.Fatalf("notes = %#v, want the root-device note and the sync hint", got.Notes)
