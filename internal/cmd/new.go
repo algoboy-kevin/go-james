@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/catalog"
 	"github.com/algoboy-kevin/go-james/internal/ids"
 	"github.com/algoboy-kevin/go-james/internal/model"
@@ -30,6 +31,21 @@ const (
 
 // usageNew is the retry text for argument-level refusals.
 const usageNew = `james new --adapter <name> <title>`
+
+// newFlagKeyPointer, newFlagStorageGB and newFlagVolumeType let one `new` call
+// carry every input the printed provisioning command needs (R56). Without them
+// a fresh card could never print one: key_pointer and the declared disk are
+// declared fields, and a declared field has no writer at scaffold time.
+const (
+	newFlagKeyPointer = "key-pointer"
+	newFlagStorageGB  = "storage-gb"
+	newFlagVolumeType = "volume-type"
+)
+
+// imagesFileName is the offline image table inside the store. The catalog
+// document cannot carry images (see internal/catalog/images.go), so a store
+// declares them in this one file beside catalog.json.
+const imagesFileName = "images.json"
 
 // NewNewVerb builds the new command (A10). The sink is the single write
 // boundary; it is called at most once and only after every gate passes, so a
@@ -84,19 +100,21 @@ func newNewVerbWith(store string, list func(string) ([]string, error), sink NewS
 func newNewVerbWithCatalog(store string, list func(string) ([]string, error), sink NewSink, seedPath, userPath string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   newName,
-		Short: "scaffold one card for a machine; this verb writes only the card file",
-		Long: `scaffold one card for a machine; this verb writes only the card file.
+		Short: "scaffold one card for a machine; this verb writes the card file and prints the provider command",
+		Long: `scaffold one card for a machine, then print the exact provider command that
+would obtain a matching instance.
 
-The verb has no provider path: it never talks to a cloud and it does not
-write outside the store. The card records the adapter, account and region
-the machine should live in. The machine itself is obtained on the provider
-side by a separate workflow, then recorded on the card with:
+The verb has no provider path: it never talks to a cloud, it runs no provider
+command, and it does not write outside the store. What it prints is an
+'aws ec2 run-instances' argv resolved from the card itself - the image for the
+card's region and arch, the instance type from size, the key pair from
+key_pointer, the declared disk, and a james:id tag carrying the card id - so
+running it and then 'james sync' proposes adopting that instance into this card
+instead of a second card.
 
-    james observe <card> provider_id=<instance-id> --how "<command or API read>"
-    james sync
-
-Use 'james adopt <provider-id>' instead if you want the card built from the
-instance rather than scaffolded first.`,
+An input the card cannot supply prints no command; the output names the input
+and the verb that supplies it. The printed command is output only: nothing in
+james calls run-instances, and a refusal never reaches the write sink.`,
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}
@@ -104,9 +122,12 @@ instance rather than scaffolded first.`,
 	cmd.Flags().String("spec", "", "offline catalog spec id used to enrich the draft")
 	cmd.Flags().String("account", "", "named credential profile the card's scope records (never a key, token or password)")
 	cmd.Flags().String("region", catalog.DefaultRegion, "region that sets BOTH the catalog price on the draft AND the card's lifecycle scope")
+	cmd.Flags().String(newFlagKeyPointer, "", "card-relative path to the private key; the printed command names the key pair after its file stem")
+	cmd.Flags().Int(newFlagStorageGB, 0, "declared disk size in GB for the printed block-device mapping")
+	cmd.Flags().String(newFlagVolumeType, "", "declared volume type (gp3, gp2, io1, ...); required with --storage-gb")
 	cmd.Flags().Bool("dry-run", false, "preview writes without writing")
 	cmd.RunE = func(c *cobra.Command, args []string) error {
-		adapter, err := c.Flags().GetString("adapter")
+		adapterName, err := c.Flags().GetString("adapter")
 		if err != nil {
 			return &verbError{name: newName, err: err}
 		}
@@ -126,8 +147,57 @@ instance rather than scaffolded first.`,
 		if err != nil {
 			return &verbError{name: newName, err: err}
 		}
+		keyPointer, err := c.Flags().GetString(newFlagKeyPointer)
+		if err != nil {
+			return &verbError{name: newName, err: err}
+		}
+		storageGB, err := c.Flags().GetInt(newFlagStorageGB)
+		if err != nil {
+			return &verbError{name: newName, err: err}
+		}
+		volumeType, err := c.Flags().GetString(newFlagVolumeType)
+		if err != nil {
+			return &verbError{name: newName, err: err}
+		}
 		region = strings.TrimSpace(region)
 		account = strings.TrimSpace(account)
+		keyPointer = strings.TrimSpace(keyPointer)
+		volumeType = strings.TrimSpace(volumeType)
+		// The declared disk is one declaration, not two: a size with no volume
+		// type would make the printed command choose a type the card never
+		// declared, and a type with no size describes no disk. Both are
+		// flag-level refusals, so nothing is written.
+		if storageGB < 0 {
+			return newRefuse(newName, model.StorageRangeCode,
+				"--storage-gb must be a positive whole number of GB",
+				"pass --storage-gb with a positive size, or omit it")
+		}
+		if storageGB > 0 && volumeType == "" {
+			return newRefuse(newName, adapter.ProvisionVolumeTypeCode,
+				fmt.Sprintf("a declared disk needs storage_gb and volume_type: --storage-gb %d names no volume type", storageGB),
+				"pass --volume-type gp3 (or the type you want) with --storage-gb")
+		}
+		if volumeType != "" && storageGB == 0 {
+			return newRefuse(newName, adapter.ProvisionStorageCode,
+				fmt.Sprintf("a declared disk needs storage_gb and volume_type: --volume-type %q names no disk size", volumeType),
+				"pass --storage-gb <GB> with --volume-type, or omit --volume-type")
+		}
+		// key_pointer is a declared field: it must name a path a card may keep
+		// (model.IsKeyPointerPath), never key contents. The name the printed
+		// command uses is derived from it, so a pointer with no usable file
+		// stem is refused here rather than printing a command with no key.
+		if keyPointer != "" {
+			if !model.IsKeyPointerPath(keyPointer) {
+				return newRefuse(newName, model.KeyPointerPathCode,
+					"the key pointer is not a relative or ~/ path a card may store",
+					"pass --key-pointer keys/<name>.pem (or ~/.ssh/<name>.pem), never key contents")
+			}
+			if adapter.KeyPairName(keyPointer) == "" {
+				return newRefuse(newName, adapter.ProvisionKeyCode,
+					"the key pointer names no key pair: its file stem is not an EC2 key pair name",
+					"pass --key-pointer with a file name such as web-1.pem; the pair is named after the stem")
+			}
+		}
 		if len(args) != 1 {
 			return newRefuse(newName, "usage",
 				"new needs exactly one title", usageNew)
@@ -137,9 +207,9 @@ instance rather than scaffolded first.`,
 			return newRefuse(newName, "empty_title",
 				"new needs a non-empty title", usageNew)
 		}
-		if !isKnownAdapter(adapter) {
+		if !isKnownAdapter(adapterName) {
 			return newRefuse(newName, "unknown_adapter",
-				fmt.Sprintf("unknown adapter %q: known adapters are %s", adapter, strings.Join(knownAdapters(), ", ")),
+				fmt.Sprintf("unknown adapter %q: known adapters are %s", adapterName, strings.Join(knownAdapters(), ", ")),
 				"use one of: aws, digitalocean")
 		}
 		root, err := storePath(store)
@@ -151,12 +221,12 @@ instance rather than scaffolded first.`,
 		// The RESOLVED value is persisted in the card's creation-only scope, so
 		// the operator never retypes it on a billed verb. This is a creation
 		// read, not the D-4 fallback that billed verbs are forbidden to use.
-		account, err = resolveAccount(root, account, adapter)
+		account, err = resolveAccount(root, account, adapterName)
 		if err != nil {
 			return newRefuse(newName, "config_unreadable", err.Error(),
 				"check ~/.james/config.yaml, then run 'james new' again")
 		}
-		if code, message, fix := newScopeRefusal(adapter, account, region); code != "" {
+		if code, message, fix := newScopeRefusal(adapterName, account, region); code != "" {
 			return newRefuse(newName, code, message, fix)
 		}
 		machinesDir := filepath.Join(root, ids.MachinesDir)
@@ -169,6 +239,10 @@ instance rather than scaffolded first.`,
 		// resolved before the id plan and the write sink, so a refusal writes
 		// nothing. An injected seed/user pair keeps tests in temp dirs.
 		var enriched map[string]string
+		// specArch is the catalog entry's arch: the card does not store one, so
+		// it is the only way the printed command can resolve an image for the
+		// card's region AND arch (R56, S19 §2).
+		var specArch string
 		if specID != "" {
 			effectiveUser := userPath
 			if effectiveUser == "" {
@@ -191,6 +265,7 @@ instance rather than scaffolded first.`,
 					fmt.Sprintf("unknown spec %q: known specs are %s", specID, strings.Join(cat.KnownIDs(), ", ")),
 					"run 'james catalog list' to choose a known spec, or 'james catalog show <spec-id>' for detail")
 			}
+			specArch = strings.TrimSpace(entry.Arch)
 			enriched, err = catalog.Enrich(map[string]string{}, entry, region)
 			if err != nil {
 				var catalogErr *catalog.Error
@@ -211,7 +286,7 @@ instance rather than scaffolded first.`,
 				"check the store is readable")
 		}
 
-		plan, err := ids.Plan(existing, ids.Options{Adapter: adapter, Title: title, Store: root})
+		plan, err := ids.Plan(existing, ids.Options{Adapter: adapterName, Title: title, Store: root})
 		if err != nil {
 			code, message := planCode(err), planMessage(err)
 			return newRefuse(newName, code, message, fixFor(code))
@@ -230,14 +305,36 @@ instance rather than scaffolded first.`,
 				"check the card path and permissions, then run 'james new' again")
 		}
 
-		data, err := renderCard(plan, title, enriched, scopeFor(account, region))
+		declared := model.DeclaredFields{RateSource: rateSourceManual}
+		if keyPointer != "" {
+			declared.KeyPointer = keyPointer
+		}
+		if storageGB > 0 {
+			declared.StorageGB = storageGB
+			declared.VolumeType = volumeType
+		}
+		card := cardFor(plan, title, enriched, scopeFor(account, region), declared)
+		data, err := renderCardModel(card)
 		if err != nil {
 			return newRefuse(newName, "render_failed", err.Error(),
 				"try a different title and run 'james new' again")
 		}
 
+		// The provisioning block is resolved from the card this call is about
+		// to write, before the write: a card that cannot supply an input still
+		// gets scaffolded, but it never reaches the sink with a command that
+		// claims more than the card knows. Loading the table reads one local
+		// file; no provider is asked and no process exists (R56.3).
+		images, err := catalog.LoadImages(filepath.Join(root, imagesFileName))
+		if err != nil {
+			return newRefuse(newName, "image_table_unreadable", err.Error(),
+				"fix or remove "+filepath.Join(root, imagesFileName)+", then run 'james new' again")
+		}
+		provision := provisionFor(card, specArch, images)
+
 		if dryRun {
 			fmt.Fprintf(c.OutOrStdout(), "new: would write %s (id %s)\n", plan.Path, plan.ID)
+			printProvisionBlock(c.OutOrStdout(), card, provision)
 			return nil
 		}
 		if sink == nil {
@@ -249,6 +346,7 @@ instance rather than scaffolded first.`,
 				"check the store path is writable and run 'james new' again")
 		}
 		fmt.Fprintf(c.OutOrStdout(), "new: wrote %s (id %s)\n", plan.Path, plan.ID)
+		printProvisionBlock(c.OutOrStdout(), card, provision)
 		printNewNextStep(c.OutOrStdout(), plan.ID)
 		return nil
 	}
@@ -380,18 +478,20 @@ func listCardNames(dir string) ([]string, error) {
 // fresh card marks the source manual until `set` declares one.
 const rateSourceManual = "manual"
 
-// renderCard renders one card through model.Card so field spellings have one
-// owner. With no enriched map (the default), declared and observed stay empty
-// and the change log starts empty — the original behaviour. A catalog spec
-// fills only the fields the catalog owns; every fact still comes from local
-// data, so this function performs no I/O. scope is the creation-time scope
-// block (nil when the draft has no location to record).
-func renderCard(plan ids.Result, title string, enriched map[string]string, scope *model.Scope) ([]byte, error) {
+// cardFor builds the card model `new` writes, from the id plan, the title, the
+// catalog enrichment, the creation-time scope and the declared inputs the
+// caller supplied. It is pure: no I/O, no clock. Field spellings have one owner
+// (model.Card), so the printed provisioning block and the file on disk are
+// resolved from the same values.
+func cardFor(plan ids.Result, title string, enriched map[string]string, scope *model.Scope, declared model.DeclaredFields) model.Card {
+	if declared.RateSource == "" {
+		declared.RateSource = rateSourceManual
+	}
 	card := model.Card{
 		ID:        plan.ID,
 		Name:      title,
 		Adapter:   plan.Adapter,
-		Declared:  model.DeclaredFields{RateSource: rateSourceManual},
+		Declared:  declared,
 		Observed:  model.ObservedFields{},
 		Scope:     scope,
 		ChangeLog: []model.Change{},
@@ -415,9 +515,15 @@ func renderCard(plan ids.Result, title string, enriched map[string]string, scope
 			})
 		}
 	}
+	return card
+}
+
+// renderCardModel renders one card through model.Card so field spellings have
+// one owner: front matter only, delimited exactly as every writer writes it.
+func renderCardModel(card model.Card) ([]byte, error) {
 	front, err := yaml.Marshal(&card)
 	if err != nil {
-		return nil, fmt.Errorf("render card %q: %w", plan.ID, err)
+		return nil, fmt.Errorf("render card %q: %w", card.ID, err)
 	}
 	data := make([]byte, 0, len(front)+8)
 	data = append(data, "---\n"...)
@@ -464,4 +570,139 @@ func fixFor(code string) string {
 // newRefuse is the package's user-facing refusal (A7 exit code 1).
 func newRefuse(verb, code, message, fix string) error {
 	return &verbError{name: verb, err: &refusalError{Code: code, Message: message, Fix: fix}}
+}
+
+// provisionGap is one input the drafted card cannot supply, and the verb (or
+// the file) that supplies it. R56.1/R56.4 require the refusal to name both.
+type provisionGap struct {
+	Field  string
+	Supply string
+}
+
+// provisionBlock is what `new` prints after the card line: the resolved command,
+// the inputs it could not resolve, or the reason this adapter prints none. It is
+// output only: nothing here calls a provider, and Command is an argv an operator
+// runs, never one james runs.
+type provisionBlock struct {
+	Command []string
+	Gaps    []provisionGap
+	Blocked string
+}
+
+// provisionFor resolves one drafted card into the printed provisioning command
+// (R56.1, S19 §1-§2). It reads nothing: the card, the catalog entry's arch and
+// the offline image table are the whole input.
+//
+// Every required input comes from the card or the offline table. Nothing is
+// guessed: no subnet, no security group, no key pair taken from the account's
+// key list, and no image id invented. A missing input is a gap naming the field
+// and the verb that supplies it.
+func provisionFor(card model.Card, arch string, images *catalog.ImageTable) provisionBlock {
+	if provider := strings.ToLower(strings.TrimSpace(card.Adapter)); provider != "aws" {
+		return provisionBlock{Blocked: fmt.Sprintf(
+			"adapter %s has no printed command in this build; the printed command is 'aws ec2 run-instances'", card.Adapter)}
+	}
+
+	account, region := "", ""
+	if card.Scope != nil {
+		account = strings.TrimSpace(card.Scope.Account)
+		region = strings.TrimSpace(card.Scope.Region)
+	}
+	var gaps []provisionGap
+	if region == "" {
+		gaps = append(gaps, provisionGap{"region", "james new --region <region-id>"})
+	}
+	if account == "" {
+		gaps = append(gaps, provisionGap{"account", "james new --account <profile>"})
+	}
+	if strings.TrimSpace(card.Observed.Size) == "" {
+		gaps = append(gaps, provisionGap{"size", "james new --spec <spec-id> (an id from the offline catalog)"})
+	}
+	keyName := adapter.KeyPairName(card.Declared.KeyPointer)
+	if keyName == "" {
+		gaps = append(gaps, provisionGap{"key_pointer", "james set " + card.ID + " key_pointer=<path to the private key>"})
+	}
+	if card.Declared.StorageGB > 0 && strings.TrimSpace(card.Declared.VolumeType) == "" {
+		gaps = append(gaps, provisionGap{"volume_type", "james set " + card.ID + " volume_type=<gp3|gp2|io1|...>"})
+	}
+	if card.Declared.StorageGB <= 0 && strings.TrimSpace(card.Declared.VolumeType) != "" {
+		gaps = append(gaps, provisionGap{"storage_gb", "james set " + card.ID + " storage_gb=<GB>"})
+	}
+
+	// The image is resolved for the card's region AND arch. The arch comes from
+	// the catalog spec the card was enriched from; a card with no spec has no
+	// arch, and a table miss is a refusal, never a made-up AMI.
+	image, key := "", catalog.ImageKey(card.Adapter, region, arch)
+	switch {
+	case strings.TrimSpace(arch) == "":
+		gaps = append(gaps, provisionGap{"image", "the card records no arch: james new --spec <spec-id> so the image can be resolved for the arch"})
+	case region == "":
+		gaps = append(gaps, provisionGap{"image", "the card records no region: james new --region <region-id> so the image can be resolved for it"})
+	default:
+		if images != nil {
+			image, _ = images.Resolve(card.Adapter, region, arch)
+		}
+		if image == "" {
+			gaps = append(gaps, provisionGap{"image for " + key,
+				`add {"images":{"` + key + `":"ami-..."}} to the store's images.json; this build reads no DescribeImages`})
+		} else if !adapter.ValidImageID(image) {
+			gaps = append(gaps, provisionGap{"image for " + key,
+				"correct that entry in the store's images.json: it is not an AMI id"})
+			image = ""
+		}
+	}
+	if len(gaps) != 0 {
+		return provisionBlock{Gaps: gaps}
+	}
+
+	argv, err := adapter.ProvisionArgv(adapter.ProvisionRequest{
+		Provider:     card.Adapter,
+		Account:      account,
+		Region:       region,
+		ImageID:      image,
+		InstanceType: card.Observed.Size,
+		KeyName:      keyName,
+		CardID:       card.ID,
+		CardName:     card.Name,
+		StorageGB:    card.Declared.StorageGB,
+		VolumeType:   card.Declared.VolumeType,
+		// A subnet and a security group are deliberately absent: the card
+		// declares neither, and S19 §5 makes an undeclared one omitted so the
+		// provider default applies rather than a guess.
+	})
+	if err != nil {
+		var refusal adapter.Refusal
+		if errors.As(err, &refusal) {
+			return provisionBlock{Gaps: []provisionGap{{refusal.Field, refusal.Fix}}}
+		}
+		return provisionBlock{Gaps: []provisionGap{{"command", err.Error()}}}
+	}
+	return provisionBlock{Command: argv}
+}
+
+// printProvisionBlock prints the resolved command as one copy-pasteable block,
+// or names every input the card cannot supply. It is output only (R56.3).
+func printProvisionBlock(w io.Writer, card model.Card, plan provisionBlock) {
+	if plan.Blocked != "" {
+		fmt.Fprintf(w, "provision: no command printed for %s: %s\n", card.ID, plan.Blocked)
+		return
+	}
+	if len(plan.Command) == 0 {
+		fmt.Fprintln(w, "provision: no command printed; the card cannot resolve these inputs yet:")
+		for _, gap := range plan.Gaps {
+			fmt.Fprintf(w, "  missing: %s\n", gap.Field)
+			fmt.Fprintf(w, "  supply:  %s\n", gap.Supply)
+		}
+		return
+	}
+	fmt.Fprintln(w, "provision: run this to obtain the instance; james launched nothing:")
+	for _, line := range strings.Split(adapter.FormatProvisionCommand(plan.Command), "\n") {
+		fmt.Fprintf(w, "    %s\n", line)
+	}
+	if card.Declared.StorageGB > 0 {
+		fmt.Fprintf(w, "  note: the block-device mapping names %s as the root device; adjust it if your image differs.\n",
+			adapter.RootDeviceName)
+	}
+	fmt.Fprintf(w, "  then: james sync  (it proposes adopting an instance tagged %s=%s into this card)\n",
+		adapter.CardTagKey, card.ID)
 }

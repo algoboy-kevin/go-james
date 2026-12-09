@@ -287,6 +287,103 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 		return found, acct, nil
 	}
 
+	// R56.2: the printed provisioning command tags its instance with
+	// james:id=<card id>, so a draft card can be matched to the machine that
+	// came back. Both caches are lazy: a store with no scoped draft costs no
+	// extra read and no provider call, so a sync that cannot print a command is
+	// exactly as cheap as it was before.
+	taggedCache := map[string]taggedRegion{}
+	var claimed map[string]string
+	claimedIDs := func() map[string]string {
+		if claimed != nil {
+			return claimed
+		}
+		claimed = make(map[string]string, len(names))
+		for _, candidate := range names {
+			if !strings.EqualFold(filepath.Ext(candidate), ".yaml") {
+				continue
+			}
+			raw, err := deps.Store.Read(candidate)
+			if err != nil {
+				continue
+			}
+			var held model.Card
+			if _, decodeFindings := yamlio.Decode(candidate, raw, &held); len(decodeFindings) != 0 {
+				continue
+			}
+			if id := strings.TrimSpace(held.Observed.ProviderID); id != "" {
+				claimed[id] = candidate
+			}
+		}
+		return claimed
+	}
+
+	// adoptDraft matches one draft card against the james:id tags of the
+	// instances in the card's own scope region. It reads that region and no
+	// other: a card that cannot say where it lives is skipped exactly as it was
+	// before, and a --region flag never redirects which machine is the card's.
+	adoptDraft := func(name string, card model.Card) adoption {
+		if card.Scope == nil || strings.TrimSpace(card.Scope.Region) == "" {
+			return adoption{}
+		}
+		region := strings.TrimSpace(card.Scope.Region)
+		acct := strings.TrimSpace(card.Scope.Account)
+		if acct == "" {
+			resolved, err := accountFor(card.Adapter)
+			if err != nil {
+				return adoption{note: "its scope names no account, so james cannot read the region it lives in"}
+			}
+			acct = resolved
+		}
+		call := adapter.DescribeCall(acct, []string{region})
+		key := card.Adapter + "|" + acct + "|" + region
+		read, cached := taggedCache[key]
+		if !cached {
+			found, err := deps.NewAdapter(card.Adapter, acct, []string{region})
+			switch {
+			case err != nil:
+				read.err = err
+			default:
+				reader, ok := found.(cardTagReader)
+				if !ok {
+					// The adapter cannot list tags, so it cannot close the
+					// loop; the draft keeps the skip line it always had.
+					return adoption{}
+				}
+				read.instances, read.how, read.err = reader.TaggedInstances(adapter.Options{
+					Account: acct, Regions: []string{region}, How: how,
+				})
+			}
+			taggedCache[key] = read
+		}
+		if read.err != nil {
+			return adoption{err: read.err, call: call}
+		}
+		instance, matched, ambiguous := adapter.CardOwner(read.instances, card.ID)
+		switch {
+		case ambiguous:
+			return adoption{note: fmt.Sprintf("more than one instance carries %s=%s in %s, so james will not pick which one is this card's",
+				adapter.CardTagKey, card.ID, region)}
+		case !matched:
+			return adoption{note: fmt.Sprintf("no instance carries %s=%s in %s (run the printed command, then 'james sync')",
+				adapter.CardTagKey, card.ID, region)}
+		}
+		if owner, taken := claimedIDs()[instance.ID]; taken {
+			return adoption{note: fmt.Sprintf("instance %s already belongs to card %s, so this draft is not given it as well",
+				instance.ID, owner)}
+		}
+		return adoption{
+			found: true,
+			proposal: syncProposal{
+				Card:  name,
+				Field: "provider_id",
+				From:  "",
+				To:    instance.ID,
+				How:   read.how,
+			},
+		}
+	}
+
 	for _, name := range names {
 		if !strings.EqualFold(filepath.Ext(name), ".yaml") {
 			continue
@@ -316,9 +413,28 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 		// That is the scaffolded draft (and any card observed before an id
 		// was recorded), so it is never observed: a read must not promote a
 		// draft to active by itself (T3, Decision 5).
+		//
+		// R56.2 is the one exception, and it is not a read of the instance:
+		// the machine whose james:id tag equals this card's id is the machine
+		// the printed command created, so it is proposed as an adoption into
+		// this card rather than scaffolded as a second one.
 		if strings.TrimSpace(card.Observed.ProviderID) == "" {
-			skipped = append(skipped, fmt.Sprintf("%s: no provider_id, so there is no instance to read (a draft is never observed; record it with 'james observe %s provider_id=<id>')",
-				name, name))
+			match := adoptDraft(name, card)
+			switch {
+			case match.err != nil && errors.Is(match.err, adapter.ErrDeniedRead):
+				_, finding := gates.DeniedReadGate(name, card.Observed.State, match.call)
+				findings = append(findings, finding)
+			case match.err != nil:
+				skipped = append(skipped, fmt.Sprintf("%s: the tag read failed (%v); record the id with 'james observe %s provider_id=<id>'",
+					name, match.err, name))
+			case match.found:
+				proposals = append(proposals, match.proposal)
+			case match.note != "":
+				skipped = append(skipped, name+": "+match.note)
+			default:
+				skipped = append(skipped, fmt.Sprintf("%s: no provider_id, so there is no instance to read (a draft is never observed; record it with 'james observe %s provider_id=<id>')",
+					name, name))
+			}
 			continue
 		}
 
@@ -385,6 +501,17 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 		fmt.Fprintf(w, "sync: skipped %s\n", line)
 	}
 	for _, proposal := range proposals {
+		// An adoption is a proposal on provider_id with no current value: the
+		// instance the card's own tag names. It is not a diff, so it is printed
+		// as the adopt step it is, with the verb that records it (set refuses
+		// provider_id; observe owns it).
+		if proposal.Field == "provider_id" && proposal.From == "" {
+			fmt.Fprintf(w, "%s: adopt %s -> %s (how: %s)\n",
+				proposal.Card, proposal.Field, proposal.To, proposal.How)
+			fmt.Fprintf(w, "  fix: james observe %s provider_id=%s --how %q\n",
+				proposal.Card, proposal.To, proposal.How)
+			continue
+		}
 		fmt.Fprintf(w, "%s: %s %s -> %s (how: %s)\n",
 			proposal.Card, proposal.Field, proposal.From, proposal.To, proposal.How)
 	}
@@ -398,6 +525,39 @@ func runSync(c *cobra.Command, deps SyncDeps) error {
 // four-operation contract's Observe, which has no card to address.
 type instanceObserver interface {
 	ObserveInstance(adapter.Options, string) (adapter.Observation, error)
+}
+
+// cardTagReader is the optional adapter capability a draft card's tag match
+// uses (R56.2, S19 §4): one region-wide read of the instances carrying a
+// james:id tag. The AWS adapter implements it. An adapter without it proposes no
+// adoption, so a draft keeps the skip line it always had.
+type cardTagReader interface {
+	TaggedInstances(adapter.Options) ([]adapter.TaggedInstance, string, error)
+}
+
+// taggedRegion is one cached region-wide tag read: the instances it listed, the
+// argv that produced them and the failure, if any.
+type taggedRegion struct {
+	instances []adapter.TaggedInstance
+	how       string
+	err       error
+}
+
+// adoption is the outcome of matching one draft card against the tags a region
+// already returned. exactly one of proposal/found/note/err describes it.
+type adoption struct {
+	// proposal is set when exactly one untagged-owner instance carries the
+	// card's id and no other card names it.
+	proposal syncProposal
+	// found reports that proposal is set.
+	found bool
+	// note explains why no proposal was made, when a read did run.
+	note string
+	// err is a provider failure; a denial is reported as UNKNOWN, not absence.
+	err error
+	// call names the read a denial refused, so the finding can say what was
+	// refused rather than only that something was.
+	call string
 }
 
 // observeCard reads the instance one card names. It is the only place the

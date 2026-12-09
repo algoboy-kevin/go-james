@@ -255,7 +255,12 @@ func TestOfflineStoreRoundTrip(t *testing.T) {
 		run(args...)
 	}
 
-	walkErr := filepath.WalkDir(home, func(path string, entry fs.DirEntry, err error) error {
+	// R19.1 is about the STORE: no database, socket or daemon under ~/.james.
+	// Walking the whole home let an external tool's own files fail the check -
+	// the AWS CLI writes ~/.aws/cli/cache/session.db when james shells out to
+	// it, and that cache is not a store file (JMS-109 CI).
+	storeRoot := filepath.Join(home, ".james")
+	walkErr := filepath.WalkDir(storeRoot, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
