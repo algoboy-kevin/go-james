@@ -69,6 +69,13 @@ func table() []Field {
 		{"desired_builds", Declared, "per-workload desired version keyed by workload name (R38)"},
 		{"storage_gb", Declared, "declared disk size in GB (R43)"},
 		{"volume_type", Declared, "declared disk volume type as the provider spells it (R43)"},
+		// The provider-side provisioning inputs (R59/S20 §3). They are declared
+		// because the operator declares them, and adapter-neutral because each
+		// adapter maps them to its own vocabulary; key_pointer stays the LOCAL
+		// file and is never a source for provider_key.
+		{"provider_key", Declared, "provider-side key identity the launch attaches (R59)"},
+		{"network_group", Declared, "provider-side network group the instance joins (R59)"},
+		{"network_subnet", Declared, "provider-side subnet the instance launches into (R59)"},
 		// Watch: the root-level declared section, `set` only (F9/R22/R35).
 		{"watch.paths", Watch, "remote paths whose newest mtime is watched"},
 		{"watch.processes", Watch, "process matchers that must be seen running"},

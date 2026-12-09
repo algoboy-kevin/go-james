@@ -36,10 +36,18 @@ const usageNew = `james new --adapter <name> <title>`
 // carry every input the printed provisioning command needs (R56). Without them
 // a fresh card could never print one: key_pointer and the declared disk are
 // declared fields, and a declared field has no writer at scaffold time.
+//
+// newFlagProviderKey, newFlagNetworkGroup and newFlagNetworkSubnet declare the
+// provider-side provisioning inputs (R59/S20 §3). They are separate from
+// key-pointer on purpose: key_pointer names a LOCAL file and its stem is never
+// a provider key name, so the provider identity is declared, never derived.
 const (
-	newFlagKeyPointer = "key-pointer"
-	newFlagStorageGB  = "storage-gb"
-	newFlagVolumeType = "volume-type"
+	newFlagKeyPointer    = "key-pointer"
+	newFlagStorageGB     = "storage-gb"
+	newFlagVolumeType    = "volume-type"
+	newFlagProviderKey   = "provider-key"
+	newFlagNetworkGroup  = "network-group"
+	newFlagNetworkSubnet = "network-subnet"
 )
 
 // imagesFileName is the offline image table inside the store. The catalog
@@ -108,9 +116,14 @@ The verb has no provider path: it never talks to a cloud, it runs no provider
 command, and it does not write outside the store. What it prints is an
 'aws ec2 run-instances' argv resolved from the card itself - the image for the
 card's region and arch, the instance type from size, the key pair from
-key_pointer, the declared disk, and a james:id tag carrying the card id - so
+provider_key, the declared disk, and a james:id tag carrying the card id - so
 running it and then 'james sync' proposes adopting that instance into this card
 instead of a second card.
+
+key_pointer names a LOCAL key file and is never turned into a provider key
+name; provider_key is the provider-side identity the launch attaches. When the
+card declares no network group or subnet the block prints a note naming the
+provider default instead of choosing one.
 
 An input the card cannot supply prints no command; the output names the input
 and the verb that supplies it. The printed command is output only: nothing in
@@ -122,9 +135,12 @@ james calls run-instances, and a refusal never reaches the write sink.`,
 	cmd.Flags().String("spec", "", "offline catalog spec id used to enrich the draft")
 	cmd.Flags().String("account", "", "named credential profile the card's scope records (never a key, token or password)")
 	cmd.Flags().String("region", catalog.DefaultRegion, "region that sets BOTH the catalog price on the draft AND the card's lifecycle scope")
-	cmd.Flags().String(newFlagKeyPointer, "", "card-relative path to the private key; the printed command names the key pair after its file stem")
+	cmd.Flags().String(newFlagKeyPointer, "", "card-relative path to the private key; it names a LOCAL file only and is never the provider key name")
 	cmd.Flags().Int(newFlagStorageGB, 0, "declared disk size in GB for the printed block-device mapping")
 	cmd.Flags().String(newFlagVolumeType, "", "declared volume type (gp3, gp2, io1, ...); required with --storage-gb")
+	cmd.Flags().String(newFlagProviderKey, "", "provider-side key identity the launch attaches (an EC2 key pair name today); declared, never derived from --key-pointer")
+	cmd.Flags().String(newFlagNetworkGroup, "", "provider-side network group the instance joins (a security group id today)")
+	cmd.Flags().String(newFlagNetworkSubnet, "", "provider-side subnet the instance launches into")
 	cmd.Flags().Bool("dry-run", false, "preview writes without writing")
 	cmd.RunE = func(c *cobra.Command, args []string) error {
 		adapterName, err := c.Flags().GetString("adapter")
@@ -159,10 +175,25 @@ james calls run-instances, and a refusal never reaches the write sink.`,
 		if err != nil {
 			return &verbError{name: newName, err: err}
 		}
+		providerKey, err := c.Flags().GetString(newFlagProviderKey)
+		if err != nil {
+			return &verbError{name: newName, err: err}
+		}
+		networkGroup, err := c.Flags().GetString(newFlagNetworkGroup)
+		if err != nil {
+			return &verbError{name: newName, err: err}
+		}
+		networkSubnet, err := c.Flags().GetString(newFlagNetworkSubnet)
+		if err != nil {
+			return &verbError{name: newName, err: err}
+		}
 		region = strings.TrimSpace(region)
 		account = strings.TrimSpace(account)
 		keyPointer = strings.TrimSpace(keyPointer)
 		volumeType = strings.TrimSpace(volumeType)
+		providerKey = strings.TrimSpace(providerKey)
+		networkGroup = strings.TrimSpace(networkGroup)
+		networkSubnet = strings.TrimSpace(networkSubnet)
 		// The declared disk is one declaration, not two: a size with no volume
 		// type would make the printed command choose a type the card never
 		// declared, and a type with no size describes no disk. Both are
@@ -183,19 +214,28 @@ james calls run-instances, and a refusal never reaches the write sink.`,
 				"pass --storage-gb <GB> with --volume-type, or omit --volume-type")
 		}
 		// key_pointer is a declared field: it must name a path a card may keep
-		// (model.IsKeyPointerPath), never key contents. The name the printed
-		// command uses is derived from it, so a pointer with no usable file
-		// stem is refused here rather than printing a command with no key.
-		if keyPointer != "" {
-			if !model.IsKeyPointerPath(keyPointer) {
-				return newRefuse(newName, model.KeyPointerPathCode,
-					"the key pointer is not a relative or ~/ path a card may store",
-					"pass --key-pointer keys/<name>.pem (or ~/.ssh/<name>.pem), never key contents")
-			}
-			if adapter.KeyPairName(keyPointer) == "" {
-				return newRefuse(newName, adapter.ProvisionKeyCode,
-					"the key pointer names no key pair: its file stem is not an EC2 key pair name",
-					"pass --key-pointer with a file name such as web-1.pem; the pair is named after the stem")
+		// (model.IsKeyPointerPath), never key contents. It is a LOCAL file, so
+		// its stem is not examined: the provider key identity is its own field
+		// (provider_key), and no name is ever derived from this spelling
+		// (R59.3/S20 §3).
+		if keyPointer != "" && !model.IsKeyPointerPath(keyPointer) {
+			return newRefuse(newName, model.KeyPointerPathCode,
+				"the key pointer is not a relative or ~/ path a card may store",
+				"pass --key-pointer keys/<name>.pem (or ~/.ssh/<name>.pem), never key contents")
+		}
+		// The R23.3 rule reaches these new declared fields too: a provider key
+		// name or a network id is a name, never key material or an inline
+		// assignment, and `set` already refuses such a value. One predicate,
+		// both writers, so the scaffold cannot store what set would reject.
+		for _, field := range []struct{ flag, value string }{
+			{newFlagProviderKey, providerKey},
+			{newFlagNetworkGroup, networkGroup},
+			{newFlagNetworkSubnet, networkSubnet},
+		} {
+			if model.CredentialShaped(field.value) {
+				return newRefuse(newName, adapter.SecretValueCode,
+					"a credential value is refused in --"+field.flag,
+					"pass a name or an id, never a key, token or password")
 			}
 		}
 		if len(args) != 1 {
@@ -308,6 +348,15 @@ james calls run-instances, and a refusal never reaches the write sink.`,
 		declared := model.DeclaredFields{RateSource: rateSourceManual}
 		if keyPointer != "" {
 			declared.KeyPointer = keyPointer
+		}
+		if providerKey != "" {
+			declared.ProviderKey = providerKey
+		}
+		if networkGroup != "" {
+			declared.NetworkGroup = networkGroup
+		}
+		if networkSubnet != "" {
+			declared.NetworkSubnet = networkSubnet
 		}
 		if storageGB > 0 {
 			declared.StorageGB = storageGB
@@ -596,7 +645,9 @@ type provisionBlock struct {
 // Every required input comes from the card or the offline table. Nothing is
 // guessed: no subnet, no security group, no key pair taken from the account's
 // key list, and no image id invented. A missing input is a gap naming the field
-// and the verb that supplies it.
+// and the verb that supplies it. The provider key identity is provider_key
+// alone: the v1.7.0 derivation from the key_pointer file stem is gone, because
+// a local file name is not a provider key pair (R59.3/S20 §3).
 func provisionFor(card model.Card, arch string, images *catalog.ImageTable) provisionBlock {
 	if provider := strings.ToLower(strings.TrimSpace(card.Adapter)); provider != "aws" {
 		return provisionBlock{Blocked: fmt.Sprintf(
@@ -618,8 +669,16 @@ func provisionFor(card model.Card, arch string, images *catalog.ImageTable) prov
 	if strings.TrimSpace(card.Observed.Size) == "" {
 		gaps = append(gaps, provisionGap{"size", "james new --spec <spec-id> (an id from the offline catalog)"})
 	}
-	keyName := adapter.KeyPairName(card.Declared.KeyPointer)
+	keyName := strings.TrimSpace(card.Declared.ProviderKey)
 	if keyName == "" {
+		// The provider-side key is declared, never derived: a card whose only
+		// key fact is a local pointer gets no command and a fix that writes the
+		// field the command actually consumes (R59.3).
+		gaps = append(gaps, provisionGap{"provider_key", "james set " + card.ID + " provider_key=<provider key pair name>"})
+	}
+	// key_pointer stays a launch input (R56.4): the printed block describes a
+	// machine the owner can then reach, and the local key is what ssh uses.
+	if strings.TrimSpace(card.Declared.KeyPointer) == "" {
 		gaps = append(gaps, provisionGap{"key_pointer", "james set " + card.ID + " key_pointer=<path to the private key>"})
 	}
 	if card.Declared.StorageGB > 0 && strings.TrimSpace(card.Declared.VolumeType) == "" {
@@ -704,6 +763,25 @@ func printProvisionBlock(w io.Writer, card model.Card, plan provisionBlock) {
 		fmt.Fprintf(w, "  note: the block-device mapping names %s as the root device; adjust it if your image differs.\n",
 			adapter.RootDeviceName)
 	}
+	for _, note := range networkDefaultNotes(card) {
+		fmt.Fprintf(w, "  %s\n", note)
+	}
 	fmt.Fprintf(w, "  then: james sync  (it proposes adopting an instance tagged %s=%s into this card)\n",
 		adapter.CardTagKey, card.ID)
+}
+
+// networkDefaultNotes states the network defaults the printed command relies on
+// when the card declares no network placement (R59.4). An undeclared input is
+// never guessed: the command omits it, and the operator is told which default
+// the account's provider will apply. One note per undeclared field, in a stable
+// order, so a card that declares both gets none.
+func networkDefaultNotes(card model.Card) []string {
+	var notes []string
+	if strings.TrimSpace(card.Declared.NetworkGroup) == "" {
+		notes = append(notes, "note: network_group is unset on this card, so the command names no network group; the account's default security group applies.")
+	}
+	if strings.TrimSpace(card.Declared.NetworkSubnet) == "" {
+		notes = append(notes, "note: network_subnet is unset on this card, so the command names no subnet; the account's default VPC subnet applies.")
+	}
+	return notes
 }

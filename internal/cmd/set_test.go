@@ -181,8 +181,8 @@ func TestSetVerbChangesDeclaredFields(t *testing.T) {
 		"monthly_rate":  "250.00",
 		"rate_source":   "catalog",
 		"desired_build": "v2",
-		"storage_gb":    "10",
-		"volume_type":   "gp3",
+		"storage_gb":    "10", "provider_key": "james-web-1", // R59: packed so cited lines below keep their numbers
+		"volume_type": "gp3", "network_group": "sg-0a1b2c3d", "network_subnet": "subnet-0a1b2c3d",
 	}
 	names := fields.Names(fields.Declared)
 	if len(names) != len(values)+1 {

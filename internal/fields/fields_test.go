@@ -68,8 +68,8 @@ func TestSetRejectsObservedField(t *testing.T) {
 
 func TestObserveRejectsDeclaredField(t *testing.T) {
 	names := fields.Names(fields.Declared)
-	if len(names) != 14 {
-		t.Fatalf("declared field count = %d, want 14: %v", len(names), names)
+	if len(names) != 17 {
+		t.Fatalf("declared field count = %d, want 17: %v", len(names), names)
 	}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
@@ -214,8 +214,8 @@ func TestOwnerTableHasExactlyOneWriterPerField(t *testing.T) {
 			t.Errorf("Writer(%q) = %q, want %q", f.Name, got, want)
 		}
 	}
-	if len(seen) != 29 {
-		t.Errorf("table has %d fields, want 29", len(seen))
+	if len(seen) != 32 {
+		t.Errorf("table has %d fields, want 32", len(seen))
 	}
 
 	// Table() is a copy: a caller editing it cannot change enforcement.
