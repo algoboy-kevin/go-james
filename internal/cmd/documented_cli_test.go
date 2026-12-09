@@ -249,7 +249,7 @@ func TestDocumentedInvocationsRunFromTempStore(t *testing.T) {
 		{name: "validate <path>", args: []string{"validate", ""}, want: "no findings"}, // path filled below
 		{
 			name:   "set <path> purpose=...",
-			args:   []string{"set", "", "purpose=documented cli"}, // path filled below
+			args:   []string{"set", "machines/" + documentedCard + ".yaml", "purpose=documented cli"},
 			want:   "set: ",
 			writes: true,
 			verify: func(t *testing.T, s documentedStore) {

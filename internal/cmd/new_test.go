@@ -77,7 +77,9 @@ func runNewWithCatalog(t *testing.T, store, seedPath, userPath string, args ...s
 // newTestStore returns a store with its machines directory already present.
 func newTestStore(t *testing.T) string {
 	t.Helper()
-	store := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	store := filepath.Join(home, ".james")
 	if err := os.MkdirAll(filepath.Join(store, ids.MachinesDir), 0o755); err != nil {
 		t.Fatalf("create machines dir: %v", err)
 	}
