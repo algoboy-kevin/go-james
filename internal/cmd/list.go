@@ -206,7 +206,10 @@ func emitEnvelope(c *cobra.Command, name string, ok bool, refusal any, code int,
 	if _, err := fmt.Fprintln(c.OutOrStdout(), string(line)); err != nil {
 		return err
 	}
+	// The failure envelope is on stdout: the shared failure renderer must not
+	// write a second one when this error reaches it (S12 §1).
 	if !ok {
+		markEnvelopeEmitted(c)
 		return &verbError{name: name, err: &exitStatus{code: code}}
 	}
 	return nil
