@@ -6,7 +6,7 @@ state: shipped
 needs: []
 optional_needs: []
 specs: []
-requirements: ["R43", "R44"]
+requirements: ["R43"]
 paths: ["internal/model", "internal/fields", "internal/catalog", "internal/cmd", "internal/status", "internal/schema", "testdata/json"]
 blocked: false
 body: "v1.5.0: a card states its disk where it states its size — declared by the owner, observed from DescribeVolumes, rendered instead of 'unspecified disk', and costed in per_day when the volume type has a price."

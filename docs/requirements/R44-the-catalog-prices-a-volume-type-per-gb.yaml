@@ -5,7 +5,7 @@ rationale: "go-james#118's second half: JMS-98 shipped the declared disk, its re
 priority: should
 phase: "1.6.0"
 state: approved
-features: ["F16"]
+features: ["F17"]
 needs: ["R43"]
 blocked: false
 criteria:
