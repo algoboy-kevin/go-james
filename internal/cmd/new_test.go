@@ -772,7 +772,7 @@ func TestNewHelpDoesNotClaimToCreateAMachine(t *testing.T) {
 		t.Fatalf("help: %v", err)
 	}
 	help := out.String()
-	for _, want := range []string{"scaffold", "writes only the card file"} {
+	for _, want := range []string{"scaffold one card for a machine", "print the exact provider command"} {
 		if !strings.Contains(help, want) {
 			t.Fatalf("new --help does not contain %q:\n%s", want, help)
 		}
