@@ -18,6 +18,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/algoboy-kevin/go-james/internal/catalog"
 	"github.com/algoboy-kevin/go-james/internal/gates"
 	"github.com/algoboy-kevin/go-james/internal/ids"
 	"github.com/algoboy-kevin/go-james/internal/model"
@@ -441,13 +442,58 @@ func draftAction(entries []draftEntry) next.Action {
 // draftLine is the `status` text row for one draft (R51.2/S15 §3):
 // "draft: <id>  missing: <input>, <input>". A draft that carries every launch
 // input says so instead of printing an empty list.
-func draftLine(entry draftEntry) string {
+func draftLine(entry draftEntry, imageRecorded bool) string {
 	missing := model.MissingLaunchInputs(entry.Card)
-	detail := "none: launch inputs are complete"
+	detail := "none"
 	if len(missing) != 0 {
 		detail = strings.Join(missing, ", ")
 	}
-	return fmt.Sprintf("draft: %s  missing: %s", entry.Card.ID, detail)
+	// R57 makes the image a launch input, and only the store can answer it.
+	// Saying "launch inputs are complete" without that check was a claim the
+	// next `james new` immediately contradicted, so the row states the image
+	// separately instead of folding it into a completeness verdict.
+	image := "image: recorded"
+	if !imageRecorded {
+		image = `image: not recorded - run 'james catalog set-image --region <region> --arch <arch> --ami <id> --how "<command>"'`
+	}
+	return fmt.Sprintf("draft: %s  missing: %s  %s", entry.Card.ID, detail, image)
+}
+
+// draftImagesRecorded answers, per draft, whether the store's image table holds
+// any image for the card's adapter and region. It reads one local file and
+// never a provider; an unreadable store answers true, so a broken table cannot
+// invent a missing input.
+func draftImagesRecorded(entries []draftEntry) map[string]bool {
+	out := make(map[string]bool, len(entries))
+	root, err := resolveStore("")
+	if err != nil {
+		return out
+	}
+	table, err := catalog.LoadImages(filepath.Join(root, imagesFileName))
+	if err != nil || table == nil {
+		for _, e := range entries {
+			out[e.Card.ID] = true
+		}
+		return out
+	}
+	for _, e := range entries {
+		region := ""
+		if e.Card.Scope != nil {
+			region = strings.TrimSpace(e.Card.Scope.Region)
+		}
+		prefix := e.Card.Adapter + "/" + region + "/"
+		if region == "" {
+			out[e.Card.ID] = false
+			continue
+		}
+		for _, key := range table.Keys() {
+			if strings.HasPrefix(key, prefix) {
+				out[e.Card.ID] = true
+				break
+			}
+		}
+	}
+	return out
 }
 
 // cardPathNames returns the store-relative path of every decoded card, in store

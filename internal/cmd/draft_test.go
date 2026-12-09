@@ -307,3 +307,27 @@ func TestBindingProviderIDFlipsDraftInTheSameRun(t *testing.T) {
 		t.Fatalf("card does not carry the bound id: %q", data)
 	}
 }
+
+// TestDraftLineStatesTheImageSeparately is the R51.2/R57 seam: the draft row
+// used to say "launch inputs are complete" for a card `new` refused because no
+// image was recorded. It now states the image on its own, so the two surfaces
+// cannot contradict each other.
+func TestDraftLineStatesTheImageSeparately(t *testing.T) {
+	entry := draftEntry{Card: model.Card{ID: "aws-draft-9", Adapter: "aws"}}
+
+	missing := draftLine(entry, false)
+	if strings.Contains(missing, "complete") {
+		t.Fatalf("draft line %q still claims completeness without checking the image", missing)
+	}
+	if !strings.Contains(missing, "image: not recorded") {
+		t.Fatalf("draft line %q does not name the unrecorded image", missing)
+	}
+	if !strings.Contains(missing, "catalog set-image") {
+		t.Fatalf("draft line %q does not name the verb that records one", missing)
+	}
+
+	recorded := draftLine(entry, true)
+	if !strings.Contains(recorded, "image: recorded") {
+		t.Fatalf("draft line %q does not report a recorded image", recorded)
+	}
+}

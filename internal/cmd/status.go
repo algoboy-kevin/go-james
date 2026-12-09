@@ -224,8 +224,9 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 		}
 		// R51.2/S15 §3: each draft is named with the launch inputs it still
 		// lacks, instead of being counted as a stale machine.
+		recorded := draftImagesRecorded(drafts)
 		for _, entry := range drafts {
-			fmt.Fprintln(c.OutOrStdout(), draftLine(entry))
+			fmt.Fprintln(c.OutOrStdout(), draftLine(entry, recorded[entry.Card.ID]))
 		}
 		cardsByPath := make(map[string]model.Card, len(selected))
 		for _, item := range selected {
