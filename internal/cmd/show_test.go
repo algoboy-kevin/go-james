@@ -502,7 +502,7 @@ func TestShowRendersDeclaredDisk(t *testing.T) {
 	// fixture-backed and the marker names the exact probe that would replace it.
 	for _, want := range []string{
 		"storage: 10 GB gp3\n",
-		"cost/day: 2.43 (storage: fixture price - run james catalog price-probe gp3 --region us-east-1)\n",
+		"cost/day: 2.43 (storage: fixture price - run james catalog set-price gp3 --per-gb-month <rate> --region us-east-1)\n",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("show detail missing %q; got %q", want, text)
