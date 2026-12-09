@@ -276,7 +276,7 @@ func TestShowTextHeadAddressNextLastObserved(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"id: web-1\nname: web-1\nadapter: aws\nstate: active\naddress: 10.0.0.8\ncost/day: 2.40\n",
+		"id: web-1\nname: web-1\nadapter: aws\nstate: active\naddress: 10.0.0.8\nstorage: unknown\ncost/day: 2.40\n",
 		"next: clean: ",
 		"last_observed: 2023-11-14T22:00:00Z\n",
 		"liveness: live\nfreshness: UNKNOWN\nservices: UNKNOWN\n",
@@ -475,5 +475,59 @@ func TestShowJSONDerivedMatchesTextAfterSet(t *testing.T) {
 	after, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(after, before) {
 		t.Errorf("show mutated the card: err=%v equal=%v", err, bytes.Equal(after, before))
+	}
+}
+
+// TestShowRendersDeclaredDisk is R43.1/R43.2 through the real verbs: `set`
+// declares the pair, `show` renders "10 GB gp3" instead of an unspecified disk,
+// and per_day becomes "?" because no volume price is known — never the
+// instance-only figure, which would omit the disk.
+func TestShowRendersDeclaredDisk(t *testing.T) {
+	deps, path := watchReadDeps(t, showScopedCardYAML)
+	for _, assignment := range []string{"storage_gb=10", "volume_type=gp3"} {
+		if stdout, stderr, code := runSet(t, path, assignment); code != ExitOK || stderr != "" {
+			t.Fatalf("set %s: exit=%d stderr=%q stdout=%q", assignment, code, stderr, stdout)
+		}
+	}
+
+	text, err := runShowCapture(t, deps, "web-1")
+	if err != nil {
+		if _, ok := err.(*readExit); !ok {
+			t.Fatalf("show detail: %v; stdout=%q", err, text)
+		}
+	}
+	for _, want := range []string{"storage: 10 GB gp3\n", "cost/day: ?\n"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("show detail missing %q; got %q", want, text)
+		}
+	}
+
+	stdout, err := runShowCapture(t, deps, "web-1", "--json")
+	if err != nil {
+		t.Fatalf("show --json: %v; stdout=%q", err, stdout)
+	}
+	card := decodeShowCard(t, stdout)
+	var declared map[string]any
+	if err := json.Unmarshal(card["declared"], &declared); err != nil {
+		t.Fatalf("decode declared: %v; raw=%s", err, card["declared"])
+	}
+	if declared["storage_gb"] != float64(10) || declared["volume_type"] != "gp3" {
+		t.Errorf("declared disk = %v/%v, want 10/gp3", declared["storage_gb"], declared["volume_type"])
+	}
+
+	// R43.4: a card that declares no disk carries neither member, so its
+	// envelope keeps the v1.4.0 shape byte for byte.
+	plain, err := runShowCapture(t, watchDeps([]byte(showScopedCardYAML)), "web-1", "--json")
+	if err != nil {
+		t.Fatalf("show --json without a disk: %v; stdout=%q", err, plain)
+	}
+	var bare map[string]any
+	if err := json.Unmarshal(decodeShowCard(t, plain)["declared"], &bare); err != nil {
+		t.Fatalf("decode declared: %v", err)
+	}
+	for _, absent := range []string{"storage_gb", "volume_type"} {
+		if _, ok := bare[absent]; ok {
+			t.Errorf("a card that declares no disk emitted declared.%s", absent)
+		}
 	}
 }

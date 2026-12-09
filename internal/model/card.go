@@ -172,6 +172,15 @@ type DeclaredFields struct {
 	// order; YAML renders its keys sorted, so the file is deterministic. It
 	// cannot be set alongside the scalar DesiredBuild (BuildConflicts).
 	DesiredBuilds map[string]string `yaml:"desired_builds,omitempty"`
+	// StorageGB is the declared disk size in GB (R43/F16). Zero means the card
+	// declares no disk: absence stays absent and renders "unknown", never "0 GB".
+	// It carries omitempty so a card that declares no disk renders the exact
+	// v1.4.0 byte sequence.
+	StorageGB int `yaml:"storage_gb,omitempty"`
+	// VolumeType is the declared volume type as the provider spells it (gp3,
+	// gp2, io1, st1, ...). Empty means undeclared, and an undeclared type is
+	// never assumed: a disk with no type is unpriced, not priced as gp3.
+	VolumeType string `yaml:"volume_type,omitempty"`
 }
 
 // Stable value codes for the R23 pointer fields. The secret code lives in
@@ -184,7 +193,17 @@ const (
 	PortRangeCode         = "port_out_of_range"
 	KeyPointerPathCode    = "key_pointer_not_a_path"
 	KeyPointerMissingCode = "key_pointer_missing"
+	// StorageRangeCode refuses a declared disk size that is not a positive
+	// number of GB (R43). It is a stable code so `set` and any later validator
+	// agree on the name; zero is the absence of a declaration, not a size.
+	StorageRangeCode = "storage_out_of_range"
 )
+
+// ValidStorageGB reports whether n may be stored in storage_gb: a positive
+// whole number of GB. Zero clears the declaration (the member is omitted), and
+// a negative size is refused rather than stored and rendered as unknown: a
+// card must not claim a disk it cannot describe.
+func ValidStorageGB(n int) bool { return n > 0 }
 
 // PointerFields returns the four declared connection fields pinned by R23.
 // The slice is fresh, so a caller cannot edit the contract through it.
@@ -367,12 +386,32 @@ var workloadNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 // OptionalStoredFields are the stored members a card may omit. Every other
 // member of the ownership table is required by the embedded A3 schema, which is
-// what makes a card fully spelled out; these two carry `omitempty` so a card
-// that never observed (and never expected) a workload renders byte-identically
-// to a v1.3.0 card. The schema drift test subtracts this list from the required
-// set and asserts every name here is owned by the table, so "optional" can never
-// hide an unowned field.
-func OptionalStoredFields() []string { return []string{"desired_builds", "workloads"} }
+// what makes a card fully spelled out; these four carry `omitempty` so a card
+// that never observed (and never expected) a workload, or never declared a
+// disk, renders byte-identically to a v1.4.0 card. The schema drift test
+// subtracts this list from the required set and asserts every name here is
+// owned by the table, so "optional" can never hide an unowned field.
+func OptionalStoredFields() []string {
+	return []string{"desired_builds", "workloads", "storage_gb", "volume_type"}
+}
+
+// DiskLabel renders a declared disk for a reader: "10 GB gp3", "10 GB" when the
+// volume type is undeclared, and "" when no size is declared. It is the ONE
+// disk-display rule (R43/F16), so a card cannot render one size on `show` and
+// another in a composed specs line. A size that is absent or not positive is
+// NOT a disk: it renders nothing, never "0 GB", and the caller prints its own
+// unknown marker. The volume type is never assumed, so a disk declared without
+// one keeps the size and claims no type.
+func DiskLabel(storageGB int, volumeType string) string {
+	if storageGB <= 0 {
+		return ""
+	}
+	label := strconv.Itoa(storageGB) + " GB"
+	if volumeType = strings.TrimSpace(volumeType); volumeType != "" {
+		label += " " + volumeType
+	}
+	return label
+}
 
 // ValidWorkloadName reports whether name may key a workload entry.
 func ValidWorkloadName(name string) bool { return workloadNamePattern.MatchString(name) }

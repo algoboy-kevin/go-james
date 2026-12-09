@@ -30,6 +30,12 @@ const RateSourceCode = "rate_source_unknown"
 // bad source is not mistaken for bad data.
 const RateInvalidCode = "rate_invalid"
 
+// VolumeRateCode is the stable finding code for a supplied volume price that is
+// present but not a non-negative decimal number (R43). It is separate from
+// RateInvalidCode because the value is not stored on the card: it is the
+// pricing source's answer, and a bad one must not be read as a bad card rate.
+const VolumeRateCode = "volume_rate_invalid"
+
 // MismatchCode is the stable finding code for a declared build tag that
 // differs from the build tag observed running (ARCHITECTURE A6).
 const MismatchCode = "mismatch"
@@ -50,6 +56,16 @@ type RateInput struct {
 	Source  string
 	Hourly  string
 	Monthly string
+	// StorageGB and VolumeType are the card's declared disk (R43/F16). A card
+	// that declares no disk leaves StorageGB zero and per_day stays the instance
+	// figure, exactly as v1.4.0 computed it.
+	StorageGB  int
+	VolumeType string
+	// VolumePerGBMonth is the volume price in dollars per GB per month from a
+	// named source. Empty means this volume type has no known price: per_day is
+	// then UNKNOWN, because the instance-only figure would omit the disk. The
+	// price is supplied, never assumed — no default type and no default rate.
+	VolumePerGBMonth string
 }
 
 // Cost is one derived cost/day figure. PerDay is Unknown when the card is
@@ -70,6 +86,12 @@ type Cost struct {
 // When both Hourly and Monthly are set, Hourly wins; Monthly is used only when
 // Hourly is empty. The conversions are the fixed calendar facts 24 hours per
 // day and 30 days per month, so a card with no rate never invents one.
+//
+// R43/F16: a declared disk is part of the daily bill. When StorageGB is set the
+// volume's own cost is added from VolumePerGBMonth on the same 30-day month. An
+// undeclared volume type, an unknown price, or an unpriced instance rate leaves
+// the total UNKNOWN: a partial figure that omitted the disk would understate the
+// machine, and gp3 is never assumed.
 func CostPerDay(card string, in RateInput) Cost {
 	cost := Cost{PerDay: Unknown}
 	if finding := RateSourceFinding(card, in.Source); finding.Code != "" {
@@ -84,7 +106,44 @@ func CostPerDay(card string, in RateInput) Cost {
 	if rate != nil {
 		cost.PerDay = formatCents(rate)
 	}
+	if in.StorageGB > 0 {
+		volume, finding := volumeRate(card, in)
+		if finding.Code != "" {
+			cost.Finding = finding
+			cost.PerDay = Unknown
+			return cost
+		}
+		if volume == nil || rate == nil {
+			cost.PerDay = Unknown
+			return cost
+		}
+		cost.PerDay = formatCents(new(big.Rat).Add(rate, volume))
+	}
 	return cost
+}
+
+// volumeRate returns the declared disk's cost per day as an exact rational, or
+// a nil rate when the volume type carries no price. An undeclared type is
+// unpriced: the caller must not read it as gp3. The month is the same fixed
+// 30-day fact declaredRate uses for monthly_rate, so the two cannot disagree
+// about what a month is.
+func volumeRate(card string, in RateInput) (*big.Rat, model.Finding) {
+	if strings.TrimSpace(in.VolumeType) == "" || strings.TrimSpace(in.VolumePerGBMonth) == "" {
+		return nil, model.Finding{}
+	}
+	perGBMonth, ok := parseRate(in.VolumePerGBMonth)
+	if !ok {
+		return nil, model.Finding{
+			Code:     VolumeRateCode,
+			Severity: model.SeverityError,
+			Card:     card,
+			Field:    "volume_price_per_gb_month",
+			Message:  "the supplied volume price is not a non-negative decimal number",
+			Fix:      "supply the price as a non-negative decimal per GB per month, or leave it empty and keep per_day unknown",
+		}
+	}
+	perDay := new(big.Rat).Quo(perGBMonth, big.NewRat(30, 1))
+	return perDay.Mul(perDay, new(big.Rat).SetInt64(int64(in.StorageGB))), model.Finding{}
 }
 
 // RateSourceFinding returns the zero finding for a named source and the

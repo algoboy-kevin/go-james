@@ -212,6 +212,14 @@ func TestCardForMapsDeclaredAndObserved(t *testing.T) {
 	if card.Declared.RateSource != ManualRateSource {
 		t.Errorf("rate_source = %q; want %q when the source records none", card.Declared.RateSource, ManualRateSource)
 	}
+	// R43/F16: the source's disk is a fact the import used to decode and drop.
+	// It lands in the declared field, and no volume type is invented for it.
+	if card.Declared.StorageGB != 38 {
+		t.Errorf("storage_gb = %d; want the source's 38 GB kept, not dropped", card.Declared.StorageGB)
+	}
+	if card.Declared.VolumeType != "" {
+		t.Errorf("volume_type = %q; the source has no such column, so none may be invented", card.Declared.VolumeType)
+	}
 	observed := card.Observed
 	if observed.State != "active" {
 		t.Errorf("state = %q; want active (the source's running maps onto A6 active)", observed.State)
