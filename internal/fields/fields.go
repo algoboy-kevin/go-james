@@ -67,6 +67,8 @@ func table() []Field {
 		{"rate_source", Declared, "named source of the rates: api, catalog or manual"},
 		{"desired_build", Declared, "desired build tag"},
 		{"desired_builds", Declared, "per-workload desired version keyed by workload name (R38)"},
+		{"storage_gb", Declared, "declared disk size in GB (R43)"},
+		{"volume_type", Declared, "declared disk volume type as the provider spells it (R43)"},
 		// Watch: the root-level declared section, `set` only (F9/R22/R35).
 		{"watch.paths", Watch, "remote paths whose newest mtime is watched"},
 		{"watch.processes", Watch, "process matchers that must be seen running"},
