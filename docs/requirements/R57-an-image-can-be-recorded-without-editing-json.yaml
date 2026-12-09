@@ -13,7 +13,7 @@ criteria:
     text: "`james catalog set-image --region <r> --arch <a> --ami <id>` records the image in the store's image table, and the very next `james new` in that region+arch prints the runnable command instead of refusing"
     state: passed
     evidence: '"if !strings.Contains(stdout, "--image-id ami-0123456789abcdef0") {" -- internal/cmd/catalog_image_test.go:51'
-    evidence_level: unit
+    evidence_level: integration
   - id: "R57.2"
     text: "a malformed AMI id, an unknown arch, or a missing flag refuses, names the expected form, and writes nothing"
     state: passed
