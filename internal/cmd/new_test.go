@@ -17,6 +17,7 @@ import (
 
 	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/catalog"
+	"github.com/algoboy-kevin/go-james/internal/gates"
 	"github.com/algoboy-kevin/go-james/internal/ids"
 	"github.com/algoboy-kevin/go-james/internal/validate"
 )
@@ -516,14 +517,38 @@ func TestNewVerbWithSpecEnrichesDraft(t *testing.T) {
 		t.Fatalf("change_log = %v, want one provenance entry", doc["change_log"])
 	}
 	change, _ := changes[0].(map[string]any)
-	if how, _ := change["how"].(string); !strings.Contains(how, "catalog:t4g.small@") {
-		t.Fatalf("change how = %v, want catalog provenance", change["how"])
+	if how, _ := change["how"].(string); how != "james catalog show t4g.small" {
+		t.Fatalf("change how = %q, want the catalog show command", how)
 	}
 	if got := findings(t, plans[0].Path); len(got) != 0 {
 		t.Fatalf("enriched card fails validate: %v", got)
 	}
 	assertNoTempFiles(t, store)
 	assertNoProviderPath(t)
+}
+
+// TestNewVerbWithSpecCheckIsClean is the end-to-end guard for the seeded
+// provenance: a card built by `james new --spec` must pass the whole check
+// gate, not only the schema and ownership pass validate.Files runs. gates.Check
+// is that full set, including the evidence resolver that refuses a synthesized
+// catalog id and price-date how, so a how the gate refuses shows up here.
+func TestNewVerbWithSpecCheckIsClean(t *testing.T) {
+	store := newTestStore(t)
+	_, _, err, plans := runNewWithCatalog(t, store, "", "",
+		"--adapter", "aws", "--account", "default", "--spec", "t4g.small", "clean card")
+	if err != nil {
+		t.Fatalf("new --spec: %v", err)
+	}
+	if len(plans) != 1 {
+		t.Fatalf("write plans = %d, want 1", len(plans))
+	}
+	res := gates.Check(gates.Options{Store: dirCheckStore{root: store}})
+	if res.Err != nil {
+		t.Fatalf("check could not run: %v", res.Err)
+	}
+	if len(res.Findings) != 0 {
+		t.Fatalf("freshly created card fails check: %v", res.Findings)
+	}
 }
 
 // TestNewVerbWithSpecUnknownRefuses pins the stable refusal and the no-write
