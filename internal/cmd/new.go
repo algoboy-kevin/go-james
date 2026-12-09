@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -82,8 +83,20 @@ func newNewVerbWith(store string, list func(string) ([]string, error), sink NewS
 // parameter: this verb has no provider path at all.
 func newNewVerbWithCatalog(store string, list func(string) ([]string, error), sink NewSink, seedPath, userPath string) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:           newName,
-		Short:         "scaffold one machine card with the next free id",
+		Use:   newName,
+		Short: "scaffold one card for a machine; this verb writes only the card file",
+		Long: `scaffold one card for a machine; this verb writes only the card file.
+
+The verb has no provider path: it never talks to a cloud and it does not
+write outside the store. The card records the adapter, account and region
+the machine should live in. The machine itself is obtained on the provider
+side by a separate workflow, then recorded on the card with:
+
+    james observe <card> provider_id=<instance-id> --how "<command or API read>"
+    james sync
+
+Use 'james adopt <provider-id>' instead if you want the card built from the
+instance rather than scaffolded first.`,
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}
@@ -236,9 +249,25 @@ func newNewVerbWithCatalog(store string, list func(string) ([]string, error), si
 				"check the store path is writable and run 'james new' again")
 		}
 		fmt.Fprintf(c.OutOrStdout(), "new: wrote %s (id %s)\n", plan.Path, plan.ID)
+		printNewNextStep(c.OutOrStdout(), plan.ID)
 		return nil
 	}
 	return cmd
+}
+
+// printNewNextStep prints the real path from a scaffolded card to a machine.
+// The verb has no provider path, so it cannot say what happens next; it names
+// the shipped verbs that do. 'observe' records the instance id because
+// provider_id is an observed field — 'james set' refuses it and points here —
+// 'sync' is the read-only comparison, and 'adopt' is the alternative when the
+// card should be built from the instance instead of scaffolded first.
+func printNewNextStep(w io.Writer, cardID string) {
+	fmt.Fprintln(w, "next step: this verb wrote the card file only; no instance was obtained or launched.")
+	fmt.Fprintln(w, "  launch/obtain the instance on the provider side, then record it on the card:")
+	fmt.Fprintf(w, "    james observe %s provider_id=<instance-id> --how \"<command or API read>\"\n", cardID)
+	fmt.Fprintln(w, "    james sync")
+	fmt.Fprintln(w, "  or, if you want the card built from the instance instead:")
+	fmt.Fprintln(w, "    james adopt <provider-id>")
 }
 
 // newScopeRefusal is the creation-time scope gate. It is pure and runs after
