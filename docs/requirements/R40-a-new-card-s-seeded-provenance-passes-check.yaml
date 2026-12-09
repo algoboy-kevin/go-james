@@ -1,0 +1,38 @@
+id: "R40"
+title: "a new card's seeded provenance passes check"
+statement: "When `james new` seeds a change_log entry from the offline catalog, the system shall write a `how` value its own evidence gate accepts, so a freshly scaffolded card passes `check` with zero findings and no hand-editing."
+rationale: "go-james#116: the catalog writer emits `catalog:<spec>@<date>` (internal/catalog/catalog.go:414) while `ResolveEvidence` (internal/gates/evidence.go:58) requires a command or API reference, so `james new` produces a card that fails `james check` before the operator has touched it. james rejecting james's own output is a self-inconsistency, not a user error — and the workaround (hand-editing YAML behind the CLI's back) violates the store's own single-writer rule."
+priority: must
+phase: "1.5.0"
+state: draft
+features: ["F12"]
+needs: []
+blocked: false
+criteria:
+  - id: "R40.1"
+    text: "a freshly scaffolded card passes `check` with `ok: true` and zero findings"
+    state: not_run
+    evidence_level: none
+  - id: "R40.2"
+    text: "the seeded `how` is a command or API reference the evidence resolver accepts, and still identifies the catalog entry and its date"
+    state: not_run
+    evidence_level: none
+  - id: "R40.3"
+    text: "the evidence predicate is unchanged: `evidence_free_text` still refuses prose an operator types into `--how`"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  `james new --adapter aws --account … --region … --spec t4g.micro "<title>"` then `james check`
+  prints no findings. The seeded change_log line still says which catalog entry and date priced the
+  draft. A prose `--how` is still refused.
+
+  ## Which side moves
+
+  The WRITER. Catalog provenance is legitimate evidence; the string is what is wrong. Relaxing
+  `ResolveEvidence` would weaken every future card to fix one seeded line.
+
+  ## Boundaries
+
+  No schema change, no new field. Other seeded entries untouched.

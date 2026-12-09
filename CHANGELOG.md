@@ -4,6 +4,54 @@ All notable changes to `go-james`. Versions follow semantic versioning; the
 version a binary reports comes from the build (`-ldflags -X` or the module
 version), never from a constant in the source.
 
+## v1.5.0 — features (unreleased)
+
+Opened 2026-12-09. **The minor increment**: two self-inflicted defects are fixed and three
+capabilities follow them. The two bugs alone would have been a `v1.4.1` patch; the permission
+preflight contract, the `new` next-step and the disk field ride with them, so the number is `1.5.0`.
+
+Phase `1.5.0` now covers R39–R43, with F15 and F16 planned and S10 drafted. Nothing is tagged;
+`development` at `0ae8658` is the base. All 19 criteria are `not_run` — this section lists planned
+work, not delivered work.
+
+### Fixes
+
+- **R39 (JMS-94, go-james#115)** — a plan for a card whose `observed.provider_id` is empty refuses
+  with `PLAN.NO_PROVIDER_ID` and mints no plan id. On v1.4.0 such a plan bound a `james new` draft
+  to another card's host and rewrote its declared size. Planned, not landed.
+- **R40 (JMS-95, go-james#116)** — `james new` seeds a change_log `how` that its own evidence gate
+  accepts, so a freshly scaffolded card passes `check`. Planned, not landed.
+
+### Features
+
+- **R41 / F15 / S10 (JMS-96, go-james#119)** — permission preflight: `POLICY.MISSING` is an error at
+  `check`/`plan` with no plan id, `POLICY.PARTIAL` is a warning that leaves the field unknown, and
+  `CAPABILITY.NOT_SUPPORTED` names a scope gap instead of an IAM gap. Probe is the real
+  least-privilege call, recorded as a `change_log` observation with the plan's TTL. Planned, not landed.
+- **R42 (JMS-97, go-james#117 carve-out)** — `james new` prints the real provisioning next step and
+  its help stops implying it creates a machine. The create verb itself stays out (JMS-52). Planned,
+  not landed.
+- **R43 / F16 (JMS-98, go-james#118)** — a card declares and observes `storage_gb`/`volume_type`,
+  renders it instead of "unspecified disk", and includes the volume in `per_day` when that type is
+  priced. Planned, not landed.
+
+### In scope not yet landed
+
+- The EC2 create verb — JMS-52 (blocked), go-james#117's other half. Not in `1.5.0` unless ruled.
+- Operations/session journal — go-james#73. Needs a design ruling (liveness probed, never a stored pid).
+- Card comments — go-james#81. Parked: no owner ask, and a comment block is a new append-only write
+  surface.
+
+### Known issues at cut
+
+Filled at the cut. Nothing to record while the release is unreleased.
+
+### Notes
+
+Store state at open: `david validate` 72 files / 0 problems, `david check` 0 errors / 7 warnings (the
+pre-existing frozen-`AGENTS.md` and `evidence_level_low` warnings). Cards JMS-94…JMS-98 each carry
+their `product:` line; JMS-98 waits for JMS-96.
+
 ## v1.4.0 — features (2026-12-04)
 
 Two requirements (R37, R38) delivered as wave 20. A card can record one version per workload, keyed
