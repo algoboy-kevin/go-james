@@ -426,7 +426,7 @@ func TestR23PointerFieldsAreDeclaredAndSetOnly(t *testing.T) {
 			root := &cobra.Command{Use: "james", SilenceErrors: true, SilenceUsage: true}
 			root.SetOut(&out)
 			root.SetErr(&errOut)
-			root.AddCommand(NewObserveVerb(func(o Observation) error {
+			root.AddCommand(NewObserveVerb(func(batch []Observation) error {
 				reachedSink = true
 				return nil
 			}))
