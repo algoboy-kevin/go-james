@@ -280,7 +280,15 @@ type listRow struct {
 	// no read verb gains a provider call for this.
 	Size  string `json:"size"`
 	Specs string `json:"specs"`
-	Stale bool   `json:"stale"`
+	// StorageGB and VolumeType are the R48/S14 §1 declared disk, copied from
+	// the card's declared block under the same names and the same omit rules
+	// `show --json` uses, so the two views of one card cannot disagree. They
+	// are declared facts, never derived from Specs: Specs stays the stored
+	// observation verbatim, and a card that declares no disk carries neither
+	// key (no null, no zero, no empty string).
+	StorageGB  int    `json:"storage_gb,omitempty"`
+	VolumeType string `json:"volume_type,omitempty"`
+	Stale      bool   `json:"stale"`
 }
 
 // listStaleSet applies the read model's one stale rule (status.Build) to every
@@ -386,6 +394,8 @@ func runList(c *cobra.Command, deps ReadDeps) error {
 			CostPerDay: listCost(item),
 			Size:       item.card.Observed.Size,
 			Specs:      item.card.Observed.Specs,
+			StorageGB:  item.card.Declared.StorageGB,
+			VolumeType: item.card.Declared.VolumeType,
 			Stale:      isStale,
 		}
 		if item.card.Scope != nil {
