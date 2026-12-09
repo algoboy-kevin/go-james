@@ -402,23 +402,22 @@ func draftPathSet(entries []draftEntry) map[string]bool {
 	return out
 }
 
-// withoutDraftStaleness drops the staleness finding for every draft (R51.2/
-// S15 §2). gates.Check is a whole-store rule that answers "how old is the last
-// observation"; a draft has no observation to age, so the answer belongs to
-// the missing launch input instead. Every other finding is left untouched, so
-// a broken card is never hidden by this filter.
+// withoutDraftStaleness drops the staleness finding for every draft (R51.2,
+// R62.1/S21 §3). `next` is its remaining caller and its call site is outside
+// this card's roots, so the signature stays a draft set; the rule it applies is
+// the one R62 predicate, asked with a card that carries no observed.provider_id,
+// which is the whole of what makes a card a draft. A draft short-circuits before
+// the age window is read, so no window is supplied. Every other finding is left
+// untouched, so a broken card is never hidden by this filter.
 func withoutDraftStaleness(findings []model.Finding, drafts map[string]bool) []model.Finding {
 	if len(findings) == 0 || len(drafts) == 0 {
 		return findings
 	}
-	out := make([]model.Finding, 0, len(findings))
-	for _, f := range findings {
-		if f.Code == string(gates.Stale) && drafts[f.Card] {
-			continue
-		}
-		out = append(out, f)
+	cards := make(map[string]model.Card, len(drafts))
+	for path := range drafts {
+		cards[path] = model.Card{}
 	}
-	return out
+	return status.StaleFindings(findings, cards, 0, time.Time{})
 }
 
 // draftActionCode is the advice code `next` reports while a card is a draft.

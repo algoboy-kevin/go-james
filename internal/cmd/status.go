@@ -143,10 +143,13 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 		MaxAge: deps.MaxAge,
 		Now:    now,
 	})
-	// R51.2/S15 §2: a draft's staleness finding is withheld, because a draft
-	// has no observation to age. Filtering before the exit code is taken keeps
-	// a store of drafts at ok:true; every other finding still counts.
-	checked.Findings = withoutDraftStaleness(checked.Findings, draftPaths)
+	// R62.1/S21 §3: the one staleness predicate decides, so a draft is withheld
+	// here for the same reason it is withheld by list, check and doctor. Passing
+	// the decoded cards (not a draft set) is what lets the verdict also answer a
+	// bound card whose observation is inside the window. Filtering before the
+	// exit code is taken keeps a store of drafts at ok:true; every other finding
+	// still counts.
+	checked.Findings = status.StaleFindings(checked.Findings, cardMapByPath(selected), deps.MaxAge, now)
 	action := next.Next(next.Input{Findings: checked.Findings, Cards: cardPaths(selected)})
 	if len(checked.Findings) == 0 && len(drafts) != 0 {
 		action = draftAction(drafts)
@@ -441,6 +444,18 @@ func cardPaths(cards []status.Card) []string {
 	out := make([]string, 0, len(cards))
 	for _, card := range cards {
 		out = append(out, card.Path)
+	}
+	return out
+}
+
+// cardMapByPath is the decoded store keyed by store-relative path, which is how
+// a gate finding names its card. It is the fact set the one staleness predicate
+// reads (R62.1); a path missing from it is a card that did not decode, and the
+// predicate's helper keeps that card's finding rather than guessing.
+func cardMapByPath(cards []status.Card) map[string]model.Card {
+	out := make(map[string]model.Card, len(cards))
+	for _, item := range cards {
+		out[item.Path] = item.Card
 	}
 	return out
 }

@@ -163,16 +163,16 @@ func Build(in Input) Dashboard {
 		}
 		out.Costs = append(out.Costs, row)
 
+		// R62.1/S21 §3: staleness is the one verdict, asked for every card, so a
+		// draft is answered by the predicate itself rather than by this loop.
+		if StaleVerdict(item.Card, in.MaxAge, in.Now).Stale {
+			out.Stale = append(out.Stale, item.Path)
+		}
 		// R51/S15 §2: while a card is a draft no instance-derived judgement is
-		// made. Staleness is a statement about an observation a draft does not
-		// have, so it is withheld rather than answered "stale"; the same rule
-		// covers the declared-vs-observed build pair and the per-workload
-		// collection, both of which presuppose an instance to compare against.
+		// made. The declared-vs-observed build pair and the per-workload
+		// collection both presuppose an instance to compare against.
 		if model.IsDraft(item.Card) {
 			continue
-		}
-		if in.MaxAge > 0 && Stale(LastObservation(item.Card), in.MaxAge, in.Now) {
-			out.Stale = append(out.Stale, item.Path)
 		}
 		if f := MismatchFinding(item.Path, item.Card.Declared.DesiredBuild, item.Card.Observed.RunningBuild); f.Code != "" {
 			out.Mismatches = append(out.Mismatches, item.Path)
