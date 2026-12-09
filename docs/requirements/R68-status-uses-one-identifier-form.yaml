@@ -11,13 +11,13 @@ blocked: false
 criteria:
   - id: "R68.1"
     text: "`status` keys cost rows by card id, the form its draft rows use"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"if !strings.Contains(text, "cost aws-sweep-1: ") {" -- internal/cmd/status_id_test.go:99'
     evidence_level: unit
   - id: "R68.2"
     text: "no line of `status` places a store path where a card identifier belongs"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"if strings.Contains(line, "machines/") || strings.Contains(line, strings.TrimPrefix(statusIDBoundPath, "machines/")) {" -- internal/cmd/status_id_test.go:117'
     evidence_level: unit
 body: |
   ## Statement
