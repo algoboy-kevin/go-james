@@ -328,10 +328,11 @@ func TestJSONFailureKeepsProviderCodeForEveryDenial(t *testing.T) {
 	}
 }
 
-// TestPlanAdapterFailureTextSurfaceIsUnchanged is R46.4: without --json the
-// invocation prints nothing on stdout and the same two stderr lines v1.5.0
-// printed, byte for byte.
-func TestPlanAdapterFailureTextSurfaceIsUnchanged(t *testing.T) {
+// TestPlanProviderFailureTextCarriesTheCause is R46.4 as amended by R64: without
+// --json the invocation still prints nothing on stdout and still prints the
+// v1.5.0 message line, but the fix line is now selected from the provider's
+// cause instead of the generic help text (amended 2026-12-09, JMS-118).
+func TestPlanProviderFailureTextCarriesTheCause(t *testing.T) {
 	fx := newActionFixture(t, "active")
 	code, stdout, stderr := runExecute(t, standAlone(t, newPlanVerbWith(failingDeps(t, fx, awscli.CodeGeneric))), "plan", "start", "jms-1")
 	if code != ExitUsage {
