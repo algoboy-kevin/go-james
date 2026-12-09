@@ -342,3 +342,186 @@ func TestEnrich(t *testing.T) {
 		t.Fatalf("missing price refusal = %v, want catalog_price_missing with fix line", err)
 	}
 }
+
+// volumeDocument builds one complete catalog document with a volume section:
+// gp3 is priced in us-east-1 and behind the "*" wildcard, which is what the
+// region fallback and the overlay merge both exercise.
+func volumeDocument(volumeTypes string) string {
+	return `{"schema_version":"1.0","source":"test","specs":{"t4g.small":` + specBody("t4g.small") + `},"volume_types":` + volumeTypes + `}`
+}
+
+func volumeBody(id string, perGBMonth float64) string {
+	return fmt.Sprintf(`{"id":%q,"date":"2026-12-01","prices":{"us-east-1":{"per_gb_month":%v,"source":"seed","date":"2026-12-01"},"*":{"per_gb_month":0.09,"source":"seed","date":"2026-12-01"}}}`, id, perGBMonth)
+}
+
+// TestSeedPricesGP3PerGBMonth is R44.1: the shipped seed returns a dated,
+// sourced per-GB-month rate for gp3 in the default region, and a region or a
+// type it does not price is ABSENT — never a zero and never a guessed rate.
+func TestSeedPricesGP3PerGBMonth(t *testing.T) {
+	cat, err := Load("specs.json", "")
+	if err != nil {
+		t.Fatalf("load seed: %v", err)
+	}
+	types := cat.KnownVolumeTypes()
+	if len(types) == 0 {
+		t.Fatal("the seed prices no volume type at all")
+	}
+	known := false
+	for _, id := range types {
+		if id == "gp3" {
+			known = true
+		}
+	}
+	if !known {
+		t.Fatalf("the seed does not price gp3: %v", types)
+	}
+	price, ok := cat.VolumePrice("gp3", DefaultRegion)
+	if !ok {
+		t.Fatalf("the seed has no gp3 price for %s", DefaultRegion)
+	}
+	if math.Abs(price.PerGBMonth-0.08) > 1e-9 {
+		t.Fatalf("gp3 per_gb_month = %v, want 0.08", price.PerGBMonth)
+	}
+	if strings.TrimSpace(price.Source) == "" {
+		t.Fatal("the gp3 price carries no source")
+	}
+	parsed, err := time.Parse("2006-01-02", price.Date)
+	if err != nil || parsed.Format("2006-01-02") != price.Date {
+		t.Fatalf("gp3 price date %q is not a YYYY-MM-DD date", price.Date)
+	}
+	if _, ok := cat.VolumePrice("gp3", "eu-west-1"); ok {
+		t.Fatal("an unpriced region reported a gp3 price")
+	}
+	if _, ok := cat.VolumePrice("gp2", DefaultRegion); ok {
+		t.Fatal("an unpriced volume type reported a price")
+	}
+
+	// The embedded copy of the seed is the same document the on-disk one is.
+	embedded, err := LoadBytes(EmbeddedSeed(), nil)
+	if err != nil {
+		t.Fatalf("load embedded seed: %v", err)
+	}
+	fromEmbedded, ok := embedded.VolumePrice("gp3", DefaultRegion)
+	if !ok || fromEmbedded != price {
+		t.Fatalf("embedded gp3 price = %+v (%t), want %+v", fromEmbedded, ok, price)
+	}
+}
+
+// TestVolumeOverlayMergesPerRegion is the R44.1 merge rule on the volume
+// section: an overlay wins per type and per region, an untouched region keeps
+// the seed's price (including the "*" fallback), and the spec section is not
+// disturbed by a volume-only overlay.
+func TestVolumeOverlayMergesPerRegion(t *testing.T) {
+	dir := t.TempDir()
+	seed := volumeDocument(`{"gp3":` + volumeBody("gp3", 0.08) + `}`)
+	seedPath := writeTemp(t, dir, "seed.json", seed)
+
+	cat, err := Load(seedPath, "")
+	if err != nil {
+		t.Fatalf("load seed: %v", err)
+	}
+	if p, _ := cat.VolumePrice("gp3", DefaultRegion); p.PerGBMonth != 0.08 {
+		t.Fatalf("seed price = %+v, want 0.08", p)
+	}
+	if p, ok := cat.VolumePrice("gp3", "eu-west-1"); !ok || p.PerGBMonth != 0.09 {
+		t.Fatalf("wildcard price = %+v, want 0.09 from \"*\"", p)
+	}
+
+	overlay := volumeDocument(`{"gp3":{"id":"gp3","date":"2026-12-01","prices":{"us-east-1":{"per_gb_month":0.12,"source":"owner","date":"2026-12-02"}}},"io2":` + volumeBody("io2", 0.125) + `}`)
+	userPath := writeTemp(t, dir, "user.json", overlay)
+
+	cat, err = Load(seedPath, userPath)
+	if err != nil {
+		t.Fatalf("load overlay: %v", err)
+	}
+	gp3, ok := cat.VolumePrice("gp3", DefaultRegion)
+	if !ok || gp3.PerGBMonth != 0.12 || gp3.Source != "owner" || gp3.Date != "2026-12-02" {
+		t.Fatalf("overlay gp3 us-east-1 = %+v, want the overlay's 0.12/owner/2026-12-02", gp3)
+	}
+	if wildcard, ok := cat.VolumePrice("gp3", "eu-west-1"); !ok || wildcard.PerGBMonth != 0.09 {
+		t.Fatalf("untouched wildcard region = %+v (%t), want the seed's 0.09", wildcard, ok)
+	}
+	if io2, ok := cat.VolumePrice("io2", DefaultRegion); !ok || io2.PerGBMonth != 0.125 {
+		t.Fatalf("overlay-only type = %+v (%t), want 0.125", io2, ok)
+	}
+	if spec, ok := cat.Get("t4g.small"); !ok || spec.VCPU != 2 {
+		t.Fatalf("a volume-only overlay disturbed the spec section: %+v", spec)
+	}
+}
+
+// TestVolumeStrictValidation makes each volume rule fail on its own, naming the
+// offending type and field, exactly as the spec section's strict rules do.
+func TestVolumeStrictValidation(t *testing.T) {
+	base := volumeBody("gp3", 0.08)
+	tests := []struct {
+		name string
+		doc  string
+		want string
+	}{
+		{"missing per_gb_month", volumeDocument(`{"gp3":` + strings.Replace(base, `"per_gb_month":0.08,`, "", 1) + `}`), "per_gb_month"},
+		{"negative price", volumeDocument(`{"gp3":` + strings.Replace(base, `"per_gb_month":0.08`, `"per_gb_month":-0.08`, 1) + `}`), "per_gb_month"},
+		{"zero price", volumeDocument(`{"gp3":` + strings.Replace(base, `"per_gb_month":0.08`, `"per_gb_month":0`, 1) + `}`), "per_gb_month"},
+		{"missing source", volumeDocument(`{"gp3":` + strings.Replace(base, `"source":"seed"`, `"source":""`, 1) + `}`), "source"},
+		{"bad price date", volumeDocument(`{"gp3":` + strings.Replace(base, `"date":"2026-12-01"}`, `"date":"12/01/2026"}`, 1) + `}`), "date"},
+		{"unknown key", volumeDocument(`{"gp3":` + strings.Replace(base, `"id":"gp3"`, `"id":"gp3","bogus":true`, 1) + `}`), "bogus"},
+		{"id does not match key", volumeDocument(`{"gp3":` + volumeBody("io2", 0.08) + `}`), "id"},
+		{"no regional price", volumeDocument(`{"gp3":{"id":"gp3","date":"2026-12-01","prices":{}}}`), "prices"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := LoadBytes([]byte(tc.doc), nil)
+			if err == nil {
+				t.Fatalf("accepted an invalid volume section: %s", tc.doc)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error %q does not name %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// TestSetVolumePrice covers the library write path the verb uses: a new type is
+// created, an existing entry keeps its other regions, and every refusal leaves
+// the catalog untouched.
+func TestSetVolumePrice(t *testing.T) {
+	cat, err := LoadEmbedded("")
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if err := cat.SetVolumePrice("io2", "us-east-1", 0.125, "2026-12-09"); err != nil {
+		t.Fatalf("SetVolumePrice(new type): %v", err)
+	}
+	price, ok := cat.VolumePrice("io2", DefaultRegion)
+	if !ok || price.PerGBMonth != 0.125 || price.Source != "set-price" || price.Date != "2026-12-09" {
+		t.Fatalf("io2 price = %+v (%t), want 0.125/set-price/2026-12-09", price, ok)
+	}
+	if err := cat.SetVolumePrice("gp3", "eu-west-1", 0.09, "2026-12-09"); err != nil {
+		t.Fatalf("SetVolumePrice(second region): %v", err)
+	}
+	if got, _ := cat.VolumePrice("gp3", DefaultRegion); got.PerGBMonth != 0.08 {
+		t.Fatalf("a second region rewrote us-east-1: %+v", got)
+	}
+	if got, ok := cat.VolumePrice("gp3", "eu-west-1"); !ok || got.PerGBMonth != 0.09 {
+		t.Fatalf("eu-west-1 = %+v (%t), want 0.09", got, ok)
+	}
+
+	for _, tc := range []struct {
+		name       string
+		volumeType string
+		region     string
+		price      float64
+		date       string
+		code       string
+	}{
+		{"empty type", "", DefaultRegion, 0.08, "2026-12-09", "invalid_volume_type"},
+		{"empty region", "gp3", "", 0.08, "2026-12-09", "invalid_region"},
+		{"zero price", "gp3", DefaultRegion, 0, "2026-12-09", "invalid_price"},
+		{"bad date", "gp3", DefaultRegion, 0.08, "09/12/2026", "invalid_date"},
+	} {
+		err := cat.SetVolumePrice(tc.volumeType, tc.region, tc.price, tc.date)
+		var ce *Error
+		if !errors.As(err, &ce) || ce.Code != tc.code {
+			t.Fatalf("%s: SetVolumePrice = %v, want code %q", tc.name, err, tc.code)
+		}
+	}
+}
