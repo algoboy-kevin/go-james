@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -36,6 +37,7 @@ func NewShowVerbWithRunner(deps ReadDeps, probeRunner runner.Runner) *cobra.Comm
 	}
 	cmd.Flags().Bool("body", false, "print the Markdown body")
 	cmd.Flags().String("section", "", "print one section: id, name, adapter, declared, observed, watch, derived, change_log or body")
+	cmd.Flags().Bool("why", false, "print the cost/day breakdown: one line per input with its rate, arithmetic and source (R55)")
 	cmd.Flags().Bool("json", false, "print one versioned JSON envelope")
 	cmd.RunE = func(c *cobra.Command, args []string) error { return runShow(c, deps, args, probeRunner) }
 	return cmd
@@ -53,6 +55,10 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string, probeRunner runner.
 		return err
 	}
 	section, err := c.Flags().GetString("section")
+	if err != nil {
+		return err
+	}
+	why, err := c.Flags().GetBool("why")
 	if err != nil {
 		return err
 	}
@@ -97,7 +103,11 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string, probeRunner runner.
 		return &readExit{Code: 1, Message: gate.Message, Fix: gate.Fix}
 	}
 
-	cost := derivedCost(item.name, item.card)
+	// R55/S18: one derivation, two renderings. The breakdown is the only
+	// computation of cost/day `show` performs, so the lines `--why` prints and
+	// the figure printed (and carried by `cost_per_day`) cannot drift.
+	breakdown := status.CostBreakdown(item.name, costInput(item.card))
+	cost := status.Cost{PerDay: breakdown.Total, Finding: breakdown.Finding, Sources: breakdown.Sources}
 	strict := strictPrices(c)
 	costValue := status.RenderCost(cost, strict)
 	now := deps.Now()
@@ -120,6 +130,7 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string, probeRunner runner.
 			output.Field{Name: "body", Value: string(item.body)},
 			output.Field{Name: "section", Value: section},
 			output.Field{Name: "cost_per_day", Value: costValue},
+			output.Field{Name: "cost", Value: newShowCost(breakdown, costValue)},
 		}
 		if sources := priceSourceObject(cost.Sources); sources != nil {
 			fields = append(fields, output.Field{Name: "price_source", Value: sources})
@@ -148,14 +159,21 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string, probeRunner runner.
 			fmt.Fprint(c.OutOrStdout(), text)
 		default:
 			action := showNextAction(deps, item, now)
-			marker := ""
-			if !strict {
-				marker = priceMarker(item.card, cost.Sources)
-			}
-			fmt.Fprintf(c.OutOrStdout(), "id: %s\nname: %s\nadapter: %s\nstate: %s\naddress: %s\nstorage: %s\ncost/day: %s%s\n",
+			fmt.Fprintf(c.OutOrStdout(), "id: %s\nname: %s\nadapter: %s\nstate: %s\naddress: %s\nstorage: %s\n",
 				item.card.ID, item.card.Name, item.card.Adapter,
 				model.DisplayState(item.card), showKnownValue(item.card.Observed.Address),
-				showStorage(item.card), costValue, marker)
+				showStorage(item.card))
+			if why {
+				// R55.1/R55.4: the breakdown replaces the one-line cost, so
+				// the figure the operator audits is printed exactly once.
+				showCostWhy(c.OutOrStdout(), item.card, breakdown, costValue)
+			} else {
+				marker := ""
+				if !strict {
+					marker = priceMarker(item.card, cost.Sources)
+				}
+				fmt.Fprintf(c.OutOrStdout(), "cost/day: %s%s\n", costValue, marker)
+			}
 			fmt.Fprintf(c.OutOrStdout(), "next: %s: %s\n", action.Code, action.Reason)
 			fmt.Fprintf(c.OutOrStdout(), "last_observed: %s\n", showLastObserved(item.card))
 			fmt.Fprintf(c.OutOrStdout(), "liveness: %s\nfreshness: %s\nservices: %s\n",
@@ -433,4 +451,122 @@ func showSection(item listCardRecord, section string, derived status.DerivedSect
 
 func showRefusal(f model.Finding) output.Finding {
 	return output.Finding{Code: f.Code, Message: f.Message, Fix: f.Fix}
+}
+
+// costInput is the one RateInput `show` derives a cost from. It mirrors
+// derivedCost (internal/cmd/list.go) field for field; that helper belongs to
+// the list card and the two must not disagree, so the R55.6 agreement test
+// compares this breakdown's total with `list --json`'s cost_per_day. The wiring
+// of VolumePriceFor is the same call list uses, so the disk half is identical.
+func costInput(card model.Card) status.RateInput {
+	region := ""
+	if card.Scope != nil {
+		region = card.Scope.Region
+	}
+	return status.RateInput{
+		Source:           card.Declared.RateSource,
+		Hourly:           card.Declared.HourlyRate,
+		Monthly:          card.Declared.MonthlyRate,
+		StorageGB:        card.Declared.StorageGB,
+		VolumeType:       card.Declared.VolumeType,
+		VolumePerGBMonth: status.VolumePriceFor(card),
+		InstanceType:     card.Observed.Size,
+		Region:           region,
+	}
+}
+
+// showCost is the wire shape of R55's `cost` member. Total is the same figure
+// `cost_per_day` renders (strict mode included, so one envelope cannot carry
+// two answers). CurrencyDay names the unit rather than leaving a bare number.
+// Parts and Missing are always arrays: an empty list is a fact, a null is not.
+type showCost struct {
+	Total       string         `json:"total"`
+	CurrencyDay string         `json:"currency_day"`
+	Parts       []showCostPart `json:"parts"`
+	Missing     []string       `json:"missing"`
+}
+
+// showCostPart is one line of the breakdown on the wire. It carries exactly
+// the five facts the text line states: which component, at what rate, per what
+// period, its share of the day, and where the rate came from.
+type showCostPart struct {
+	Kind   string `json:"kind"`
+	Rate   string `json:"rate"`
+	Unit   string `json:"unit"`
+	Amount string `json:"amount"`
+	Source string `json:"source"`
+}
+
+// newShowCost projects a breakdown onto the wire. It copies every slice, so
+// the envelope can never alias (and so mutate) the derived value.
+func newShowCost(b status.Breakdown, total string) showCost {
+	parts := make([]showCostPart, 0, len(b.Parts))
+	for _, part := range b.Parts {
+		parts = append(parts, showCostPart{
+			Kind:   part.Kind,
+			Rate:   part.Rate,
+			Unit:   part.Unit,
+			Amount: part.Amount,
+			Source: string(part.Source),
+		})
+	}
+	missing := append([]string{}, b.Missing...)
+	return showCost{Total: total, CurrencyDay: "USD", Parts: parts, Missing: missing}
+}
+
+// showCostWhy prints the R55 text breakdown: one line per cost input, its rate
+// and arithmetic, its share of the day and its source, then the audit line and
+// any input the card did not supply. An unpriced card still prints - with the
+// missing inputs named - instead of an empty table (R55.4).
+func showCostWhy(w io.Writer, card model.Card, b status.Breakdown, total string) {
+	if total == status.Unknown {
+		fmt.Fprintf(w, "cost/day %s\n", total)
+	} else {
+		fmt.Fprintf(w, "cost/day %s", total)
+		if b.Monthly != "" {
+			fmt.Fprintf(w, "   (~%s/month)", b.Monthly)
+		}
+		fmt.Fprintln(w)
+	}
+	for _, part := range b.Parts {
+		fmt.Fprintf(w, "  %-9s %-12s %s = %s   %s",
+			part.Kind, showCostLabel(part), part.Arithmetic, part.Amount, showCostSource(part.Source))
+		if status.IsFixture(part.Source) {
+			fmt.Fprintf(w, " - run %s", priceProbeCommand(card, part.Kind))
+		}
+		fmt.Fprintln(w)
+	}
+	// The audit line is only meaningful beside a figure; a withheld or unknown
+	// total has no sum to check, so the missing inputs below explain it.
+	if total != status.Unknown {
+		if unaccounted, ok := b.Unaccounted(); ok {
+			fmt.Fprintf(w, "  unaccounted: %s\n", unaccounted)
+		}
+	}
+	for _, field := range b.Missing {
+		fmt.Fprintf(w, "  missing: %s\n", field)
+	}
+}
+
+// showCostLabel is the part's display name, kept out of the wire shape. An
+// instance with no observed size says so rather than inventing a type.
+func showCostLabel(part status.Part) string {
+	if strings.TrimSpace(part.Label) == "" {
+		return "unknown"
+	}
+	return part.Label
+}
+
+// showCostSource renders R50's vocabulary for one part. The three catalog
+// layers name their layer ("catalog (fixture)"); a manual rate is the word
+// itself. An empty source is only "unknown" - it is never guessed.
+func showCostSource(src status.PriceSource) string {
+	switch src {
+	case status.PriceSourceManual, status.PriceSourceProbe:
+		return "source: " + string(src)
+	case "":
+		return "source: unknown"
+	default:
+		return "source: catalog (" + string(src) + ")"
+	}
 }

@@ -94,6 +94,27 @@ type sampleListRow struct {
 	Stale       bool              `json:"stale"`
 }
 
+// sampleCostBreakdown mirrors internal/cmd.showCost (R55/S18 §4): the day
+// total, its unit, the parts that sum to it and the inputs a card lacked.
+// Parts and Missing are always arrays on the wire, so the golden pins that an
+// unpriced card carries [] rather than null.
+type sampleCostBreakdown struct {
+	Total       string           `json:"total"`
+	CurrencyDay string           `json:"currency_day"`
+	Parts       []sampleCostPart `json:"parts"`
+	Missing     []string         `json:"missing"`
+}
+
+// sampleCostPart mirrors internal/cmd.showCostPart: one cost input's kind,
+// rate, rate period, share of the day and R50 source word.
+type sampleCostPart struct {
+	Kind   string `json:"kind"`
+	Rate   string `json:"rate"`
+	Unit   string `json:"unit"`
+	Amount string `json:"amount"`
+	Source string `json:"source"`
+}
+
 // sampleCatalogRow mirrors internal/cmd.catalogSpecRow: the spec identity,
 // shape, region price and seed-vs-overlay provenance in one fixed golden row.
 type sampleCatalogRow struct {
@@ -448,6 +469,18 @@ func contractSamples() []sampleCase {
 				{Name: "body", Value: "# fixture\n"},
 				{Name: "section", Value: ""},
 				{Name: "cost_per_day", Value: "2.40"},
+				{Name: "cost", Value: sampleCostBreakdown{
+					Total:       "2.40",
+					CurrencyDay: "USD",
+					Parts: []sampleCostPart{{
+						Kind:   "instance",
+						Rate:   "0.10",
+						Unit:   "hour",
+						Amount: "2.40",
+						Source: "manual",
+					}},
+					Missing: []string{},
+				}},
 				{Name: "price_source", Value: map[string]string{"instance": "manual"}},
 				{Name: "findings", Value: []output.Finding{}},
 				{Name: "derived", Value: sampleDerivedValue()},

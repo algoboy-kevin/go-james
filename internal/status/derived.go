@@ -104,51 +104,15 @@ type Cost struct {
 // the total UNKNOWN: a partial figure that omitted the disk would understate the
 // machine, and gp3 is never assumed.
 func CostPerDay(card string, in RateInput) Cost {
-	cost := Cost{PerDay: Unknown}
-	if finding := RateSourceFinding(card, in.Source); finding.Code != "" {
-		cost.Finding = finding
-		return cost
-	}
-	rate, finding := declaredRate(card, in)
-	if finding.Code != "" {
-		cost.Finding = finding
-		return cost
-	}
-	sources := make(map[string]PriceSource, 2)
-	if rate == nil {
-		return cost
-	}
-	if src, ok := instanceSource(in); ok {
-		sources[ComponentInstance] = src
-	}
-	if in.StorageGB > 0 {
-		volume, finding := volumeRate(card, in)
-		if finding.Code != "" {
-			cost.Finding = finding
-			cost.PerDay = Unknown
-			return cost
-		}
-		if volume == nil {
-			cost.PerDay = Unknown
-			return cost
-		}
-		if src, ok := volumeSource(in); ok {
-			sources[ComponentStorage] = src
-		}
-		cost.PerDay = formatCents(new(big.Rat).Add(rate, volume))
-		cost.Sources = sources
-		return cost
-	}
-	cost.PerDay = formatCents(rate)
-	cost.Sources = sources
-	return cost
+	b := CostBreakdown(card, in)
+	return Cost{PerDay: b.Total, Finding: b.Finding, Sources: b.Sources}
 }
 
 // volumeRate returns the declared disk's cost per day as an exact rational, or
 // a nil rate when the volume type carries no price. An undeclared type is
 // unpriced: the caller must not read it as gp3. The month is the same fixed
-// 30-day fact declaredRate uses for monthly_rate, so the two cannot disagree
-// about what a month is.
+// daysPerMonth fact the instance rate's monthly form uses, so the two cannot
+// disagree about what a month is.
 func volumeRate(card string, in RateInput) (*big.Rat, model.Finding) {
 	if strings.TrimSpace(in.VolumeType) == "" || strings.TrimSpace(in.VolumePerGBMonth) == "" {
 		return nil, model.Finding{}
@@ -164,7 +128,7 @@ func volumeRate(card string, in RateInput) (*big.Rat, model.Finding) {
 			Fix:      "supply the price as a non-negative decimal per GB per month, or leave it empty and keep per_day unknown",
 		}
 	}
-	perDay := new(big.Rat).Quo(perGBMonth, big.NewRat(30, 1))
+	perDay := new(big.Rat).Quo(perGBMonth, big.NewRat(daysPerMonth, 1))
 	return perDay.Mul(perDay, new(big.Rat).SetInt64(int64(in.StorageGB))), model.Finding{}
 }
 
@@ -186,27 +150,6 @@ func RateSourceFinding(card, source string) model.Finding {
 		Message:  "rate_source must be one of " + strings.Join(RateSources(), ", "),
 		Fix:      "set declared.rate_source to api, catalog or manual",
 	}
-}
-
-// declaredRate returns the cost/day rational for the card's rates. Hourly wins
-// when both are set; a present but unusable rate reports its field. No rate
-// is a nil rate and a zero finding, which means unpriced, not refused.
-func declaredRate(card string, in RateInput) (*big.Rat, model.Finding) {
-	if strings.TrimSpace(in.Hourly) != "" {
-		rate, ok := parseRate(in.Hourly)
-		if !ok {
-			return nil, rateInvalid(card, "declared.hourly_rate")
-		}
-		return new(big.Rat).Mul(rate, big.NewRat(24, 1)), model.Finding{}
-	}
-	if strings.TrimSpace(in.Monthly) != "" {
-		rate, ok := parseRate(in.Monthly)
-		if !ok {
-			return nil, rateInvalid(card, "declared.monthly_rate")
-		}
-		return new(big.Rat).Quo(rate, big.NewRat(30, 1)), model.Finding{}
-	}
-	return nil, model.Finding{}
 }
 
 // parseRate parses a non-negative decimal rate. big.Rat keeps the arithmetic
@@ -236,13 +179,7 @@ func rateInvalid(card, field string) model.Finding {
 // is half-up on the exact rational, so the displayed figure cannot drift below
 // the stored rate.
 func formatCents(dollars *big.Rat) string {
-	cents := new(big.Rat).Mul(dollars, big.NewRat(100, 1))
-	rounded, rem := new(big.Int).QuoRem(cents.Num(), cents.Denom(), new(big.Int))
-	if new(big.Int).Lsh(rem, 1).Cmp(cents.Denom()) >= 0 {
-		rounded.Add(rounded, big.NewInt(1))
-	}
-	whole, frac := new(big.Int).QuoRem(rounded, big.NewInt(100), new(big.Int))
-	return fmt.Sprintf("%d.%02d", whole, frac)
+	return formatCentsInt(centsOf(dollars))
 }
 
 // Stale reports whether lastObservedAt is older than maxAge compared with now.
