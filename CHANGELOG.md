@@ -10,7 +10,7 @@ Opened 2026-12-09 from issue #145 (which folded #146): the last james change for
 found by exercising every verb on v1.7.0, plus the structural change that removes their cause: provision
 rendering moves behind the adapter contract, so no provider's vocabulary lives in `internal/cmd`.
 
-Eleven requirements, 27 criteria. All eleven defects are violations of requirements v1.7.0 shipped, so they
+Eleven requirements, 33 criteria. All eleven defects are violations of requirements v1.7.0 shipped, so they
 enter as fixes against those contracts, not as new scope.
 
 ### Structure
@@ -43,7 +43,7 @@ enter as fixes against those contracts, not as new scope.
 
 ### Gates
 
-Not yet cut. Target: `david gate --phase 1.8.0`, 27 criteria.
+Not yet cut. Target: `david gate --phase 1.8.0`, 33 criteria.
 
 ## v1.7.0 — features (2026-12-09)
 
