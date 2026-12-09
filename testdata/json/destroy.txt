@@ -1,1 +1,1 @@
-schema=1 command=destroy ok=true fields=plan_id,verb,card,scope,adapter,account,regions,instance_id,changes,cost_delta,expires_at,requires_approval,source,summary
+schema=1 command=destroy ok=true fields=plan_id,verb,card,scope,adapter,account,regions,instance_id,changes,cost_delta,price_source,expires_at,requires_approval,source,summary

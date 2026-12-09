@@ -1,0 +1,46 @@
+id: "R48"
+title: "the declared disk is reported the same way by every view"
+statement: "When a card declares `storage_gb` and `volume_type`, the system shall report those values in every rendered view of that card, so no view states the disk is unspecified while the day cost already charges for it."
+rationale: "go-james#132 on released v1.6.0: `show` prints `storage: 10 GB gp3` and `cost/day: 0.29` for the same card whose `list --json` row carries no storage field and whose `specs` string ends `/ unspecified disk` - the row both denies and charges for the disk. `specs` is a stored observation (R37/S9 section 7), so the string must stay verbatim; the fix is to stop making it the only place a consumer can find a disk, not to derive it from a declared field."
+priority: must
+phase: "1.7.0"
+state: done
+features: ["F20"]
+needs: []
+blocked: false
+criteria:
+  - id: "R48.1"
+    text: "`list --json` rows carry `storage_gb` and `volume_type` from `declared` when the card declares them, and omit both keys when it does not"
+    state: passed
+    evidence: '"if got := string(row["storage_gb"]); got != "10" {" -- internal/cmd/list_test.go:584'
+    evidence_level: unit
+  - id: "R48.2"
+    text: "the `specs` string is the stored observation verbatim: declaring a disk on a card whose observation says unspecified leaves the string unchanged"
+    state: passed
+    evidence: '"t.Errorf("row specs = %s, want the stored observation verbatim %s", got, wantSpecs)" -- internal/cmd/list_test.go:595'
+    evidence_level: unit
+  - id: "R48.3"
+    text: "`show` and `list --json` report the same `storage_gb` and `volume_type` for the same card, asserted in one test"
+    state: passed
+    evidence: '"func TestShowAndListAgreeOnDeclaredDisk(t *testing.T) {" -- internal/cmd/list_test.go:632'
+    evidence_level: unit
+  - id: "R48.4"
+    text: "a card that declares no disk carries neither field and its day cost stays `?` (no invented zero)"
+    state: passed
+    evidence: '"for _, absent := range []string{"storage_gb", "volume_type"} {" -- internal/cmd/list_test.go:607'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  When a card declares `storage_gb` and `volume_type`, the system shall report those values in every rendered view of that card, so no view states the disk is unspecified while the day cost already charges for it.
+
+  ## Rationale
+
+  go-james#132 on released v1.6.0: `show` prints `storage: 10 GB gp3` and `cost/day: 0.29` for the same card whose `list --json` row carries no storage field and whose `specs` string ends `/ unspecified disk` - the row both denies and charges for the disk. `specs` is a stored observation (R37/S9 section 7), so the string must stay verbatim; the fix is to stop making it the only place a consumer can find a disk, not to derive it from a declared field.
+
+  ## Acceptance
+
+  - `list --json` rows carry `storage_gb` and `volume_type` from `declared` when the card declares them, and omit both keys when it does not
+  - the `specs` string is the stored observation verbatim: declaring a disk on a card whose observation says unspecified leaves the string unchanged
+  - `show` and `list --json` report the same `storage_gb` and `volume_type` for the same card, asserted in one test
+  - a card that declares no disk carries neither field and its day cost stays `?` (no invented zero)

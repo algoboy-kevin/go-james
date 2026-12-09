@@ -49,6 +49,7 @@ func jsonFailureArgs() map[string][]string {
 		"next":            {"--json"},
 		"observe":         {"--json"},
 		"plan":            {"--json"},
+		"preflight":       {"--json"},
 		"set":             {"--json"},
 		"show":            {"--json"},
 		"ssh":             {"--json"},

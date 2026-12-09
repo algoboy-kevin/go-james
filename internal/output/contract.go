@@ -41,14 +41,14 @@ type Contract struct {
 // added later without an entry still fails TestContractCoversAllJSONVerbs.
 func Registry() Contract {
 	verbs := []Verb{
-		{Name: "adapters", Fields: []string{"providers", "flags"}},
+		{Name: "adapters", Fields: []string{"providers", "flags", "capabilities"}},
 		{Name: "catalog list", Fields: []string{"specs", "findings"}},
 		{Name: "catalog refresh", Fields: []string{"specs", "source", "findings"}},
 		{Name: "catalog show", Fields: []string{"spec", "source", "findings"}},
 		{Name: "check", Fields: []string{"findings"}},
 		{Name: "destroy", Fields: []string{
 			"plan_id", "verb", "card", "scope", "adapter", "account", "regions",
-			"instance_id", "changes", "cost_delta", "expires_at",
+			"instance_id", "changes", "cost_delta", "price_source", "expires_at",
 			"requires_approval", "source", "summary",
 		}},
 		{Name: "doctor", Fields: []string{
@@ -60,14 +60,15 @@ func Registry() Contract {
 		{Name: "observe", Fields: []string{"card", "field", "how"}},
 		{Name: "plan", Fields: []string{
 			"plan_id", "verb", "card", "scope", "adapter", "account", "regions",
-			"instance_id", "changes", "cost_delta", "expires_at",
+			"instance_id", "changes", "cost_delta", "price_source", "expires_at",
 			"requires_approval", "source", "summary",
 		}},
+		{Name: "preflight", Fields: []string{"card", "adapter", "verdicts"}},
 		{Name: "set", Fields: []string{"card", "field", "value"}},
-		{Name: "show", Fields: []string{"card", "body", "section", "cost_per_day", "findings", "derived"}},
+		{Name: "show", Fields: []string{"card", "body", "section", "cost_per_day", "cost", "price_source", "findings", "derived"}},
 		{Name: "ssh", Fields: []string{"argv", "host", "port", "user", "key_path"}},
 		{Name: "status", Fields: []string{
-			"total", "counts", "costs", "stale", "mismatches",
+			"total", "counts", "costs", "cost_total", "excluded_fixture", "stale", "mismatches",
 			"findings", "derived_findings", "next", "derived",
 		}},
 		// One row per card, selected by the --by-card flag on `status`. The

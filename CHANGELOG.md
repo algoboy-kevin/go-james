@@ -4,6 +4,88 @@ All notable changes to `go-james`. Versions follow semantic versioning; the
 version a binary reports comes from the build (`-ldflags -X` or the module
 version), never from a constant in the source.
 
+## v1.7.0 — features (2026-12-09)
+
+Opened 2026-12-09 from go-james#133. Test for the whole release: a cold run - empty store, no console,
+no source reading - takes a card from `new` to a bound, `check`-clean, costed, permission-verified
+machine using only james verbs plus the one provider command james itself printed. Carries three fixes
+folded from the planned v1.6.1 patch (R48-R50).
+
+### Features (planned, not landed)
+
+- **F23 / R51** (JMS-105) — a card with no bound instance is `state: draft`: staleness, liveness,
+  freshness and service-set judgements are withheld, and the card reports what is missing to launch.
+- **F24 / R52** (JMS-106) — every verb addresses a card the same way (id, name, file name, stem,
+  store-relative path), and `set`/`observe` take an atomic batch: seven invocations become one.
+- **F25 / R53 + R54** (JMS-107) — `james preflight <card>` answers "can this account do what this card
+  needs" with no `provider_id` and no plan id; `james adapters aws` states the supported verbs, the
+  unimplemented ones, and the actions each requires, from the tables the binary already holds.
+- **F26 / R55** (JMS-108) — `show --why` explains a day cost line by line (rate x time, amount, source)
+  so the parts sum to the total and every `?` names the missing input.
+- **F27 / R56 + R57** (JMS-109, JMS-113) — `new` prints the exact provider command that would create a
+  matching instance, tagged with the card id, so running it and `sync` proposes adopting it into that
+  card; `catalog set-image` records the image that command needs, with the source that established it,
+  because the image table ships empty and an AMI id is not something to seed.
+
+### Fixes (planned, not landed)
+
+Folded from the planned v1.6.1 patch by owner ruling 2026-12-09: none of the three is new behaviour, and
+shipping them in the minor keeps one release number instead of two. The patch number never existed and no
+tag was ever created for it.
+
+- **JMS-102 / R48 / F20** — `list --json` rows carried no `storage_gb`/`volume_type` and their `specs`
+  string ended `/ unspecified disk` for a card whose `cost_per_day` already charged for a 10 GB gp3 disk
+  (#132). Rows gain the declared fields; `specs` stays the stored observation verbatim. Commit: pending.
+- **JMS-103 / R49 / F21** — `set` and `observe` resolved a card path against `$PWD`, so
+  `james set machines/<id>.yaml f=v` only worked with the shell inside `~/.james`. References resolve
+  against the store root and may not escape `machines/`. Commit: pending.
+- **JMS-104 / R50 / F22** — the seed is partly calibrated with nothing marking which rows are which
+  (`t4g.micro` us-east-1 seeds 0.0136/h against a real 0.0084/h, +62%; `gp3` is exact), and a day cost
+  built on it rendered identically to a probed one. Each component now carries its source from
+  `fixture | probe | overlay | manual`: text names the fixture-backed component and the `catalog
+  price-probe` command that fixes it, `--json` carries `price_source` as an object keyed by component,
+  a fixture-backed `cost_delta` is `?` and `--yes` is refused on it, `status` excludes fixture-priced
+  cards from fleet totals and says how many, and `--strict-prices` / `JAMES_PRICE_STRICT=1` withholds
+  every fixture figure for scripts and CI. Commit: pending.
+
+### In scope not yet landed
+
+- **Priced probe of the AWS Price List API** (#133 item 6). Measured before deferring: the bulk offer
+  file for one region is **445 MB** (`ap-northeast-1/index.json`, 445,489,848 bytes, refreshed daily),
+  all regions **9.19 GB** (9,188,093,875 bytes), and the small query API needs SigV4. Not a card until
+  someone designs the read; no R# is written for it.
+
+### Gates at the cut
+
+```
+gofmt -l . · go build ./... · go vet ./...   clean / ok
+go test -p 1 -count=1 ./...                  22 packages, rc=0, no FAIL
+david validate                               105 files, 0 problems
+david check                                  0 errors, 12 warnings (pre-existing classes)
+david gate --phase 1.7.0                     accepted on CI (#143) — 44 criteria
+```
+
+Wave merge `2fc42a5` (PR #143). Card PRs: #134 #135 #136 #137 #138 #139 #140 #141 #142, plus two parent
+commits on the wave (`fix(validate)` for the batch change entry, `fix(status)` for the draft row).
+
+### Known issues at cut
+
+- **`set --json` refuses a batch** (`set id a=1 b=2 --json` → usage error, nothing written). A batch
+  payload needs a `--json` command entry and goldens in `internal/output`, which is a contract change;
+  text carries the batch today.
+- **The write resolver accepts a card's display name while `findCard` does not**, so `set "<display name>"`
+  works and `show "<display name>"` does not. The two share four of five forms.
+- **No `DescribeImages` read exists.** The image table is operator-recorded (R57); `new` refuses rather
+  than guess, and `internal/awscli` builds no image argv.
+- **A fixture-backed `cost_delta` is now `?` and `--yes` is refused on it** (R50.2). Deliberate, but it is a
+  behaviour change on the apply path: a store leaning on a seeded region cannot apply a plan until a real
+  price is set.
+- Stderr fix lines stay generic (`run 'james --help'`) by R46.4, while the JSON envelope's fix is
+  actionable. Unifying them would move the frozen human surface.
+- `RefusalForDenial`'s `bad_json` text is unreachable from the four billed legs (kept, unused).
+- #117's create verb is still JMS-52, blocked on the owner's provisioning ruling. F27 is the scoped-down
+  substitute for this release; a real create verb is not in scope.
+
 ## v1.6.0 — features (2026-12-09)
 
 Wave 22, four cards, one theme: james stops claiming what it did not prove. `development` at `d49e629`, one wave pull request (#130).

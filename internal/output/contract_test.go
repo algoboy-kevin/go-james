@@ -19,6 +19,7 @@ import (
 
 	"github.com/algoboy-kevin/go-james/internal/catalog"
 	"github.com/algoboy-kevin/go-james/internal/cmd"
+	"github.com/algoboy-kevin/go-james/internal/gates"
 	"github.com/algoboy-kevin/go-james/internal/output"
 )
 
@@ -86,9 +87,33 @@ type sampleListRow struct {
 	Region     string `json:"region"`
 	Path       string `json:"path"`
 	CostPerDay string `json:"cost_per_day"`
-	Size       string `json:"size"`
-	Specs      string `json:"specs"`
-	Stale      bool   `json:"stale"`
+	// PriceSource is the R50 provenance object, omitted only when a card has
+	// no priced component at all.
+	PriceSource map[string]string `json:"price_source,omitempty"`
+	Size        string            `json:"size"`
+	Specs       string            `json:"specs"`
+	Stale       bool              `json:"stale"`
+}
+
+// sampleCostBreakdown mirrors internal/cmd.showCost (R55/S18 §4): the day
+// total, its unit, the parts that sum to it and the inputs a card lacked.
+// Parts and Missing are always arrays on the wire, so the golden pins that an
+// unpriced card carries [] rather than null.
+type sampleCostBreakdown struct {
+	Total       string           `json:"total"`
+	CurrencyDay string           `json:"currency_day"`
+	Parts       []sampleCostPart `json:"parts"`
+	Missing     []string         `json:"missing"`
+}
+
+// sampleCostPart mirrors internal/cmd.showCostPart: one cost input's kind,
+// rate, rate period, share of the day and R50 source word.
+type sampleCostPart struct {
+	Kind   string `json:"kind"`
+	Rate   string `json:"rate"`
+	Unit   string `json:"unit"`
+	Amount string `json:"amount"`
+	Source string `json:"source"`
 }
 
 // sampleCatalogRow mirrors internal/cmd.catalogSpecRow: the spec identity,
@@ -166,19 +191,20 @@ type sampleNextAction struct {
 // members after findings are additive (JMS-89, R34.1): name, the card's own
 // mismatches, the advice that card alone needs and its newest observation.
 type sampleStatusByCardRow struct {
-	Card           string           `json:"card"`
-	Path           string           `json:"path"`
-	Adapter        string           `json:"adapter"`
-	Account        string           `json:"account"`
-	Region         string           `json:"region"`
-	State          string           `json:"state"`
-	PerDay         string           `json:"per_day"`
-	Stale          bool             `json:"stale"`
-	Findings       []output.Finding `json:"findings"`
-	Name           string           `json:"name"`
-	Mismatches     []string         `json:"mismatches"`
-	Next           sampleNextAction `json:"next"`
-	LastObservedAt string           `json:"last_observed_at"`
+	Card           string            `json:"card"`
+	Path           string            `json:"path"`
+	Adapter        string            `json:"adapter"`
+	Account        string            `json:"account"`
+	Region         string            `json:"region"`
+	State          string            `json:"state"`
+	PerDay         string            `json:"per_day"`
+	PriceSource    map[string]string `json:"price_source,omitempty"`
+	Stale          bool              `json:"stale"`
+	Findings       []output.Finding  `json:"findings"`
+	Name           string            `json:"name"`
+	Mismatches     []string          `json:"mismatches"`
+	Next           sampleNextAction  `json:"next"`
+	LastObservedAt string            `json:"last_observed_at"`
 }
 
 // sampleCard mirrors internal/cmd.showCard's local JSON projection: a Go-name
@@ -278,9 +304,10 @@ type sampleCount struct {
 // as a pointer with omitempty, so a priced row marshals without a finding
 // member while a refused source keeps the full finding.
 type sampleCost struct {
-	Card    string           `json:"card"`
-	PerDay  string           `json:"per_day"`
-	Finding *sampleFindingIt `json:"finding,omitempty"`
+	Card        string            `json:"card"`
+	PerDay      string            `json:"per_day"`
+	PriceSource map[string]string `json:"price_source,omitempty"`
+	Finding     *sampleFindingIt  `json:"finding,omitempty"`
 }
 
 // sampleFindingIt mirrors model.Finding's JSON shape; the pointer in sampleCost
@@ -327,6 +354,10 @@ func contractSamples() []sampleCase {
 			payload: []output.Field{
 				{Name: "providers", Value: []string{"aws"}},
 				{Name: "flags", Value: map[string][]string{"aws": {"--json"}}},
+				// The capability table is derived from internal/gates, so the
+				// golden pins the real verbs, the real gaps and the real S10
+				// action list instead of a hand-copied fixture (R54).
+				{Name: "capabilities", Value: []gates.Capability{gates.Capabilities("aws")}},
 			},
 		},
 		{
@@ -369,6 +400,7 @@ func contractSamples() []sampleCase {
 				{Name: "instance_id", Value: "i-fixture"},
 				{Name: "changes", Value: []samplePlanChange{{Field: "state", From: "active", To: "stopped", How: "fixture"}}},
 				{Name: "cost_delta", Value: "0.00"},
+				{Name: "price_source", Value: map[string]string{"instance": "manual"}},
 				{Name: "expires_at", Value: "2026-12-01T12:15:00Z"},
 				{Name: "requires_approval", Value: true},
 				{Name: "source", Value: "aws ec2 describe-instances"},
@@ -391,7 +423,7 @@ func contractSamples() []sampleCase {
 		{
 			verb: "list", ok: true,
 			payload: []output.Field{
-				{Name: "cards", Value: []sampleListRow{{ID: "fixture", Name: "fixture", Adapter: "aws", State: "active", Account: "dev-profile", Region: "us-east-1", Path: "machines/fixture.yaml", CostPerDay: "2.40", Size: "t4g.small", Specs: "2 vCPU / 2048 MiB", Stale: false}}},
+				{Name: "cards", Value: []sampleListRow{{ID: "fixture", Name: "fixture", Adapter: "aws", State: "active", Account: "dev-profile", Region: "us-east-1", Path: "machines/fixture.yaml", CostPerDay: "2.40", PriceSource: map[string]string{"instance": "manual"}, Size: "t4g.small", Specs: "2 vCPU / 2048 MiB", Stale: false}}},
 				{Name: "findings", Value: []output.Finding{}},
 			},
 		},
@@ -420,6 +452,7 @@ func contractSamples() []sampleCase {
 				{Name: "instance_id", Value: "i-fixture"},
 				{Name: "changes", Value: []samplePlanChange{{Field: "state", From: "active", To: "stopped", How: "fixture"}}},
 				{Name: "cost_delta", Value: "0.00"},
+				{Name: "price_source", Value: map[string]string{"instance": "manual"}},
 				{Name: "expires_at", Value: "2026-12-01T12:15:00Z"},
 				{Name: "requires_approval", Value: true},
 				{Name: "source", Value: "aws ec2 describe-instances"},
@@ -441,6 +474,19 @@ func contractSamples() []sampleCase {
 				{Name: "body", Value: "# fixture\n"},
 				{Name: "section", Value: ""},
 				{Name: "cost_per_day", Value: "2.40"},
+				{Name: "cost", Value: sampleCostBreakdown{
+					Total:       "2.40",
+					CurrencyDay: "USD",
+					Parts: []sampleCostPart{{
+						Kind:   "instance",
+						Rate:   "0.10",
+						Unit:   "hour",
+						Amount: "2.40",
+						Source: "manual",
+					}},
+					Missing: []string{},
+				}},
+				{Name: "price_source", Value: map[string]string{"instance": "manual"}},
 				{Name: "findings", Value: []output.Finding{}},
 				{Name: "derived", Value: sampleDerivedValue()},
 			},
@@ -460,7 +506,9 @@ func contractSamples() []sampleCase {
 			payload: []output.Field{
 				{Name: "total", Value: 1},
 				{Name: "counts", Value: []sampleCount{{State: "active", Count: 1}}},
-				{Name: "costs", Value: []sampleCost{{Card: "fixture", PerDay: "2.40"}}},
+				{Name: "costs", Value: []sampleCost{{Card: "fixture", PerDay: "2.40", PriceSource: map[string]string{"instance": "manual"}}}},
+				{Name: "cost_total", Value: "2.40"},
+				{Name: "excluded_fixture", Value: 0},
 				{Name: "stale", Value: []string{}},
 				{Name: "mismatches", Value: []string{}},
 				{Name: "findings", Value: []output.Finding{}},
@@ -476,6 +524,7 @@ func contractSamples() []sampleCase {
 					Card: "fixture", Path: "fixture.yaml", Adapter: "aws",
 					Account: "fixture-profile", Region: "us-east-1",
 					State: "active", PerDay: "2.40",
+					PriceSource:    map[string]string{"instance": "manual"},
 					Findings:       []output.Finding{},
 					Name:           "fixture",
 					Mismatches:     []string{},
@@ -507,6 +556,27 @@ func contractSamples() []sampleCase {
 				{Name: "user", Value: "fixture"},
 				{Name: "key_path", Value: "fixture-key-path"},
 				{Name: "forward", Value: "15432:127.0.0.1:5432"},
+			},
+		},
+		{
+			verb: "preflight", ok: true,
+			payload: []output.Field{
+				{Name: "card", Value: "fixture"},
+				{Name: "adapter", Value: "aws"},
+				// One verdict per required action, carrying the plan's own
+				// codes (R53.3). The golden pins the wire spelling: an OK
+				// action carries no code member at all.
+				{Name: "verdicts", Value: []gates.PreflightVerdict{
+					{
+						Verb: "start", Action: "ec2:StartInstances", Verdict: gates.VerdictOK,
+						Scope: gates.ProbeScope{Account: "fixture-profile", Region: "us-east-1"},
+					},
+					{
+						Verb: "start", Action: "ec2:DescribeVolumes", Verdict: gates.VerdictPartial,
+						Code:  gates.PolicyPartialCode,
+						Scope: gates.ProbeScope{Account: "fixture-profile", Region: "us-east-1"},
+					},
+				}},
 			},
 		},
 		{

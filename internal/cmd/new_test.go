@@ -77,7 +77,9 @@ func runNewWithCatalog(t *testing.T, store, seedPath, userPath string, args ...s
 // newTestStore returns a store with its machines directory already present.
 func newTestStore(t *testing.T) string {
 	t.Helper()
-	store := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	store := filepath.Join(home, ".james")
 	if err := os.MkdirAll(filepath.Join(store, ids.MachinesDir), 0o755); err != nil {
 		t.Fatalf("create machines dir: %v", err)
 	}
@@ -770,7 +772,7 @@ func TestNewHelpDoesNotClaimToCreateAMachine(t *testing.T) {
 		t.Fatalf("help: %v", err)
 	}
 	help := out.String()
-	for _, want := range []string{"scaffold", "writes only the card file"} {
+	for _, want := range []string{"scaffold one card for a machine", "print the exact provider command"} {
 		if !strings.Contains(help, want) {
 			t.Fatalf("new --help does not contain %q:\n%s", want, help)
 		}

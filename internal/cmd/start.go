@@ -498,6 +498,11 @@ func applyPlan(c *cobra.Command, deps ActionDeps, p *prepared, op string, f acti
 		printPlan(c, op, p, plan)
 		return nil
 	}
+	// R50.2: a fixture-backed cost never authorises a billed apply. The plan id
+	// above was still issued; only applying is refused, naming the probe.
+	if err := fixturePriceApplyRefusal(planCardID(p), p.card); err != nil {
+		return err
+	}
 	// The apply step must record and validate the same source the printed plan
 	// was observed with, including the aws default --how prepareAction chose
 	// (the caller's flags are a copy). JMS-74. The account and region are the

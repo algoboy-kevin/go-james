@@ -17,12 +17,22 @@ const truthfulHow = "hermes ops show WEB-1"
 
 // recorder is the injected write boundary. A refusal must never reach it.
 type recorder struct {
-	calls []cmd.Observation
+	batches [][]cmd.Observation
 }
 
-func (r *recorder) sink(o cmd.Observation) error {
-	r.calls = append(r.calls, o)
+func (r *recorder) sink(batch []cmd.Observation) error {
+	r.batches = append(r.batches, batch)
 	return nil
+}
+
+// calls flattens the batches the sink saw, so a single-observation case reads
+// exactly as it did before the batch shape.
+func (r *recorder) calls() []cmd.Observation {
+	var out []cmd.Observation
+	for _, batch := range r.batches {
+		out = append(out, batch...)
+	}
+	return out
 }
 
 func runObserve(args ...string) (string, string, error, *recorder) {
@@ -81,8 +91,8 @@ func TestObserveRequiresHow(t *testing.T) {
 	if code := cmd.ExitCode(err); code != cmd.ExitFindings {
 		t.Errorf("exit code = %d, want %d", code, cmd.ExitFindings)
 	}
-	if len(rec.calls) != 0 {
-		t.Fatalf("sink called %d time(s) on missing --how; want zero writes", len(rec.calls))
+	if len(rec.calls()) != 0 {
+		t.Fatalf("sink called %d time(s) on missing --how; want zero writes", len(rec.calls()))
 	}
 	if !strings.Contains(stdout, "evidence_missing") || !strings.Contains(stdout, "fix:") {
 		t.Errorf("text refusal lacks code/fix: %q", stdout)
@@ -102,8 +112,8 @@ func TestObserveRequiresHow(t *testing.T) {
 	if err == nil || cmd.ExitCode(err) != cmd.ExitFindings {
 		t.Fatalf("--json refusal err = %v, want ExitFindings", err)
 	}
-	if len(rec.calls) != 0 {
-		t.Fatalf("--json refusal wrote %d time(s)", len(rec.calls))
+	if len(rec.calls()) != 0 {
+		t.Fatalf("--json refusal wrote %d time(s)", len(rec.calls()))
 	}
 	if err := output.ValidateFinding(envelopeError(t, stdout)); err != nil {
 		t.Errorf("JSON refusal finding: %v", err)
@@ -131,8 +141,8 @@ func TestHowRejectsGuess(t *testing.T) {
 			if err == nil {
 				t.Fatal("guess --how should refuse")
 			}
-			if len(rec.calls) != 0 {
-				t.Fatalf("sink called %d time(s) on guess --how", len(rec.calls))
+			if len(rec.calls()) != 0 {
+				t.Fatalf("sink called %d time(s) on guess --how", len(rec.calls()))
 			}
 			if !strings.Contains(stdout, tc.code) {
 				t.Errorf("refusal %q lacks code %q", stdout, tc.code)
@@ -178,8 +188,8 @@ func TestObserveRefusesDeclaredFieldWithExactRetry(t *testing.T) {
 			if err == nil {
 				t.Fatal("declared field should be refused even with truthful --how")
 			}
-			if len(rec.calls) != 0 {
-				t.Fatalf("sink called %d time(s) on declared field", len(rec.calls))
+			if len(rec.calls()) != 0 {
+				t.Fatalf("sink called %d time(s) on declared field", len(rec.calls()))
 			}
 			if !strings.Contains(stdout, wantFix) {
 				t.Errorf("text refusal %q lacks retry command %q", stdout, wantFix)
@@ -250,8 +260,8 @@ func TestObserveRejectsUnknownAndDerivedFields(t *testing.T) {
 				t.Fatal("refusal changed the card")
 			}
 			_, _, err, rec := runObserve("c.yaml", tc.field+"=x", "--how", truthfulHow)
-			if err == nil || len(rec.calls) != 0 {
-				t.Fatalf("err = %v, sink calls = %d; want refusal and zero writes", err, len(rec.calls))
+			if err == nil || len(rec.calls()) != 0 {
+				t.Fatalf("err = %v, sink calls = %d; want refusal and zero writes", err, len(rec.calls()))
 			}
 		})
 	}
@@ -265,7 +275,7 @@ func TestObserveBadArgsNeverWrites(t *testing.T) {
 	}{
 		{"no args", nil, "no_card"},
 		{"no assignment", []string{"c.yaml"}, "no_assignment"},
-		{"three args", []string{"c.yaml", "state=active", "extra"}, "too_many_args"},
+		{"second assignment without equals", []string{"c.yaml", "state=active", "extra"}, "bad_assignment"},
 		{"no equals", []string{"c.yaml", "state"}, "bad_assignment"},
 		{"empty field", []string{"c.yaml", "=active"}, "bad_assignment"},
 	}
@@ -275,8 +285,8 @@ func TestObserveBadArgsNeverWrites(t *testing.T) {
 			if err == nil {
 				t.Fatal("bad args should refuse")
 			}
-			if len(rec.calls) != 0 {
-				t.Fatalf("sink called %d time(s) on bad args", len(rec.calls))
+			if len(rec.calls()) != 0 {
+				t.Fatalf("sink called %d time(s) on bad args", len(rec.calls()))
 			}
 			if !strings.Contains(err.Error(), tc.code) && !strings.Contains(err.Error(), "observe needs") &&
 				!strings.Contains(err.Error(), "observe takes") {
@@ -291,12 +301,12 @@ func TestObserveSuccessCallsSinkOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("valid observe failed: %v", err)
 	}
-	if len(rec.calls) != 1 {
-		t.Fatalf("sink calls = %d, want 1", len(rec.calls))
+	if len(rec.calls()) != 1 {
+		t.Fatalf("sink calls = %d, want 1", len(rec.calls()))
 	}
 	want := cmd.Observation{Card: "c.yaml", Field: "state", Value: "active", How: truthfulHow}
-	if rec.calls[0] != want {
-		t.Errorf("observation = %+v, want %+v", rec.calls[0], want)
+	if rec.calls()[0] != want {
+		t.Errorf("observation = %+v, want %+v", rec.calls()[0], want)
 	}
 	if !strings.Contains(stdout, "observe: c.yaml state=active") {
 		t.Errorf("text success output = %q", stdout)
@@ -309,8 +319,8 @@ func TestObserveSuccessCallsSinkOnce(t *testing.T) {
 	if err := output.CheckEnvelope([]byte(stdout), "observe"); err != nil {
 		t.Errorf("success envelope: %v", err)
 	}
-	if len(rec.calls) != 1 || rec.calls[0].Field != "address" {
-		t.Errorf("--json sink calls = %+v, want one address observation", rec.calls)
+	if len(rec.calls()) != 1 || rec.calls()[0].Field != "address" {
+		t.Errorf("--json sink calls = %+v, want one address observation", rec.calls())
 	}
 }
 

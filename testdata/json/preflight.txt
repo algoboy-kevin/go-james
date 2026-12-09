@@ -1,0 +1,1 @@
+schema=1 command=preflight ok=true fields=card,adapter,verdicts

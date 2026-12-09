@@ -1,0 +1,52 @@
+id: "R51"
+title: "a card with no instance bound is a draft, not a broken machine"
+statement: "While a card has no `observed.provider_id`, the system shall report it as `state: draft` and withhold every judgement that presupposes an instance - staleness, liveness, freshness, service set, cost staleness - reporting instead which inputs are missing to launch it."
+rationale: "A card straight out of `new` on v1.6.0 answers `stale=true`, `liveness: UNKNOWN`, `freshness: UNKNOWN`, `services: UNKNOWN` and three `watch_not_configured` findings, and `james next` sends the operator to write an observation for a machine that does not exist. That is noise that reads as breakage, and it buries the one true next step: launch the machine, or bind the existing one."
+priority: must
+phase: "1.7.0"
+state: done
+features: ["F23"]
+needs: []
+blocked: false
+criteria:
+  - id: "R51.1"
+    text: "a card with no `observed.provider_id` renders `state: draft` in `list`, `show` and `status`, and is not counted as stale"
+    state: passed
+    evidence: '"t.Fatalf("list state = %q, want %q", rows[0].State, model.StateDraft)" -- internal/cmd/draft_test.go:121'
+    evidence_level: unit
+  - id: "R51.2"
+    text: "`status` on a store holding only drafts reports zero stale cards and lists each draft's missing launch input"
+    state: passed
+    evidence: '"if want := []string{"machines/bound.yaml"}; !reflect.DeepEqual(dash.Stale, want) {" -- internal/status/draft_test.go:39'
+    evidence_level: unit
+  - id: "R51.3"
+    text: "`next` on a draft names the launch or binding step, never a stale-observation step"
+    state: passed
+    evidence: '"if !strings.Contains(text, "next: "+draftActionCode) {" -- internal/cmd/draft_test.go:239'
+    evidence_level: unit
+  - id: "R51.4"
+    text: "binding a `provider_id` (observe or adopt) flips the card to the bound rules in the same run: the next `list` applies normal staleness"
+    state: passed
+    evidence: '"if after[0].State == model.StateDraft {" -- internal/cmd/draft_test.go:295'
+    evidence_level: unit
+  - id: "R51.5"
+    text: "no derived judgement is fabricated for a draft: liveness, freshness and services stay `UNKNOWN` without a finding"
+    state: passed
+    evidence: '"if section.Liveness != status.UnknownValue || section.Freshness != status.UnknownValue {" -- internal/status/draft_test.go:76'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  While a card has no `observed.provider_id`, the system shall report it as `state: draft` and withhold every judgement that presupposes an instance - staleness, liveness, freshness, service set, cost staleness - reporting instead which inputs are missing to launch it.
+
+  ## Rationale
+
+  A card straight out of `new` on v1.6.0 answers `stale=true`, `liveness: UNKNOWN`, `freshness: UNKNOWN`, `services: UNKNOWN` and three `watch_not_configured` findings, and `james next` sends the operator to write an observation for a machine that does not exist. That is noise that reads as breakage, and it buries the one true next step: launch the machine, or bind the existing one.
+
+  ## Acceptance
+
+  - a card with no `observed.provider_id` renders `state: draft` in `list`, `show` and `status`, and is not counted as stale
+  - `status` on a store holding only drafts reports zero stale cards and lists each draft's missing launch input
+  - `next` on a draft names the launch or binding step, never a stale-observation step
+  - binding a `provider_id` (observe or adopt) flips the card to the bound rules in the same run: the next `list` applies normal staleness
+  - no derived judgement is fabricated for a draft: liveness, freshness and services stay `UNKNOWN` without a finding

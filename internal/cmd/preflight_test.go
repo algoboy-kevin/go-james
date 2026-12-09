@@ -31,7 +31,10 @@ func (p *preflightProber) Probe(verb string, scope gates.ProbeScope) (gates.Prob
 	p.calls++
 	p.verbs = append(p.verbs, verb)
 	p.scopes = append(p.scopes, scope)
-	required, ok := gates.Permissions(verb)
+	// RequiredActions mirrors the production prober: a billed verb's policy set
+	// or the launch set for `create`, so preflight on a draft is exercised with
+	// the same table the real probe reads.
+	required, ok := gates.RequiredActions(verb)
 	if !ok {
 		return gates.ProbeResult{}, nil
 	}

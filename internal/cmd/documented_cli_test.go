@@ -147,6 +147,7 @@ func newDocumentedRoot(t *testing.T, storeRoot string, a *testAdapter) (*cobra.C
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}
+	root.PersistentFlags().Bool(strictPricesFlag, false, "withhold every fixture-backed price as ? (same as JAMES_PRICE_STRICT=1)")
 	root.AddCommand(
 		NewAdaptersVerb(defaultAdaptersDeps()),
 		NewInitVerb(),
@@ -172,6 +173,7 @@ func newDocumentedRoot(t *testing.T, storeRoot string, a *testAdapter) (*cobra.C
 		NewImportOpsVerb(),
 		NewCatalogVerb(),
 		newPlanVerbWith(action),
+		NewPreflightVerb(PreflightDeps{Store: dirReadStore{root: storeRoot}, Prober: &preflightProber{}}),
 	)
 	root.InitDefaultHelpFlag()
 	root.InitDefaultHelpCmd()
@@ -249,7 +251,7 @@ func TestDocumentedInvocationsRunFromTempStore(t *testing.T) {
 		{name: "validate <path>", args: []string{"validate", ""}, want: "no findings"}, // path filled below
 		{
 			name:   "set <path> purpose=...",
-			args:   []string{"set", "", "purpose=documented cli"}, // path filled below
+			args:   []string{"set", "machines/" + documentedCard + ".yaml", "purpose=documented cli"},
 			want:   "set: ",
 			writes: true,
 			verify: func(t *testing.T, s documentedStore) {

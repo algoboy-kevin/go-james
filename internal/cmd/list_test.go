@@ -40,6 +40,7 @@ declared:
 observed:
   state: %s
   address: 10.0.0.8
+  provider_id: i-fixture
 %s%s---
 `, id, id, adapter, state, scope, changeLog)
 }
@@ -76,6 +77,10 @@ type listWireRow struct {
 	CostPerDay string `json:"cost_per_day"`
 	Size       string `json:"size"`
 	Specs      string `json:"specs"`
+	// StorageGB and VolumeType are absent (zero) on a card that declares no
+	// disk; the absence itself is asserted against the raw JSON, not here.
+	StorageGB  int    `json:"storage_gb"`
+	VolumeType string `json:"volume_type"`
 	Stale      bool   `json:"stale"`
 }
 
@@ -490,5 +495,172 @@ func TestListTextSurfaceIgnoresShape(t *testing.T) {
 	}
 	if strings.Contains(withShape, "t4g.large") || strings.Contains(withShape, "2 vCPU") {
 		t.Fatalf("the text surface printed the shape: %q", withShape)
+	}
+}
+
+// listDiskObservedSpecs is go-james#132's observed string: it denies the disk
+// the card separately declares. R48 keeps it, byte for byte.
+const listDiskObservedSpecs = "2 vCPU / 1024 MB RAM / arm64 / unspecified disk"
+
+// listDiskCard renders one stored card whose declared block carries the disk
+// pair when storageGB is positive, and omits both members otherwise. hourly is
+// the declared hourly rate; empty leaves the card unpriced, so its day cost is
+// "?". The observed specs string is the caller's, unmodified.
+func listDiskCard(id string, storageGB int, volumeType, hourly string) string {
+	disk := ""
+	if storageGB > 0 {
+		disk = fmt.Sprintf("  storage_gb: %d\n  volume_type: %s\n", storageGB, volumeType)
+	}
+	rate := "  rate_source: manual\n"
+	if hourly != "" {
+		rate = fmt.Sprintf("  hourly_rate: %q\n  rate_source: manual\n", hourly)
+	}
+	return fmt.Sprintf(`---
+id: %s
+name: %s
+adapter: aws
+declared:
+  purpose: test
+  login_user: ubuntu
+  port: 22
+%s%sobserved:
+  state: active
+  address: 10.0.0.8
+  size: t4g.large
+  specs: %s
+change_log: []
+---
+`, id, id, rate, disk, listDiskObservedSpecs)
+}
+
+// listDiskDeps is the R48 pair: "declared" carries the disk go-james#132
+// charges for, "bare" declares none and has no rate, so its day cost stays "?".
+func listDiskDeps() ReadDeps {
+	return ReadDeps{
+		Store: watchMemStore{files: map[string][]byte{
+			"machines/declared.yaml": []byte(listDiskCard("declared", 10, "gp3", "0.10")),
+			"machines/bare.yaml":     []byte(listDiskCard("bare", 0, "", "")),
+		}},
+		Now:    func() time.Time { return time.Unix(watchNow, 0) },
+		MaxAge: 24 * time.Hour,
+	}
+}
+
+// listRawRows decodes the cards member as raw key/value maps, so a test can
+// assert a key is ABSENT rather than merely zero.
+func listRawRows(t *testing.T, deps ReadDeps) map[string]map[string]json.RawMessage {
+	t.Helper()
+	stdout, err := runListVerb(t, deps, "--json")
+	if err != nil {
+		t.Fatalf("list --json: %v; stdout=%q", err, stdout)
+	}
+	_, fields, err := output.DecodeEnvelope([]byte(stdout))
+	if err != nil {
+		t.Fatalf("decode list envelope: %v; stdout=%q", err, stdout)
+	}
+	var wire []map[string]json.RawMessage
+	if err := json.Unmarshal(fields["cards"], &wire); err != nil {
+		t.Fatalf("decode cards: %v; raw=%s", err, fields["cards"])
+	}
+	byID := make(map[string]map[string]json.RawMessage, len(wire))
+	for _, row := range wire {
+		var id string
+		if err := json.Unmarshal(row["id"], &id); err != nil {
+			t.Fatalf("decode row id: %v", err)
+		}
+		byID[id] = row
+	}
+	return byID
+}
+
+// TestListRowCarriesDeclaredDisk is R48.1/R48.2: the row carries the declared
+// disk under the names `show --json` uses, and `specs` is still the stored
+// observation verbatim — declaring a disk never rewrites it (S14 §1).
+func TestListRowCarriesDeclaredDisk(t *testing.T) {
+	row, ok := listRawRows(t, listDiskDeps())["declared"]
+	if !ok {
+		t.Fatalf("no declared row in the envelope")
+	}
+	if got := string(row["storage_gb"]); got != "10" {
+		t.Errorf("row storage_gb = %s, want the integer 10", got)
+	}
+	if got := string(row["volume_type"]); got != `"gp3"` {
+		t.Errorf("row volume_type = %s, want \"gp3\"", got)
+	}
+	wantSpecs, err := json.Marshal(listDiskObservedSpecs)
+	if err != nil {
+		t.Fatalf("marshal want specs: %v", err)
+	}
+	if got := string(row["specs"]); got != string(wantSpecs) {
+		t.Errorf("row specs = %s, want the stored observation verbatim %s", got, wantSpecs)
+	}
+}
+
+// TestListRowOmitsUndeclaredDisk is R48.1/R48.4: a card that declares no disk
+// carries neither key — no null, no zero, no empty string — and its day cost
+// stays "?", to which nothing invents a zero.
+func TestListRowOmitsUndeclaredDisk(t *testing.T) {
+	row, ok := listRawRows(t, listDiskDeps())["bare"]
+	if !ok {
+		t.Fatalf("no bare row in the envelope")
+	}
+	for _, absent := range []string{"storage_gb", "volume_type"} {
+		if got, present := row[absent]; present {
+			t.Errorf("a card that declares no disk emitted %s=%s", absent, got)
+		}
+	}
+	if got := string(row["cost_per_day"]); got != `"?"` {
+		t.Errorf("bare cost_per_day = %s, want \"?\"", got)
+	}
+	if got := string(row["specs"]); got != string(mustJSON(t, listDiskObservedSpecs)) {
+		t.Errorf("bare specs = %s, want the stored observation verbatim", got)
+	}
+}
+
+func mustJSON(t *testing.T, value string) []byte {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("marshal %q: %v", value, err)
+	}
+	return data
+}
+
+// TestShowAndListAgreeOnDeclaredDisk is R48.3: one card, both views, one pair.
+// `list --json` reads the row, `show` reads the declared block and the human
+// storage line, and neither may contradict the other.
+func TestShowAndListAgreeOnDeclaredDisk(t *testing.T) {
+	deps := listDiskDeps()
+	row, ok := listRawRows(t, deps)["declared"]
+	if !ok {
+		t.Fatalf("no declared row in the envelope")
+	}
+
+	showJSON, err := runShowCapture(t, deps, "declared", "--json")
+	if err != nil {
+		t.Fatalf("show --json: %v; stdout=%q", err, showJSON)
+	}
+	var declared map[string]json.RawMessage
+	if err := json.Unmarshal(decodeShowCard(t, showJSON)["declared"], &declared); err != nil {
+		t.Fatalf("decode show declared: %v", err)
+	}
+	if got, want := string(declared["storage_gb"]), string(row["storage_gb"]); got != want {
+		t.Errorf("show declared.storage_gb = %s, list storage_gb = %s", got, want)
+	}
+	if got, want := string(declared["volume_type"]), string(row["volume_type"]); got != want {
+		t.Errorf("show declared.volume_type = %s, list volume_type = %s", got, want)
+	}
+
+	showText, err := runShowCapture(t, deps, "declared")
+	if err != nil {
+		if _, ok := err.(*readExit); !ok {
+			t.Fatalf("show: %v; stdout=%q", err, showText)
+		}
+	}
+	if !strings.Contains(showText, "storage: 10 GB gp3\n") {
+		t.Errorf("show did not render the declared disk: %q", showText)
+	}
+	if strings.Contains(showText, "unspecified disk") {
+		t.Errorf("show printed the observation as the disk: %q", showText)
 	}
 }

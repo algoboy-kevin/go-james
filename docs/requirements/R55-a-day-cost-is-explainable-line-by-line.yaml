@@ -1,0 +1,46 @@
+id: "R55"
+title: "a day cost is explainable line by line"
+statement: "When the operator asks why a card costs what it costs, the system shall print one line per cost input with its rate, its arithmetic and its source, so the lines sum to the day cost and every unknown names the input it is missing."
+rationale: "`cost/day: 0.29` is correct and opaque: it is 0.0108/h x 24 plus 10 GB x 0.096/GB-month / 30, and nothing in v1.6.0 says so. An operator who cannot audit a number cannot trust the number, and the same figure is the one that decides keep or destroy."
+priority: should
+phase: "1.7.0"
+state: done
+features: ["F26"]
+needs: []
+blocked: false
+criteria:
+  - id: "R55.1"
+    text: "`show <card> --why` prints instance and storage lines whose amounts sum to the rendered `cost/day`"
+    state: passed
+    evidence: '"func showCostWhy(w io.Writer, card model.Card, b status.Breakdown, total string) {" -- internal/cmd/show.go:521'
+    evidence_level: integration
+  - id: "R55.2"
+    text: "a `?` total names the missing input (for example an undeclared `storage_gb`, or no price for the region)"
+    state: passed
+    evidence: '"if instanceRate == nil {" -- internal/status/breakdown.go:131'
+    evidence_level: unit
+  - id: "R55.3"
+    text: "`show <card> --json` carries the same breakdown as fields, not as prose"
+    state: passed
+    evidence: '"output.Field{Name: "cost", Value: newShowCost(breakdown, costValue)}," -- internal/cmd/show.go:133'
+    evidence_level: integration
+  - id: "R55.4"
+    text: "`show --why` on a card with no cost inputs prints the missing inputs and exits 0 rather than an empty table"
+    state: passed
+    evidence: '"if instanceRate == nil {" -- internal/status/breakdown.go:131'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  When the operator asks why a card costs what it costs, the system shall print one line per cost input with its rate, its arithmetic and its source, so the lines sum to the day cost and every unknown names the input it is missing.
+
+  ## Rationale
+
+  `cost/day: 0.29` is correct and opaque: it is 0.0108/h x 24 plus 10 GB x 0.096/GB-month / 30, and nothing in v1.6.0 says so. An operator who cannot audit a number cannot trust the number, and the same figure is the one that decides keep or destroy.
+
+  ## Acceptance
+
+  - `show <card> --why` prints instance and storage lines whose amounts sum to the rendered `cost/day`
+  - a `?` total names the missing input (for example an undeclared `storage_gb`, or no price for the region)
+  - `show <card> --json` carries the same breakdown as fields, not as prose
+  - `show --why` on a card with no cost inputs prints the missing inputs and exits 0 rather than an empty table

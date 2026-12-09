@@ -289,6 +289,51 @@ func (c *Catalog) Price(id, region string) (Price, bool) {
 	return e.Price(region)
 }
 
+// InstanceSource returns the raw `source` string of the catalog row that prices
+// instanceType in region, or "" when no row prices it (R50/S14 §3). It matches
+// the stable spec id first and the provider's instance_type second, because a
+// card records the observed size while the catalog keys rows by spec id. The
+// raw string is classified by the caller; an unattributable row stays visible
+// rather than being guessed at here.
+func (c *Catalog) InstanceSource(instanceType, region string) string {
+	if c == nil {
+		return ""
+	}
+	key := strings.TrimSpace(instanceType)
+	if key == "" {
+		return ""
+	}
+	if entry, ok := c.Get(key); ok {
+		if price, priced := entry.Price(strings.TrimSpace(region)); priced {
+			return price.Source
+		}
+		return ""
+	}
+	for _, id := range sortedIDs(c.Specs) {
+		entry := c.Specs[id]
+		if entry.InstanceType != key {
+			continue
+		}
+		if price, priced := entry.Price(strings.TrimSpace(region)); priced {
+			return price.Source
+		}
+	}
+	return ""
+}
+
+// VolumeSource returns the raw `source` string of the catalog row that prices a
+// volume type in region, or "" when the type or region is unpriced.
+func (c *Catalog) VolumeSource(volumeType, region string) string {
+	if c == nil {
+		return ""
+	}
+	price, ok := c.VolumePrice(strings.TrimSpace(volumeType), strings.TrimSpace(region))
+	if !ok {
+		return ""
+	}
+	return price.Source
+}
+
 // KnownIDs returns all stable ids in sorted order, for refusal messages.
 func (c *Catalog) KnownIDs() []string { return sortedIDs(c.Specs) }
 

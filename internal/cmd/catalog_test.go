@@ -400,8 +400,8 @@ func TestCatalogVerbFixLinesResolve(t *testing.T) {
 		}
 		return true
 	})
-	if found != 3 {
-		t.Fatalf("new.go has %d catalog fix lines, want 3", found)
+	if found != 5 {
+		t.Fatalf("new.go has %d catalog fix lines, want 5", found)
 	}
 }
 

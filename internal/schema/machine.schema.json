@@ -116,7 +116,10 @@
         ]
       },
       "properties": {
-        "state": { "type": "string" },
+        "state": {
+          "type": "string",
+          "description": "the observed state: one of draft, active, stopped, destroyed, or empty for a card that makes no state claim. `draft` is also the read-time state of any card with no observed.provider_id (R51/S15); the enforcing gate is gates.AllowedStates. This field deliberately stays an open string: the shipped schema never closed it, and closing it now would reject cards the released validator accepts (for example observed.state: running), which is outside R51's contract."
+        },
         "address": { "type": "string" },
         "size": { "type": "string" },
         "specs": { "type": "string" },

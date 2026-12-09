@@ -347,3 +347,135 @@ change_log:
 test card
 `
 }
+
+// TestPreflightVerbsPerShape is S17 §1's ruling: which verbs a card is probed
+// for is decided by its shape, and a draft is probed for the launch set even
+// though it has no instance to name.
+func TestPreflightVerbsPerShape(t *testing.T) {
+	scope := &model.Scope{Account: "dev-profile", Region: "us-east-1"}
+	cases := []struct {
+		name string
+		card model.Card
+		want []string
+	}{
+		{
+			name: "draft probes the launch set",
+			card: model.Card{Adapter: "aws", Scope: scope, Observed: model.ObservedFields{State: "draft"}},
+			want: []string{"create"},
+		},
+		{
+			name: "stopped bound card probes start",
+			card: model.Card{Adapter: "aws", Scope: scope, Observed: model.ObservedFields{
+				State: "stopped", ProviderID: "i-0123456789abcdef0",
+			}},
+			want: []string{"start"},
+		},
+		{
+			name: "active bound card probes stop",
+			card: model.Card{Adapter: "aws", Scope: scope, Observed: model.ObservedFields{
+				State: "active", ProviderID: "i-0123456789abcdef0",
+			}},
+			want: []string{"stop"},
+		},
+		{
+			name: "bound card with no state probes start",
+			card: model.Card{Adapter: "aws", Scope: scope, Observed: model.ObservedFields{
+				ProviderID: "i-0123456789abcdef0",
+			}},
+			want: []string{"start"},
+		},
+		{
+			name: "destroyed card needs nothing",
+			card: model.Card{Adapter: "aws", Scope: scope, Observed: model.ObservedFields{
+				State: "destroyed", ProviderID: "i-0123456789abcdef0",
+			}},
+			want: nil,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := gates.PreflightVerbs(tc.card)
+			if len(got) != len(tc.want) {
+				t.Fatalf("verbs = %v, want %v", got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Fatalf("verbs = %v, want %v", got, tc.want)
+				}
+			}
+		})
+	}
+}
+
+// TestRequiredActionsIncludesLaunchSet proves the launch permission is probed
+// for `create` without create ever becoming a policy gap: Permissions stays
+// false for it, so a plan still refuses CAPABILITY.NOT_SUPPORTED rather than
+// POLICY.MISSING (R41.3).
+func TestRequiredActionsIncludesLaunchSet(t *testing.T) {
+	if _, ok := gates.Permissions("create"); ok {
+		t.Fatal("create gained a policy contract; a capability gap must not become a policy gap")
+	}
+	launch, ok := gates.UnimplementedRequirements("create")
+	if !ok || len(launch) == 0 {
+		t.Fatal("create has no would-require set; preflight cannot probe a draft")
+	}
+	var sawRunInstances bool
+	for _, permission := range launch {
+		if permission.Action == "ec2:RunInstances" {
+			sawRunInstances = true
+		}
+	}
+	if !sawRunInstances {
+		t.Errorf("launch set = %v, want ec2:RunInstances", launch)
+	}
+	required, ok := gates.RequiredActions("create")
+	if !ok || len(required) != len(launch) {
+		t.Fatalf("RequiredActions(create) = %v, %v; want the launch set", required, ok)
+	}
+	if _, ok := gates.RequiredActions("deploy"); ok {
+		t.Error("RequiredActions invented a set for a typo")
+	}
+}
+
+// TestVerdictsFromMapsDenials is R53.1/R53.3 at the rule level: OK, MISSING and
+// PARTIAL come straight from the probe outcomes and carry the codes plan
+// already produces, never a second vocabulary.
+func TestVerdictsFromMapsDenials(t *testing.T) {
+	scope := gates.ProbeScope{Account: "dev-profile", Region: "us-east-1"}
+	result := gates.ProbeResult{Verb: "start", Scope: scope, Outcomes: []gates.ProbeOutcome{
+		{Action: "ec2:StartInstances"},
+		{Action: "ec2:DescribeInstances", Denied: true},
+		{Action: "ec2:DescribeVolumes", Optional: true, Denied: true},
+	}}
+	verdicts := gates.VerdictsFrom(result)
+	if len(verdicts) != 3 {
+		t.Fatalf("verdicts = %v, want one per action", verdicts)
+	}
+	wantVerdict := []string{gates.VerdictOK, gates.VerdictMissing, gates.VerdictPartial}
+	wantCode := []string{"", gates.PolicyMissingCode, gates.PolicyPartialCode}
+	for i, verdict := range verdicts {
+		if verdict.Verb != "start" || verdict.Action != result.Outcomes[i].Action {
+			t.Errorf("verdict %d = %+v, want verb start and action %q", i, verdict, result.Outcomes[i].Action)
+		}
+		if verdict.Verdict != wantVerdict[i] || verdict.Code != wantCode[i] {
+			t.Errorf("verdict %d = (%s, %s), want (%s, %s)",
+				i, verdict.Verdict, verdict.Code, wantVerdict[i], wantCode[i])
+		}
+		if verdict.Scope.Account != "dev-profile" || verdict.Scope.Region != "us-east-1" {
+			t.Errorf("verdict %d lost the scope: %+v", i, verdict.Scope)
+		}
+	}
+	if !gates.AnyMissing(verdicts) {
+		t.Error("AnyMissing = false with one MISSING verdict")
+	}
+	clean := gates.VerdictsFrom(gates.ProbeResult{Verb: "start", Scope: scope, Outcomes: []gates.ProbeOutcome{
+		{Action: "ec2:StartInstances"},
+		{Action: "ec2:DescribeVolumes", Optional: true, Denied: true},
+	}})
+	if gates.AnyMissing(clean) {
+		t.Error("AnyMissing = true when only PARTIAL/OK verdicts exist")
+	}
+	if len(gates.PreflightLines(clean)) != 2 {
+		t.Errorf("PreflightLines = %v, want one line per action", gates.PreflightLines(clean))
+	}
+}

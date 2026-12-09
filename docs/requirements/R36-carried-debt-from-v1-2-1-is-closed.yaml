@@ -23,7 +23,7 @@ criteria:
     text: "documented CLI invocations execute from a temp store with no ambient ~/.james"
     state: passed
     evidence_level: unit
-    evidence: '"func TestDocumentedInvocationsRunFromTempStore(t *testing.T) {" -- internal/cmd/documented_cli_test.go:203'
+    evidence: '"func TestDocumentedInvocationsRunFromTempStore(t *testing.T) {" -- internal/cmd/documented_cli_test.go:205'
 body: |
   ## Statement
 
