@@ -519,3 +519,55 @@ type Change struct {
 // PreflightVerb is the change_log verb of a permission probe (R41.5). It is
 // spelled once here so the plan gate, the schema enum and validate agree.
 const PreflightVerb = "preflight"
+
+// StateDraft is the read-time state of a card that has no bound instance
+// (R51/S15). It is DERIVED from observed.provider_id and never stored: a
+// stored flag could disagree with the observation it describes, so the state
+// enum gains the word while no writer may persist it.
+const StateDraft = "draft"
+
+// IsDraft reports whether the card has no bound provider instance. The
+// predicate is observed.provider_id alone (S15 §1): a card from `new`, a card
+// whose `observe` wrote only declared facts, and a card whose instance was
+// never recorded are all drafts; a card bound by `adopt` or by
+// `observe provider_id=...` is never a draft, even when its observed state is
+// still empty.
+func IsDraft(card Card) bool {
+	return strings.TrimSpace(card.Observed.ProviderID) == ""
+}
+
+// DisplayState is the state a read verb renders: StateDraft while the card is
+// unbound, and the observed state once an instance is bound. It never writes
+// the value back, so `list`, `show` and `status` project the same answer from
+// the same two stored facts and no cached state can go stale.
+func DisplayState(card Card) string {
+	if IsDraft(card) {
+		return StateDraft
+	}
+	return card.Observed.State
+}
+
+// MissingLaunchInputs returns, in the order the launch command consumes them,
+// the inputs this draft still lacks (R51.2/S15 §3). Only inputs a card can
+// actually carry are named: `size` (observed.size, filled by a catalog spec),
+// `key_pointer` (the key pair a launch attaches), `region image` (the image is
+// resolved for the card's creation region, so an absent region is the absent
+// input), and `storage_gb` when the operator wants a priced disk — a declared
+// volume_type with no size is a half-declared disk, never a default one. A
+// card that carries every input returns an empty slice, not a placeholder.
+func MissingLaunchInputs(card Card) []string {
+	var out []string
+	if strings.TrimSpace(card.Observed.Size) == "" {
+		out = append(out, "size")
+	}
+	if strings.TrimSpace(card.Declared.KeyPointer) == "" {
+		out = append(out, "key_pointer")
+	}
+	if card.Scope == nil || strings.TrimSpace(card.Scope.Region) == "" {
+		out = append(out, "region image")
+	}
+	if strings.TrimSpace(card.Declared.VolumeType) != "" && card.Declared.StorageGB <= 0 {
+		out = append(out, "storage_gb")
+	}
+	return out
+}

@@ -40,6 +40,7 @@ declared:
 observed:
   state: %s
   address: 10.0.0.8
+  provider_id: i-fixture
 %s%s---
 `, id, id, adapter, state, scope, changeLog)
 }

@@ -442,16 +442,126 @@ func TestCardWithNoWorkloadMembersMatchesV130(t *testing.T) {
 	}
 	writeStoreCard(t, "aws-wave-shape-1.yaml", v130Card)
 
-	// Printing: the real `show` verb over the real store must print exactly
-	// the line the v1.3.0 binary printed.
+	// Printing: the real `show` verb over the real store must print the same
+	// envelope the v1.3.0 binary printed, member for member and value for
+	// value — with the two values R51 changes: an unbound card renders
+	// `state: draft` and withholds the derived findings the old binary
+	// fabricated for a machine that does not exist (S15 §1-§2). The R38
+	// claim this test guards is the member shape, so it still fails if a
+	// workload member (or any other key) appears or moves.
 	code, stdout, stderr := frontDoor(t, "show", "aws-wave-shape-1", "--json")
 	if code != cmd.ExitOK {
 		t.Fatalf("show exit=%d stderr=%q", code, stderr)
 	}
-	if got := "---\n" + string(rendered) + "---\n" + string(body); got != string(v130Card) || stdout != string(v130Show) {
-		t.Fatalf("a card with neither workload member is not byte-identical to v1.3.0:\nrendered card=%q\nwant card=%q\nshow=%q\nwant show=%q",
-			got, v130Card, stdout, v130Show)
+	if got := "---\n" + string(rendered) + "---\n" + string(body); got != string(v130Card) {
+		t.Fatalf("a card with neither workload member is not byte-identical to v1.3.0:\nrendered card=%q\nwant card=%q", got, v130Card)
 	}
+	if !sameJSONMembers(t, v130Show, []byte(stdout)) {
+		t.Fatalf("show envelope member order moved: %q", stdout)
+	}
+	_, wantFields, err := output.DecodeEnvelope(v130Show)
+	if err != nil {
+		t.Fatalf("decode v1.3.0 show golden: %v", err)
+	}
+	_, gotFields, err := output.DecodeEnvelope([]byte(stdout))
+	if err != nil {
+		t.Fatalf("decode show envelope: %v", err)
+	}
+	for name, want := range wantFields {
+		switch name {
+		case "card":
+			if !sameCardExceptState(t, want, gotFields[name]) {
+				t.Fatalf("show card changed beyond the draft state: got %s want %s", gotFields[name], want)
+			}
+		case "findings":
+			var findings []model.Finding
+			if err := json.Unmarshal(gotFields[name], &findings); err != nil || len(findings) != 0 {
+				t.Fatalf("a draft must withhold derived findings: got %s err=%v", gotFields[name], err)
+			}
+		default:
+			if !bytes.Equal(gotFields[name], want) {
+				t.Fatalf("show member %q = %s, want the v1.3.0 value %s", name, gotFields[name], want)
+			}
+		}
+	}
+}
+
+// sameJSONMembers reports whether two envelopes carry the same payload members
+// in the same order.
+func sameJSONMembers(t *testing.T, want, got []byte) bool {
+	t.Helper()
+	wantFields, err := output.Fields(want)
+	if err != nil {
+		t.Fatalf("fields of the v1.3.0 golden: %v", err)
+	}
+	gotFields, err := output.Fields(got)
+	if err != nil {
+		t.Fatalf("fields of the show envelope: %v", err)
+	}
+	if len(wantFields) != len(gotFields) {
+		return false
+	}
+	for i := range wantFields {
+		if wantFields[i].Name != gotFields[i].Name {
+			return false
+		}
+	}
+	return true
+}
+
+// sameCardExceptState compares two show `card` projections while allowing the
+// one R51 change: observed.state is the derived draft state. Every other key
+// and value must match, so a new or reordered member fails.
+func sameCardExceptState(t *testing.T, want, got []byte) bool {
+	t.Helper()
+	var wantCard, gotCard map[string]json.RawMessage
+	if err := json.Unmarshal(want, &wantCard); err != nil {
+		t.Fatalf("decode v1.3.0 card: %v", err)
+	}
+	if err := json.Unmarshal(got, &gotCard); err != nil {
+		t.Fatalf("decode show card: %v", err)
+	}
+	if len(wantCard) != len(gotCard) {
+		return false
+	}
+	for key, wantValue := range wantCard {
+		gotValue, ok := gotCard[key]
+		if !ok {
+			return false
+		}
+		if key != "observed" {
+			if !bytes.Equal(gotValue, wantValue) {
+				return false
+			}
+			continue
+		}
+		var wantObserved, gotObserved map[string]json.RawMessage
+		if err := json.Unmarshal(wantValue, &wantObserved); err != nil {
+			t.Fatalf("decode v1.3.0 observed: %v", err)
+		}
+		if err := json.Unmarshal(gotValue, &gotObserved); err != nil {
+			t.Fatalf("decode show observed: %v", err)
+		}
+		if len(wantObserved) != len(gotObserved) {
+			return false
+		}
+		for member, observedValue := range wantObserved {
+			gotMember, ok := gotObserved[member]
+			if !ok {
+				return false
+			}
+			if member == "state" {
+				if string(gotMember) != `"draft"` {
+					return false
+				}
+				continue
+			}
+			if !bytes.Equal(gotMember, observedValue) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // workloadStore is the read-only store the check verb reads in these tests.

@@ -62,7 +62,7 @@ observed:
   size: ""
   specs: ""
   running_build: v1
-  provider_id: ""
+  provider_id: i-fixture
 watch:
   paths:
     - /srv/app
@@ -344,6 +344,7 @@ func TestR22SchemaRoundTripNewSetStatus(t *testing.T) {
 		t.Fatalf("decode card: %+v", strict)
 	}
 	card.Observed.Address = "10.0.0.8"
+	card.Observed.ProviderID = "i-fixture"
 	card.Declared.LoginUser = "ubuntu"
 	card.Declared.Port = 22
 	card.Watch = &model.WatchConfig{

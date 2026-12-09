@@ -34,6 +34,7 @@ declared:
 observed:
   state: %s
   running_build: %s
+  provider_id: i-fixture
 change_log:
   - field: state
     verb: observe

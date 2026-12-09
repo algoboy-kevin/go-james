@@ -124,7 +124,10 @@ func Build(in Input) Dashboard {
 	}
 	totalCents := int64(0)
 	for _, item := range in.Cards {
-		if state := strings.TrimSpace(item.Card.Observed.State); state != "" {
+		// R51.1/S15 §1: an unbound card counts under its derived state, so a
+		// store holding a card from `new` reports one draft rather than a card
+		// with no state at all.
+		if state := strings.TrimSpace(model.DisplayState(item.Card)); state != "" {
 			counts[state]++
 		}
 		out.Total++
@@ -160,6 +163,14 @@ func Build(in Input) Dashboard {
 		}
 		out.Costs = append(out.Costs, row)
 
+		// R51/S15 §2: while a card is a draft no instance-derived judgement is
+		// made. Staleness is a statement about an observation a draft does not
+		// have, so it is withheld rather than answered "stale"; the same rule
+		// covers the declared-vs-observed build pair and the per-workload
+		// collection, both of which presuppose an instance to compare against.
+		if model.IsDraft(item.Card) {
+			continue
+		}
 		if in.MaxAge > 0 && Stale(LastObservation(item.Card), in.MaxAge, in.Now) {
 			out.Stale = append(out.Stale, item.Path)
 		}

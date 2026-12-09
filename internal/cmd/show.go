@@ -154,7 +154,7 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string, probeRunner runner.
 			}
 			fmt.Fprintf(c.OutOrStdout(), "id: %s\nname: %s\nadapter: %s\nstate: %s\naddress: %s\nstorage: %s\ncost/day: %s%s\n",
 				item.card.ID, item.card.Name, item.card.Adapter,
-				item.card.Observed.State, showKnownValue(item.card.Observed.Address),
+				model.DisplayState(item.card), showKnownValue(item.card.Observed.Address),
 				showStorage(item.card), costValue, marker)
 			fmt.Fprintf(c.OutOrStdout(), "next: %s: %s\n", action.Code, action.Reason)
 			fmt.Fprintf(c.OutOrStdout(), "last_observed: %s\n", showLastObserved(item.card))
@@ -181,6 +181,11 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string, probeRunner runner.
 // unranked code always loses the pick: the store check is the input that rule
 // is written for. It reads the store and writes nothing.
 func showNextAction(deps ReadDeps, item listCardRecord, now time.Time) next.Action {
+	// R51.3: a draft's advice is the launch/bind step, chosen from the same
+	// read-model rule `next` uses, never the stale-observation step.
+	if model.IsDraft(item.card) {
+		return draftAction([]draftEntry{{Path: item.name, Card: item.card}})
+	}
 	checked := gates.Check(gates.Options{
 		Store:  deps.Store,
 		Config: deps.Config,
@@ -326,7 +331,11 @@ func newShowCard(card model.Card) showCard {
 			VolumeType:    card.Declared.VolumeType,
 		},
 		Observed: showObserved{
-			State:        card.Observed.State,
+			// R51.1: the rendered state is the derived state, so a card from
+			// `new` answers `draft` here exactly as `list` and `status` do.
+			// The stored section (`show --section observed`) stays verbatim;
+			// this projection is the read model, not a second truth.
+			State:        model.DisplayState(card),
 			Address:      card.Observed.Address,
 			Size:         card.Observed.Size,
 			Specs:        card.Observed.Specs,

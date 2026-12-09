@@ -119,6 +119,13 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 	now := deps.Now()
 	strict := strictPrices(c)
 	dashboard := status.Build(status.Input{Cards: selected, MaxAge: deps.MaxAge, Now: now, StrictPrices: strict})
+	drafts := make([]draftEntry, 0, len(selected))
+	for _, item := range selected {
+		if model.IsDraft(item.Card) {
+			drafts = append(drafts, draftEntry{Path: item.Path, Card: item.Card})
+		}
+	}
+	draftPaths := draftPathSet(drafts)
 	derived := make([]status.DerivedSection, 0, len(selected))
 	for _, item := range selected {
 		section := status.Derive(item.Card, watchFacts(item.Card, probeRunner), now)
@@ -136,7 +143,14 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 		MaxAge: deps.MaxAge,
 		Now:    now,
 	})
+	// R51.2/S15 §2: a draft's staleness finding is withheld, because a draft
+	// has no observation to age. Filtering before the exit code is taken keeps
+	// a store of drafts at ok:true; every other finding still counts.
+	checked.Findings = withoutDraftStaleness(checked.Findings, draftPaths)
 	action := next.Next(next.Input{Findings: checked.Findings, Cards: cardPaths(selected)})
+	if len(checked.Findings) == 0 && len(drafts) != 0 {
+		action = draftAction(drafts)
+	}
 	code := gates.ExitCode(checked)
 	ok := code == 0 && len(decodeFindings) == 0
 	derivedFindings := make([]model.Finding, 0, len(dashboard.Findings))
@@ -146,7 +160,7 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 	}
 
 	if byCard {
-		rows := statusByCardRows(selected, dashboard, derived, strict)
+		rows := statusByCardRows(selected, dashboard, derived, strict, draftPaths)
 		if asJSON {
 			var refusal any
 			if !ok {
@@ -207,6 +221,11 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 		fmt.Fprintf(c.OutOrStdout(), "total: %d\n", dashboard.Total)
 		for _, row := range dashboard.Counts {
 			fmt.Fprintf(c.OutOrStdout(), "state %s: %d\n", row.State, row.Count)
+		}
+		// R51.2/S15 §3: each draft is named with the launch inputs it still
+		// lacks, instead of being counted as a stale machine.
+		for _, entry := range drafts {
+			fmt.Fprintln(c.OutOrStdout(), draftLine(entry))
 		}
 		cardsByPath := make(map[string]model.Card, len(selected))
 		for _, item := range selected {
@@ -331,7 +350,7 @@ const lastObservedUnknown = "unknown"
 // findings, so the per-card advice follows the same fixed priority table as the
 // envelope's. A row's mismatches are the declared/observed fields the dashboard
 // already flagged for that card, never a re-read of the card.
-func statusByCardRows(selected []status.Card, dashboard status.Dashboard, derived []status.DerivedSection, strict bool) []statusByCardRow {
+func statusByCardRows(selected []status.Card, dashboard status.Dashboard, derived []status.DerivedSection, strict bool, drafts map[string]bool) []statusByCardRow {
 	perDay := make(map[string]string, len(dashboard.Costs))
 	sources := make(map[string]map[string]status.PriceSource, len(dashboard.Costs))
 	findings := make(map[string][]model.Finding, len(selected))
@@ -383,7 +402,7 @@ func statusByCardRows(selected []status.Card, dashboard status.Dashboard, derive
 			Card:           item.Card.ID,
 			Path:           item.Path,
 			Adapter:        item.Card.Adapter,
-			State:          item.Card.Observed.State,
+			State:          model.DisplayState(item.Card),
 			PerDay:         perDay[item.Path],
 			PriceSource:    priceSourceObject(sources[item.Path]),
 			Stale:          stale[item.Path],
@@ -392,6 +411,12 @@ func statusByCardRows(selected []status.Card, dashboard status.Dashboard, derive
 			Mismatches:     append([]string{}, mismatchFields[item.Path]...),
 			Next:           next.Next(next.Input{Findings: cardFindings[item.Path], Cards: []string{item.Path}}),
 			LastObservedAt: lastObserved,
+		}
+		// R51.3: a draft's own advice is the launch/bind step, so the row does
+		// not send a reader to write an observation for a machine that is not
+		// there. Every other row keeps the fixed next priority table.
+		if drafts[item.Path] {
+			row.Next = draftAction([]draftEntry{{Path: item.Path, Card: item.Card}})
 		}
 		if !strict {
 			row.marker = priceMarker(item.Card, sources[item.Path])
@@ -426,6 +451,12 @@ func cardPaths(cards []status.Card) []string {
 // refusal. Nothing here writes to the store or to the card.
 func watchFacts(card model.Card, probeRunner runner.Runner) status.WatchFacts {
 	facts := status.WatchFacts{}
+	// A draft has no instance to probe (R51.5/S15 §2): starting a process for
+	// a machine that does not exist would be the same fabricated judgement the
+	// state rule withholds.
+	if model.IsDraft(card) {
+		return facts
+	}
 	watch := card.Watch
 	if watch == nil {
 		return facts
