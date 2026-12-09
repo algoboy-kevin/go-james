@@ -32,7 +32,7 @@ criteria:
   - id: "R59.5"
     text: "the fields stay adapter-neutral: the AWS adapter maps them to an EC2 key pair, security group and subnet, and a second adapter maps the same fields to its own vocabulary"
     state: passed
-    evidence: '"if got := provisionFieldVocabulary(tc.adapter, card); !reflect.DeepEqual(got, tc.want) {" -- internal/cmd/provision_inputs_test.go:340'
+    evidence: '"if got := provisionFieldVocabulary(tc.adapter, card); !reflect.DeepEqual(got, tc.want) {" -- internal/cmd/provision_inputs_test.go:361'
     evidence_level: unit
 body: |
   ## Statement

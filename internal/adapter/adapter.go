@@ -259,7 +259,9 @@ type Plan struct {
 
 // Adapter is the contract. Every provider, including a stub third provider
 // in tests, implements exactly these methods and returns the same Contract.
-// Destroy is additive; the four original methods are unchanged.
+// Destroy is additive; the four original methods are unchanged. Provision is
+// additive too: it renders the printed provisioning command in the provider's
+// own vocabulary (R58, S20 §1), so no provider flag lives in the CLI layer.
 type Adapter interface {
 	Contract() Contract
 	Observe(Options) (Observation, error)
@@ -267,4 +269,5 @@ type Adapter interface {
 	Start(Options) (Plan, error)
 	Stop(Options) (Plan, error)
 	Destroy(Options) (Plan, error)
+	Provision(model.Card, ProvisionInput) (Provision, error)
 }

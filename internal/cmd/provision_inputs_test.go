@@ -234,11 +234,11 @@ const v170FullyDeclaredBlock = `    aws --profile default --region us-east-1 ec2
   note: the block-device mapping names /dev/xvda as the root device; adjust it if your image differs.
 `
 
-// TestFullyDeclaredCardKeepsTheBlockByteIdentical proves R59 did not restyle
-// the printed command: with all three fields declared, the block equals the
-// v1.7.0 capture byte for byte, the /dev/xvda note is still there, and no
-// network default is still claimed.
-func TestFullyDeclaredCardKeepsTheBlockByteIdentical(t *testing.T) {
+// TestLegacyFullyDeclaredCardKeepsTheBlockByteIdentical proves R58 did not
+// restyle the printed command: a card declaring exactly the inputs v1.7.0 knew
+// (no network placement) still prints that capture byte for byte, /dev/xvda
+// note included.
+func TestLegacyFullyDeclaredCardKeepsTheBlockByteIdentical(t *testing.T) {
 	store := newTestStore(t)
 	declareImages(t, store, provisionImages)
 
@@ -246,8 +246,6 @@ func TestFullyDeclaredCardKeepsTheBlockByteIdentical(t *testing.T) {
 		"--adapter", "aws", "--region", "us-east-1", "--spec", "t4g.small",
 		"--key-pointer", "~/.ssh/web-1.pem",
 		"--provider-key", "web-1",
-		"--network-group", provGroup,
-		"--network-subnet", provSubnet,
 		"--storage-gb", "20", "--volume-type", "gp3",
 		"prod web")
 	if err != nil {
@@ -256,8 +254,31 @@ func TestFullyDeclaredCardKeepsTheBlockByteIdentical(t *testing.T) {
 	if !strings.Contains(stdout, v170FullyDeclaredBlock) {
 		t.Fatalf("the fully declared block is not byte-identical to the v1.7.0 block:\n%s", stdout)
 	}
-	if strings.Contains(stdout, "is unset") {
-		t.Fatalf("a fully declared card still claims a provider default:\n%s", stdout)
+}
+
+// TestDeclaredNetworkPlacementReachesTheCommand is the half R59.5 promises: the
+// adapter-neutral fields are what the provider's flags are built from, so a
+// declared group and subnet appear in the command, and no default is claimed.
+func TestDeclaredNetworkPlacementReachesTheCommand(t *testing.T) {
+	store := newTestStore(t)
+	declareImages(t, store, provisionImages)
+
+	stdout, stderr, err, _ := runNew(t, store,
+		"--adapter", "aws", "--region", "us-east-1", "--spec", "t4g.small",
+		"--key-pointer", "~/.ssh/web-1.pem", "--provider-key", "web-1",
+		"--network-group", provGroup, "--network-subnet", provSubnet,
+		"--storage-gb", "20", "--volume-type", "gp3",
+		"prod web")
+	if err != nil {
+		t.Fatalf("new: %v (stderr %s)", err, stderr)
+	}
+	for _, want := range []string{"--security-group-ids " + provGroup, "--subnet-id " + provSubnet} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("the declared placement did not reach the command, want %q in:\n%s", want, stdout)
+		}
+	}
+	if strings.Contains(stdout, "network_group is unset") || strings.Contains(stdout, "network_subnet is unset") {
+		t.Fatalf("a declared placement still claims a provider default:\n%s", stdout)
 	}
 }
 
