@@ -2,7 +2,7 @@
 id: S20
 title: "v1.8.0 provision rendering contract"
 summary: "One adapter method renders a provider-shaped provision command from an adapter-neutral card, returning the command, the missing inputs and the assumptions."
-state: approved
+state: implemented
 requirements: ["R58","R59"]
 needs: ["S19"]
 paths: ["internal/adapter","internal/cmd/new.go","internal/model","internal/schema/machine.schema.json"]

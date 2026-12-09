@@ -2,7 +2,7 @@
 id: "F28"
 title: "The printed command belongs to the adapter"
 layer: "adapter"
-state: planned
+state: shipped
 needs: []
 optional_needs: []
 specs: ["S20"]

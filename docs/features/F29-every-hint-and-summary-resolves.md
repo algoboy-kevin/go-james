@@ -2,7 +2,7 @@
 id: "F29"
 title: "Every hint and summary resolves"
 layer: "cli"
-state: planned
+state: shipped
 needs: []
 optional_needs: []
 specs: ["S21"]

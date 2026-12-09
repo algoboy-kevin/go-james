@@ -2,7 +2,7 @@
 id: "F30"
 title: "One truth about state and reachability"
 layer: "status"
-state: planned
+state: shipped
 needs: []
 optional_needs: []
 specs: ["S21"]

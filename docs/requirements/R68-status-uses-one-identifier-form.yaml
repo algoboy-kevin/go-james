@@ -4,7 +4,7 @@ statement: "The system shall identify a card by its id on every `status` line, s
 rationale: "On v1.7.0 `status` prints `draft: aws-sweep-card-3` and, for the same card, `cost machines/aws-sweep-card-3.yaml: 0.35`, mixing an id with a store path that other verbs accept as input but that reads as a different object."
 priority: should
 phase: "1.8.0"
-state: approved
+state: done
 features: ["F30"]
 needs: []
 blocked: false

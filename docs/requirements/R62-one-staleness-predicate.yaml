@@ -4,7 +4,7 @@ statement: "The system shall decide staleness in one place and have `list`, `sta
 rationale: "On v1.7.0 the same never-observed draft answers `stale: false` in `list`, is absent from `status`'s stale list, is absent from `check`, and is raised as a `stale` finding by `doctor` (last observation never is older than 24h). R51 exempted drafts; three verbs honour it and `doctor` does not."
 priority: must
 phase: "1.8.0"
-state: approved
+state: done
 features: ["F30"]
 needs: []
 blocked: false

@@ -2,7 +2,7 @@
 id: S22
 title: "v1.8.0 provider and catalog facts contract"
 summary: "Provider causes survive refusals, catalog views agree on provenance, images are discoverable, and sync reads each card's own scope."
-state: approved
+state: implemented
 requirements: ["R64","R65","R66","R67"]
 needs: ["S14"]
 paths: ["internal/adapter","internal/cmd/catalog.go","internal/cmd/sync.go"]

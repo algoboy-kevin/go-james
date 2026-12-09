@@ -4,7 +4,7 @@ statement: "The system shall render in `catalog list` the same per-region price 
 rationale: "For a store whose only `t4g.micro` price is the embedded seed fixture, `catalog show` correctly prints `us-east-1: 0.0136/h (synthetic-seed-fixture)` while `catalog list` prints `0.0136/h  user overlay`, rendering the overlay file's header instead of the per-region entry's source."
 priority: must
 phase: "1.8.0"
-state: approved
+state: done
 features: ["F31"]
 needs: []
 blocked: false

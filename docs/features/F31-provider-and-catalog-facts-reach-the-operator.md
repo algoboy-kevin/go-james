@@ -2,7 +2,7 @@
 id: "F31"
 title: "Provider and catalog facts reach the operator"
 layer: "adapter"
-state: planned
+state: shipped
 needs: []
 optional_needs: []
 specs: ["S22"]

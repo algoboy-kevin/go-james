@@ -4,7 +4,7 @@ statement: "The system shall render the observed address in the host position of
 rationale: "On v1.7.0, with `address=1.2.3.4` observed, `james ssh <id> --print` renders `ssh … -p 22 aws-sweep-card-3`: syntactically valid and silently wrong, because ssh resolves the card id as a hostname. It is the one output that, pasted, connects somewhere unintended."
 priority: must
 phase: "1.8.0"
-state: approved
+state: done
 features: ["F30"]
 needs: []
 blocked: false

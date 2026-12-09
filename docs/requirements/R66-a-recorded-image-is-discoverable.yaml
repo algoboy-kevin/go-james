@@ -4,7 +4,7 @@ statement: "The system shall make every image recorded by `catalog set-image` re
 rationale: "`set-image` writes `aws/us-east-1/arm64 -> ami-…` and the provision command depends on it, but `catalog show aws/us-east-1/arm64` answers `unknown spec or volume type`, `catalog show t4g.micro` omits images, and `catalog list` has no image column. The input that decides what OS boots is reachable only through the verb that wrote it."
 priority: should
 phase: "1.8.0"
-state: approved
+state: done
 features: ["F31"]
 needs: []
 blocked: false

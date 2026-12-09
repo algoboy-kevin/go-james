@@ -4,7 +4,7 @@ statement: "The system shall make a verb's human summary report the findings it 
 rationale: "On v1.7.0 `james --strict-prices check` prints a `price_fixture` warning and then concludes `check: no findings`, while `--json` for the same run reports `findings: 1`. The summary is the line an operator scans, so a dropped warning is a finding silently suppressed."
 priority: must
 phase: "1.8.0"
-state: approved
+state: done
 features: ["F29"]
 needs: []
 blocked: false

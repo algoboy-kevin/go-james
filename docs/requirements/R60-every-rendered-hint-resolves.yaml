@@ -4,7 +4,7 @@ statement: "The system shall render every hint that names a `james` invocation f
 rationale: "v1.7.0 prints `run james catalog price-probe t4g.micro --region us-east-1` for every fixture-priced card, and `catalog` has no such verb: the hint exits 2 with `unknown flag: --region`. Ten test lines assert that dead string, and `internal/status/provenance.go` accepts `price-probe` as a source value nothing can write."
 priority: must
 phase: "1.8.0"
-state: approved
+state: done
 features: ["F29"]
 needs: []
 blocked: false

@@ -4,7 +4,7 @@ statement: "The system shall read every card in the region and account its scope
 rationale: "A draft card's adoption path already reads `card.Scope`; the bound-card path builds its adapter from the `--region` flag, so `james sync` with no flags aborts on a card that declares `scope: {account: kevin, region: us-east-1}` with `aws_region_required`, and the run produces nothing."
 priority: must
 phase: "1.8.0"
-state: approved
+state: done
 features: ["F31"]
 needs: []
 blocked: false

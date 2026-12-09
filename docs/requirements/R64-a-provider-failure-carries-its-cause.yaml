@@ -4,7 +4,7 @@ statement: "The system shall carry the provider's own error code and message int
 rationale: "On v1.7.0 a launch of a card whose instance does not exist renders `aws_failed: the AWS CLI call failed` with `fix: retry; no card was changed`, discarding `InvalidInstanceID.NotFound`. The text path adds `fix: run 'james --help' for the list of commands`. Both tell the operator to retry something that cannot succeed."
 priority: must
 phase: "1.8.0"
-state: approved
+state: done
 features: ["F31"]
 needs: []
 blocked: false

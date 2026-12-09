@@ -2,7 +2,7 @@
 id: S21
 title: "v1.8.0 surface truthfulness contract"
 summary: "Hints name real invocations, summaries count what they printed, one predicate decides staleness, ssh renders a host, and one identifier form names a card."
-state: approved
+state: implemented
 requirements: ["R60","R61","R62","R63","R68"]
 needs: ["S19"]
 paths: ["internal/cmd","internal/status"]
