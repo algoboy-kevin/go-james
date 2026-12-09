@@ -2,8 +2,10 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -11,9 +13,11 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/algoboy-kevin/go-james/internal/adapter"
+	"github.com/algoboy-kevin/go-james/internal/cmd/resolve"
 	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/output"
 	"github.com/algoboy-kevin/go-james/internal/runner"
+	"github.com/algoboy-kevin/go-james/internal/yamlio"
 )
 
 // sshName is the verb name used in envelopes and diagnostics.
@@ -54,6 +58,9 @@ const (
 	// the invocation --print would show, and a JSON request must never become
 	// a reason to start a process (JMS-80).
 	sshCodeJSONRequiresPrint = "json_requires_print"
+	// sshCodeNoAddress refuses a card reference whose card has recorded no
+	// observed address: ssh needs a host, and a card id is not one (R63/S21 §4).
+	sshCodeNoAddress = "ssh_no_address"
 	// sshCodeKeyPointerMissing is the use-time pointer rule: a file pointer
 	// that is not on this machine never reaches ssh. It is model's stable
 	// code, spelled once there so `set`, validate and both verbs agree.
@@ -203,6 +210,57 @@ func validHost(host string) bool {
 // validUser keeps the user inside the `user@host` element.
 func validUser(user string) bool {
 	return validIn(user, sshUserCharset) && !strings.HasPrefix(user, "-") && len(user) <= 64
+}
+
+// sshHostForRef resolves the positional host argument (R63/S21 §4). A
+// reference the store lists is a card, and a card's host is the address it
+// observed — never the reference the operator typed, the file stem, the
+// display name or a scope value, because ssh would resolve any of those as a
+// hostname and connect somewhere unintended. A reference the store does not
+// list is a literal host, which is how `james ssh 203.0.113.10` keeps working.
+//
+// found reports whether ref named a card; host is "" when it did and the card
+// records no usable address, which the caller refuses rather than filling in.
+// A store that cannot be listed and a reference spread over two cards are
+// refusals: both mean the verb cannot tell a host from a card id, and guessing
+// is the defect this rule removes.
+func sshHostForRef(ref string) (host, cardID string, found bool, refusal *refusalError) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		// No home, so no store to read: ref can only be a literal host.
+		return "", "", false, nil
+	}
+	root := filepath.Join(home, model.StoreDirName)
+	cards, problem := indexStoreCards(root)
+	if problem != nil {
+		return "", "", true, &refusalError{Code: problem.Code, Message: problem.Message, Fix: problem.Fix}
+	}
+	hit, _, err := resolve.CardRef(ref, cards)
+	if err != nil {
+		var ambiguous *resolve.AmbiguousError
+		if errors.As(err, &ambiguous) {
+			return "", "", true, &refusalError{
+				Code:    ambiguousCardCode,
+				Message: ambiguous.Error(),
+				Fix:     "address the card by its immutable id (james list --json), then run the command again",
+			}
+		}
+		return "", "", false, nil
+	}
+	cardID = strings.TrimSpace(hit.ID)
+	if cardID == "" {
+		cardID = strings.TrimSuffix(filepath.Base(hit.Path), filepath.Ext(hit.Path))
+	}
+	data, readErr := os.ReadFile(filepath.Join(root, filepath.FromSlash(hit.Path)))
+	if readErr != nil {
+		return "", cardID, true, nil
+	}
+	var card model.Card
+	if _, findings := yamlio.Decode(hit.Path, data, &card); len(findings) != 0 {
+		// A card that does not decode cannot say where the machine is.
+		return "", cardID, true, nil
+	}
+	return strings.TrimSpace(card.Observed.Address), cardID, true, nil
 }
 
 // keyPointerForArgv turns one --key value into the exact argv element it must
@@ -372,12 +430,34 @@ func newSSHVerbWith(r runner.Runner) *cobra.Command {
 				"ssh needs a host and at most one remote command",
 				"run 'james ssh [host] [command]'")
 		}
-		opts := sshOptions{Host: args[0], User: user, Port: port, KeyPointer: key, TTY: tty}
+		// The host position is a card's observed address, or a literal host.
+		// A card reference is resolved here, before any argv exists, so the
+		// card id can never be rendered where ssh expects a host (R63/S21 §4).
+		cardHost, cardID, isCard, cardRefusal := sshHostForRef(args[0])
+		if cardRefusal != nil {
+			return &verbError{name: sshName, err: cardRefusal}
+		}
+		host := args[0]
+		if isCard {
+			host = cardHost
+		}
+		if isCard && host == "" {
+			return refuse(sshCodeNoAddress,
+				fmt.Sprintf("card %q has recorded no address, so ssh has no host to connect to", cardID),
+				"run 'james observe "+cardID+" address=<value>' with the machine's address, then retry")
+		}
+
+		opts := sshOptions{Host: host, User: user, Port: port, KeyPointer: key, TTY: tty}
 		if len(args) == 2 {
 			opts.Command, opts.HasCommand = args[1], true
 		}
 
 		if !validHost(opts.Host) {
+			if isCard {
+				return refuse(sshCodeInvalidTarget,
+					fmt.Sprintf("card %q records an address ssh cannot use as a host", cardID),
+					"run 'james observe "+cardID+" address=<value>' with the machine's address, then retry")
+			}
 			return refuse(sshCodeInvalidTarget,
 				"ssh needs a plain host name or address",
 				"pass the host as it appears in the card, with no flags, spaces or leading '-'")
@@ -427,9 +507,11 @@ func newSSHVerbWith(r runner.Runner) *cobra.Command {
 		display := sshDisplayArgv(argv)
 
 		// --print is the non-interactive front door: it shows the exact argv
-		// and never calls the runner, so it works with a nil runner and
-		// without a store. It prints the expanded path, because that is what
-		// would run, and it stats nothing: a printed plan is not a run.
+		// and never calls the runner, so it works with a nil runner and with
+		// no card behind the argument. It prints the expanded path, because
+		// that is what would run, and it stats no key file: a printed plan is
+		// not a run. The card read above is the only store access, and it is
+		// what keeps a card id out of the host position.
 		if printOnly {
 			if jsonOut {
 				return emitEnvelope(c, sshName, true, nil, ExitOK, sshEnvelopeFields(opts, argv)...)
