@@ -25,6 +25,10 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 	root.SetIn(strings.NewReader(""))
+	// R50.5: strict price mode is a root/persistent switch so every read verb
+	// and check see the same answer. It withholds fixture-backed figures as "?"
+	// and turns them into findings; it never changes another exit code.
+	root.PersistentFlags().Bool(strictPricesFlag, false, "withhold every fixture-backed price as ? (same as JAMES_PRICE_STRICT=1)")
 	root.AddCommand(
 		newAdaptersVerb(),
 		newInitVerb(),

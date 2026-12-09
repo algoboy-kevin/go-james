@@ -1,1 +1,1 @@
-schema=1 command=show ok=true fields=card,body,section,cost_per_day,findings,derived
+schema=1 command=show ok=true fields=card,body,section,cost_per_day,price_source,findings,derived

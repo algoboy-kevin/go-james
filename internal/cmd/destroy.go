@@ -79,7 +79,7 @@ func newDestroyVerbWith(deps ActionDeps) *cobra.Command {
 			return err
 		}
 		if jsonOut {
-			return emitEnvelope(c, adapter.DestroyOp, true, nil, ExitOK, planEnvelopeFields(adapter.DestroyOp, p, plan, deps.At)...)
+			return emitEnvelope(c, adapter.DestroyOp, true, nil, ExitOK, planEnvelopeFields(adapter.DestroyOp, p, plan, deps.At, strictPrices(c))...)
 		}
 		return applyDestroy(c, deps, p, f, plan)
 	}
@@ -93,6 +93,10 @@ func applyDestroy(c *cobra.Command, deps ActionDeps, p *prepared, f actionFlags,
 	if !f.yes && f.planID == "" {
 		printPlan(c, adapter.DestroyOp, p, plan)
 		return nil
+	}
+	// R50.2: a fixture-backed cost never authorises a billed destroy either.
+	if err := fixturePriceApplyRefusal(planCardID(p), p.card); err != nil {
+		return err
 	}
 	// The apply step must record and validate the same source the printed plan
 	// was observed with, including the aws default --how prepareAction chose

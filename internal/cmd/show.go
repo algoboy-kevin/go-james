@@ -98,6 +98,8 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string, probeRunner runner.
 	}
 
 	cost := derivedCost(item.name, item.card)
+	strict := strictPrices(c)
+	costValue := status.RenderCost(cost, strict)
 	now := deps.Now()
 	sectionResult := status.Derive(item.card, watchFacts(item.card, probeRunner), now)
 	sectionResult.Card = item.name
@@ -113,14 +115,20 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string, probeRunner runner.
 			}
 			refusal = showRefusal(f[0])
 		}
-		if err := emitEnvelope(c, "show", ok, refusal, 1,
+		fields := []output.Field{
 			output.Field{Name: "card", Value: newShowCard(item.card)},
 			output.Field{Name: "body", Value: string(item.body)},
 			output.Field{Name: "section", Value: section},
-			output.Field{Name: "cost_per_day", Value: cost.PerDay},
+			output.Field{Name: "cost_per_day", Value: costValue},
+		}
+		if sources := priceSourceObject(cost.Sources); sources != nil {
+			fields = append(fields, output.Field{Name: "price_source", Value: sources})
+		}
+		fields = append(fields,
 			output.Field{Name: "findings", Value: allFindings},
 			output.Field{Name: "derived", Value: newDerivedJSON(sectionResult)},
-		); err != nil {
+		)
+		if err := emitEnvelope(c, "show", ok, refusal, 1, fields...); err != nil {
 			return err
 		}
 	} else {
@@ -140,10 +148,14 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string, probeRunner runner.
 			fmt.Fprint(c.OutOrStdout(), text)
 		default:
 			action := showNextAction(deps, item, now)
-			fmt.Fprintf(c.OutOrStdout(), "id: %s\nname: %s\nadapter: %s\nstate: %s\naddress: %s\nstorage: %s\ncost/day: %s\n",
+			marker := ""
+			if !strict {
+				marker = priceMarker(item.card, cost.Sources)
+			}
+			fmt.Fprintf(c.OutOrStdout(), "id: %s\nname: %s\nadapter: %s\nstate: %s\naddress: %s\nstorage: %s\ncost/day: %s%s\n",
 				item.card.ID, item.card.Name, item.card.Adapter,
 				item.card.Observed.State, showKnownValue(item.card.Observed.Address),
-				showStorage(item.card), cost.PerDay)
+				showStorage(item.card), costValue, marker)
 			fmt.Fprintf(c.OutOrStdout(), "next: %s: %s\n", action.Code, action.Reason)
 			fmt.Fprintf(c.OutOrStdout(), "last_observed: %s\n", showLastObserved(item.card))
 			fmt.Fprintf(c.OutOrStdout(), "liveness: %s\nfreshness: %s\nservices: %s\n",

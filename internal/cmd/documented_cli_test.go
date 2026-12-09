@@ -147,6 +147,7 @@ func newDocumentedRoot(t *testing.T, storeRoot string, a *testAdapter) (*cobra.C
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}
+	root.PersistentFlags().Bool(strictPricesFlag, false, "withhold every fixture-backed price as ? (same as JAMES_PRICE_STRICT=1)")
 	root.AddCommand(
 		NewAdaptersVerb(defaultAdaptersDeps()),
 		NewInitVerb(),

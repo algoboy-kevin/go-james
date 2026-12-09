@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +25,105 @@ import (
 	"github.com/algoboy-kevin/go-james/internal/status"
 	"github.com/algoboy-kevin/go-james/internal/yamlio"
 )
+
+// strictPricesFlag is the R50.5 root/persistent flag. The environment variable
+// is the same switch for scripts and CI; either one withholds fixture prices.
+const strictPricesFlag = "strict-prices"
+
+// strictPricesEnv is the environment spelling of --strict-prices.
+const strictPricesEnv = "JAMES_PRICE_STRICT"
+
+// strictPrices reports whether fixture-backed figures must be withheld as "?".
+// The flag wins when it is present; otherwise the environment variable is read.
+// A verb constructed directly in a test (no root parent) simply has no flag, so
+// it falls back to the environment instead of failing.
+func strictPrices(c *cobra.Command) bool {
+	if c != nil {
+		if flag := c.Flag(strictPricesFlag); flag != nil {
+			if value, err := strconv.ParseBool(flag.Value.String()); err == nil && value {
+				return true
+			}
+		}
+	}
+	value, err := strconv.ParseBool(strings.TrimSpace(os.Getenv(strictPricesEnv)))
+	return err == nil && value
+}
+
+// priceProvenanceIsWired guards the two status hooks against a second
+// registration from a test binary.
+func init() {
+	status.SetInstancePriceSource(catalogInstancePriceSource)
+	status.SetVolumePriceSource(catalogVolumePriceSource)
+}
+
+// catalogInstancePriceSource asks the same offline catalog the read verbs price
+// from which layer its row for this instance type and region came from
+// (R50/S14 §3). An unreadable catalog leaves the row unattributable, and the
+// status rule then fails closed as fixture.
+func catalogInstancePriceSource(instanceType, region string) string {
+	return costCatalog().InstanceSource(instanceType, region)
+}
+
+// catalogVolumePriceSource is the disk half of the same lookup.
+func catalogVolumePriceSource(volumeType, region string) string {
+	return costCatalog().VolumeSource(volumeType, region)
+}
+
+// priceSpecForComponent is the spec id a repair command should name: the
+// observed instance type for the instance component and the declared volume
+// type for the disk. An absent value falls back to the card id (instance) or
+// the placeholder "storage" so the command always names something.
+func priceSpecForComponent(card model.Card, component string) string {
+	switch component {
+	case status.ComponentStorage:
+		if spec := strings.TrimSpace(card.Declared.VolumeType); spec != "" {
+			return spec
+		}
+		return "storage"
+	default:
+		if spec := strings.TrimSpace(card.Observed.Size); spec != "" {
+			return spec
+		}
+		if spec := strings.TrimSpace(card.ID); spec != "" {
+			return spec
+		}
+		return "instance"
+	}
+}
+
+// priceProbeCommand is the one fix the marker names (R50.4). It is built from
+// the component the fixture actually backs, never from the whole card.
+func priceProbeCommand(card model.Card, component string) string {
+	command := "james catalog price-probe " + priceSpecForComponent(card, component)
+	region := ""
+	if card.Scope != nil {
+		region = strings.TrimSpace(card.Scope.Region)
+	}
+	if region != "" {
+		command += " --region " + region
+	}
+	return command
+}
+
+// priceMarker renders the R50 text suffix for a rendered cost. It names only a
+// fixture-backed component; a mixed card names each fixture component
+// separately, and a card whose every component is fixture marks the total and
+// still names one command. A card with no fixture component yields "" and the
+// line stays byte-identical to v1.6.0.
+func priceMarker(card model.Card, sources map[string]status.PriceSource) string {
+	fixtures := status.FixtureComponents(sources)
+	if len(fixtures) == 0 {
+		return ""
+	}
+	if status.AllFixture(sources) {
+		return " (fixture price - run " + priceProbeCommand(card, fixtures[0]) + ")"
+	}
+	var out strings.Builder
+	for _, component := range fixtures {
+		out.WriteString(" (" + component + ": fixture price - run " + priceProbeCommand(card, component) + ")")
+	}
+	return out.String()
+}
 
 // ReadStore is the read-only store contract. It has no write, delete or
 // create method, so a read verb cannot mutate the store even by mistake.
@@ -274,6 +374,12 @@ type listRow struct {
 	Region     string `json:"region"`
 	Path       string `json:"path"`
 	CostPerDay string `json:"cost_per_day"`
+	// PriceSource is the R50/S14 §3 provenance object, keyed by component
+	// ("instance", "storage"). It is always an object, never a scalar: a mixed
+	// card cannot be described by one word.
+	PriceSource map[string]status.PriceSource `json:"price_source,omitempty"`
+	// marker is the text suffix the row prints, kept off the wire.
+	marker string `json:"-"`
 	// Size and Specs are the machine's declared shape, copied verbatim from the
 	// card's observed section (R37/S9 §7): "" when the card never observed
 	// them, never null and never a catalog guess. The row is a read model, so
@@ -363,6 +469,7 @@ func runList(c *cobra.Command, deps ReadDeps) error {
 		return unreadable("list", err)
 	}
 	stalePaths := listStaleSet(cards, deps.MaxAge, now)
+	strict := strictPrices(c)
 
 	rows := make([]listRow, 0, len(cards))
 	for _, item := range cards {
@@ -385,18 +492,23 @@ func runList(c *cobra.Command, deps ReadDeps) error {
 		if keepOnly && isStale {
 			continue
 		}
+		cost := derivedCost(item.name, item.card)
 		row := listRow{
-			ID:         item.card.ID,
-			Name:       item.card.Name,
-			Adapter:    item.card.Adapter,
-			State:      item.card.Observed.State,
-			Path:       item.name,
-			CostPerDay: listCost(item),
-			Size:       item.card.Observed.Size,
-			Specs:      item.card.Observed.Specs,
-			StorageGB:  item.card.Declared.StorageGB,
-			VolumeType: item.card.Declared.VolumeType,
-			Stale:      isStale,
+			ID:          item.card.ID,
+			Name:        item.card.Name,
+			Adapter:     item.card.Adapter,
+			State:       item.card.Observed.State,
+			Path:        item.name,
+			CostPerDay:  status.RenderCost(cost, strict),
+			PriceSource: priceSourceObject(cost.Sources),
+			Size:        item.card.Observed.Size,
+			Specs:       item.card.Observed.Specs,
+			StorageGB:   item.card.Declared.StorageGB,
+			VolumeType:  item.card.Declared.VolumeType,
+			Stale:       isStale,
+		}
+		if !strict {
+			row.marker = priceMarker(item.card, cost.Sources)
 		}
 		if item.card.Scope != nil {
 			row.Account = item.card.Scope.Account
@@ -414,8 +526,8 @@ func runList(c *cobra.Command, deps ReadDeps) error {
 		}
 	} else {
 		for _, row := range rows {
-			fmt.Fprintf(c.OutOrStdout(), "card %s  name=%s  adapter=%s  state=%s  account=%s  region=%s  path=%s  per_day=%s  stale=%t\n",
-				row.ID, row.Name, row.Adapter, row.State, row.Account, row.Region, row.Path, row.CostPerDay, row.Stale)
+			fmt.Fprintf(c.OutOrStdout(), "card %s  name=%s  adapter=%s  state=%s  account=%s  region=%s  path=%s  per_day=%s%s  stale=%t\n",
+				row.ID, row.Name, row.Adapter, row.State, row.Account, row.Region, row.Path, row.CostPerDay, row.marker, row.Stale)
 		}
 		for _, f := range findings {
 			findingText(c.OutOrStdout(), f)
@@ -435,6 +547,10 @@ func runList(c *cobra.Command, deps ReadDeps) error {
 // or region the catalog does not price leaves the rate empty, so per_day stays
 // "?" rather than an instance-only figure that omits the disk.
 func derivedCost(name string, card model.Card) status.Cost {
+	region := ""
+	if card.Scope != nil {
+		region = card.Scope.Region
+	}
 	return status.CostPerDay(name, status.RateInput{
 		Source:           card.Declared.RateSource,
 		Hourly:           card.Declared.HourlyRate,
@@ -442,11 +558,24 @@ func derivedCost(name string, card model.Card) status.Cost {
 		StorageGB:        card.Declared.StorageGB,
 		VolumeType:       card.Declared.VolumeType,
 		VolumePerGBMonth: status.VolumePriceFor(card),
+		InstanceType:     card.Observed.Size,
+		Region:           region,
 	})
 }
 
-func listCost(item listCardRecord) string {
-	return derivedCost(item.name, item.card).PerDay
+// priceSourceObject is the wire shape of a provenance map: an object keyed by
+// component, or nil when the card has no priced component. A nil map is omitted
+// from a row (omitempty) and the show/plan emitters skip the member, so an
+// unpriced card keeps its v1.6.0 bytes.
+func priceSourceObject(in map[string]status.PriceSource) map[string]status.PriceSource {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]status.PriceSource, len(in))
+	for key, value := range in {
+		out[key] = value
+	}
+	return out
 }
 
 func listRefusal(findings []model.Finding) any {

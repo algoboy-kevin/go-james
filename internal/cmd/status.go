@@ -117,7 +117,8 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 	}
 
 	now := deps.Now()
-	dashboard := status.Build(status.Input{Cards: selected, MaxAge: deps.MaxAge, Now: now})
+	strict := strictPrices(c)
+	dashboard := status.Build(status.Input{Cards: selected, MaxAge: deps.MaxAge, Now: now, StrictPrices: strict})
 	derived := make([]status.DerivedSection, 0, len(selected))
 	for _, item := range selected {
 		section := status.Derive(item.Card, watchFacts(item.Card, probeRunner), now)
@@ -145,7 +146,7 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 	}
 
 	if byCard {
-		rows := statusByCardRows(selected, dashboard, derived)
+		rows := statusByCardRows(selected, dashboard, derived, strict)
 		if asJSON {
 			var refusal any
 			if !ok {
@@ -162,8 +163,8 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 			)
 		}
 		for _, row := range rows {
-			fmt.Fprintf(c.OutOrStdout(), "card %s path=%s adapter=%s account=%s region=%s state=%s per_day=%s stale=%t\n",
-				row.Card, row.Path, row.Adapter, row.Account, row.Region, row.State, row.PerDay, row.Stale)
+			fmt.Fprintf(c.OutOrStdout(), "card %s path=%s adapter=%s account=%s region=%s state=%s per_day=%s%s stale=%t\n",
+				row.Card, row.Path, row.Adapter, row.Account, row.Region, row.State, row.PerDay, row.marker, row.Stale)
 			for _, f := range row.Findings {
 				findingText(c.OutOrStdout(), f)
 			}
@@ -191,6 +192,8 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 			output.Field{Name: "total", Value: dashboard.Total},
 			output.Field{Name: "counts", Value: dashboard.Counts},
 			output.Field{Name: "costs", Value: dashboard.Costs},
+			output.Field{Name: "cost_total", Value: dashboard.CostTotal},
+			output.Field{Name: "excluded_fixture", Value: dashboard.Excluded},
 			output.Field{Name: "stale", Value: dashboard.Stale},
 			output.Field{Name: "mismatches", Value: dashboard.Mismatches},
 			output.Field{Name: "findings", Value: checked.Findings},
@@ -205,9 +208,19 @@ func runStatus(c *cobra.Command, deps ReadDeps, probeRunner runner.Runner) error
 		for _, row := range dashboard.Counts {
 			fmt.Fprintf(c.OutOrStdout(), "state %s: %d\n", row.State, row.Count)
 		}
-		for _, row := range dashboard.Costs {
-			fmt.Fprintf(c.OutOrStdout(), "cost %s: %s\n", row.Card, row.PerDay)
+		cardsByPath := make(map[string]model.Card, len(selected))
+		for _, item := range selected {
+			cardsByPath[item.Path] = item.Card
 		}
+		for _, row := range dashboard.Costs {
+			marker := ""
+			if !strict {
+				marker = priceMarker(cardsByPath[row.Card], row.Source)
+			}
+			fmt.Fprintf(c.OutOrStdout(), "cost %s: %s%s\n", row.Card, row.PerDay, marker)
+		}
+		fmt.Fprintf(c.OutOrStdout(), "cost total: %s\n", dashboard.CostTotal)
+		fmt.Fprintf(c.OutOrStdout(), "excluded: %d fixture-priced\n", dashboard.Excluded)
 		fmt.Fprintf(c.OutOrStdout(), "stale: %s\n", strings.Join(dashboard.Stale, " "))
 		fmt.Fprintf(c.OutOrStdout(), "mismatch: %s\n", strings.Join(dashboard.Mismatches, " "))
 		for _, row := range derived {
@@ -286,19 +299,22 @@ func newDerivedJSON(section status.DerivedSection) derivedJSON {
 // answer "what does this card need next" without reading the envelope-level
 // advice, which is chosen across the whole store.
 type statusByCardRow struct {
-	Card           string          `json:"card"`
-	Path           string          `json:"path"`
-	Adapter        string          `json:"adapter"`
-	Account        string          `json:"account"`
-	Region         string          `json:"region"`
-	State          string          `json:"state"`
-	PerDay         string          `json:"per_day"`
-	Stale          bool            `json:"stale"`
-	Findings       []model.Finding `json:"findings"`
-	Name           string          `json:"name"`
-	Mismatches     []string        `json:"mismatches"`
-	Next           next.Action     `json:"next"`
-	LastObservedAt string          `json:"last_observed_at"`
+	Card           string                        `json:"card"`
+	Path           string                        `json:"path"`
+	Adapter        string                        `json:"adapter"`
+	Account        string                        `json:"account"`
+	Region         string                        `json:"region"`
+	State          string                        `json:"state"`
+	PerDay         string                        `json:"per_day"`
+	PriceSource    map[string]status.PriceSource `json:"price_source,omitempty"`
+	Stale          bool                          `json:"stale"`
+	Findings       []model.Finding               `json:"findings"`
+	Name           string                        `json:"name"`
+	Mismatches     []string                      `json:"mismatches"`
+	Next           next.Action                   `json:"next"`
+	LastObservedAt string                        `json:"last_observed_at"`
+	// marker is the text suffix for the row's per_day figure, off the wire.
+	marker string `json:"-"`
 }
 
 // lastObservedUnknown is the wire spelling for a card with no truthful observe
@@ -315,11 +331,13 @@ const lastObservedUnknown = "unknown"
 // findings, so the per-card advice follows the same fixed priority table as the
 // envelope's. A row's mismatches are the declared/observed fields the dashboard
 // already flagged for that card, never a re-read of the card.
-func statusByCardRows(selected []status.Card, dashboard status.Dashboard, derived []status.DerivedSection) []statusByCardRow {
+func statusByCardRows(selected []status.Card, dashboard status.Dashboard, derived []status.DerivedSection, strict bool) []statusByCardRow {
 	perDay := make(map[string]string, len(dashboard.Costs))
+	sources := make(map[string]map[string]status.PriceSource, len(dashboard.Costs))
 	findings := make(map[string][]model.Finding, len(selected))
 	for _, row := range dashboard.Costs {
 		perDay[row.Card] = row.PerDay
+		sources[row.Card] = row.Source
 		if row.Finding != nil {
 			findings[row.Card] = append(findings[row.Card], *row.Finding)
 		}
@@ -367,12 +385,16 @@ func statusByCardRows(selected []status.Card, dashboard status.Dashboard, derive
 			Adapter:        item.Card.Adapter,
 			State:          item.Card.Observed.State,
 			PerDay:         perDay[item.Path],
+			PriceSource:    priceSourceObject(sources[item.Path]),
 			Stale:          stale[item.Path],
 			Findings:       append([]model.Finding{}, findings[item.Path]...),
 			Name:           item.Card.Name,
 			Mismatches:     append([]string{}, mismatchFields[item.Path]...),
 			Next:           next.Next(next.Input{Findings: cardFindings[item.Path], Cards: []string{item.Path}}),
 			LastObservedAt: lastObserved,
+		}
+		if !strict {
+			row.marker = priceMarker(item.Card, sources[item.Path])
 		}
 		if item.Card.Scope != nil {
 			row.Account = item.Card.Scope.Account

@@ -7,6 +7,7 @@
 package status
 
 import (
+	"fmt"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -35,6 +36,10 @@ type Input struct {
 	MaxAge     time.Duration
 	Now        time.Time
 	VolumeRate VolumeRateInput
+	// StrictPrices is the R50.5 strict mode: every fixture-backed figure is
+	// withheld as "?" while the provenance map still says why. It never
+	// changes a finding or an exit code.
+	StrictPrices bool
 }
 
 // VolumeRateInput resolves one volume type's per-GB-month rate for a region.
@@ -87,9 +92,10 @@ type CountRow struct {
 // or a present rate is refused. A pointer is what makes json's omitempty drop
 // the member: encoding/json never omits an empty struct value.
 type CostRow struct {
-	Card    string         `json:"card"`
-	PerDay  string         `json:"per_day"`
-	Finding *model.Finding `json:"finding,omitempty"`
+	Card    string                 `json:"card"`
+	PerDay  string                 `json:"per_day"`
+	Source  map[string]PriceSource `json:"price_source,omitempty"`
+	Finding *model.Finding         `json:"finding,omitempty"`
 }
 
 // Dashboard is the one screen R13 asks for: counts by state, cost, stale
@@ -100,6 +106,8 @@ type Dashboard struct {
 	Total      int             `json:"total"`
 	Counts     []CountRow      `json:"counts"`
 	Costs      []CostRow       `json:"costs"`
+	CostTotal  string          `json:"cost_total"`
+	Excluded   int             `json:"excluded_fixture"`
 	Stale      []string        `json:"stale"`
 	Mismatches []string        `json:"mismatches"`
 	Findings   []model.Finding `json:"findings"`
@@ -114,6 +122,7 @@ func Build(in Input) Dashboard {
 	if resolve == nil {
 		resolve = volumeRateHook
 	}
+	totalCents := int64(0)
 	for _, item := range in.Cards {
 		if state := strings.TrimSpace(item.Card.Observed.State); state != "" {
 			counts[state]++
@@ -127,12 +136,27 @@ func Build(in Input) Dashboard {
 			StorageGB:        item.Card.Declared.StorageGB,
 			VolumeType:       item.Card.Declared.VolumeType,
 			VolumePerGBMonth: volumePriceFor(item.Card, resolve),
+			InstanceType:     item.Card.Observed.Size,
+			Region:           regionOf(item.Card),
 		})
-		row := CostRow{Card: item.Path, PerDay: cost.PerDay}
+		row := CostRow{
+			Card:   item.Path,
+			PerDay: RenderCost(cost, in.StrictPrices),
+			Source: sourcesOrEmpty(cost.Sources),
+		}
 		if cost.Finding.Code != "" {
 			finding := cost.Finding
 			row.Finding = &finding
 			out.Findings = append(out.Findings, cost.Finding)
+		}
+		// R50.3: a fleet total sums only cards whose every component is
+		// attributed to a probe, an overlay or a manual entry. A fixture-backed
+		// estimate is counted separately instead, so a wrong seed can never
+		// become the budget.
+		if AnyFixture(cost.Sources) {
+			out.Excluded++
+		} else if cents, ok := perDayCents(cost.PerDay); ok {
+			totalCents += cents
 		}
 		out.Costs = append(out.Costs, row)
 
@@ -152,6 +176,7 @@ func Build(in Input) Dashboard {
 			}
 		}
 	}
+	out.CostTotal = planFormatCents(totalCents)
 
 	for state, count := range counts {
 		out.Counts = append(out.Counts, CountRow{State: state, Count: count})
@@ -161,6 +186,50 @@ func Build(in Input) Dashboard {
 	out.Mismatches = uniqueSorted(out.Mismatches)
 	out.Findings = sortFindings(out.Findings)
 	return out
+}
+
+// regionOf is the card's creation region, or "" for a scopeless card. It is
+// the region a catalog row is looked up in; an empty region never guesses one.
+func regionOf(card model.Card) string {
+	if card.Scope == nil {
+		return ""
+	}
+	return strings.TrimSpace(card.Scope.Region)
+}
+
+// sourcesOrEmpty keeps the wire shape an object even for an unpriced card: a
+// JSON null would read as "unknown source" instead of "no component".
+func sourcesOrEmpty(in map[string]PriceSource) map[string]PriceSource {
+	out := make(map[string]PriceSource, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+// perDayCents parses a two-place dollars-per-day figure into whole cents. It
+// accepts only what formatCents emits, so UNKNOWN ("?") can never sum as 0.
+func perDayCents(perDay string) (int64, bool) {
+	whole, frac, ok := strings.Cut(strings.TrimSpace(perDay), ".")
+	if !ok || whole == "" || len(frac) != 2 {
+		return 0, false
+	}
+	var dollars, cents int64
+	if _, err := fmt.Sscanf(whole, "%d", &dollars); err != nil || dollars < 0 {
+		return 0, false
+	}
+	if _, err := fmt.Sscanf(frac, "%d", &cents); err != nil || cents < 0 || cents > 99 {
+		return 0, false
+	}
+	return dollars*100 + cents, true
+}
+
+// planFormatCents renders a non-negative whole-cent sum with two places.
+func planFormatCents(cents int64) string {
+	if cents < 0 {
+		cents = 0
+	}
+	return fmt.Sprintf("%d.%02d", cents/100, cents%100)
 }
 
 // LastObservation returns the newest observe timestamp on a card. It applies
