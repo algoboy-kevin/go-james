@@ -18,7 +18,7 @@ criteria:
     text: "show and status JSON expose a top-level derived member while keeping derived_findings"
     state: passed
     evidence_level: unit
-    evidence: '"func TestStatusJSONDerivedMatchesTextAfterSet(t *testing.T) {" -- internal/cmd/status_test.go:511'
+    evidence: '"func TestStatusJSONDerivedMatchesTextAfterSet(t *testing.T) {" -- internal/cmd/status_test.go:514'
 body: |
   ## Statement
 

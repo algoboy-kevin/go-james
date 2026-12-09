@@ -13,12 +13,12 @@ criteria:
     text: "`doctor` reports store health"
     state: passed
     evidence_level: unit
-    evidence: "\"if !report.StoreOK || report.CardCount != 2 || report.UnmanagedCount != 1 {\" -- internal/status/dashboard_test.go:286"
+    evidence: '"if !report.StoreOK || report.CardCount != 2 || report.UnmanagedCount != 1 {" -- internal/status/dashboard_test.go:287'
   - id: "R15.2"
     text: "`doctor` writes nothing"
     state: passed
     evidence_level: unit
-    evidence: "\"assertIdentical(t, dir, before)\" -- internal/status/dashboard_test.go:270"
+    evidence: '"assertIdentical(t, dir, before)" -- internal/status/dashboard_test.go:271'
 body: |
   ## Acceptance
 

@@ -13,12 +13,12 @@ criteria:
     text: "status --by-card --json returns one row per card with name, mismatches, per-card next and last_observed_at"
     state: passed
     evidence_level: unit
-    evidence: '"func TestStatusByCardRowCarriesPerCardFacts(t *testing.T) {" -- internal/cmd/status_test.go:715'
+    evidence: '"func TestStatusByCardRowCarriesPerCardFacts(t *testing.T) {" -- internal/cmd/status_test.go:719'
   - id: "R34.2"
     text: "list filters compose and --json returns the same rows as the text surface"
     state: passed
     evidence_level: unit
-    evidence: '"func TestListScopeFilters(t *testing.T) {" -- internal/cmd/list_test.go:152'
+    evidence: '"func TestListScopeFilters(t *testing.T) {" -- internal/cmd/list_test.go:153'
   - id: "R34.3"
     text: "show --json decodes with lower-case keys and the text head names address, next and last observed"
     state: passed
@@ -28,7 +28,7 @@ criteria:
     text: "status --card filters to one card in text and JSON and refuses an unknown id before probing"
     state: passed
     evidence_level: unit
-    evidence: '"func TestStatusCardFiltersToOneRow(t *testing.T) {" -- internal/cmd/status_test.go:214'
+    evidence: '"func TestStatusCardFiltersToOneRow(t *testing.T) {" -- internal/cmd/status_test.go:215'
 body: |
   ## Statement
 

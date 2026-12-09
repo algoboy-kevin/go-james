@@ -47,7 +47,7 @@ criteria:
   - id: "R38.8"
     text: "a card with neither member is byte-identical to a v1.3.0 card in the card file and in the show envelope"
     state: passed
-    evidence: '"if got := "---\n" + string(rendered) + "---\n" + string(body); got != string(v130Card) || stdout != string(v130Show) {" -- internal/cmd/workloads_verb_test.go:451'
+    evidence: '"if got := "---\n" + string(rendered) + "---\n" + string(body); got != string(v130Card) {" -- internal/cmd/workloads_verb_test.go:456'
     evidence_level: unit
 body: |
   ## Acceptance
