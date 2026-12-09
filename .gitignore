@@ -1,0 +1,4 @@
+# build output — never committed; the binary is built, not stored
+/james
+/dist/
+*.tar.gz
