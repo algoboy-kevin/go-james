@@ -43,11 +43,15 @@ so an operator can see what the bill was computed from.
 Additive only: `ContractVersion` stays 1 and a card with no disk is byte-identical to v1.5.0. No
 volume lifecycle (create/attach/resize), no IOPS or throughput pricing.
 
-### 5. Open decisions
+### 5. Decisions
 
-1. Whether gp3's baseline includes the free 3,000 IOPS / 125 MB/s burst (it does not at the AWS
-   price level; this spec prices GB-month only).
-2. Whether `set-price` grows a volume form or a separate `set-volume-price` verb is added.
+1. **gp3's free 3,000 IOPS / 125 MB/s burst is not modelled.** The rate is GB-month only, the same
+   granularity the instance seed uses. A disk whose cost is dominated by provisioned IOPS is out of
+   scope; it would be a second rate and a second question.
+2. **`set-price` grows a volume form — no new verb.** `james set-price gp3 --per-gb-month 0.08
+   --region us-east-1` sits beside the instance form, sharing the parser, the date handling and the
+   one fix line. Ruled 2026-12-09: a new verb is a new surface to document, a new entry in `--help`
+   and a new thing for an operator to remember, for a write path that is already reachable.
 
 ### 6. Scope note
 
