@@ -101,6 +101,11 @@ type ProvisionRequest struct {
 	// together: a size with no type would make james choose a type.
 	StorageGB  int
 	VolumeType string
+	// NetworkGroup and NetworkSubnet are the declared placement (S20 §3). Empty
+	// means the operator left the provider's default in place, which the caller
+	// states in Notes rather than inventing a value.
+	NetworkGroup  string
+	NetworkSubnet string
 }
 
 // Provision renders the AWS provisioning command for one card and the inputs
@@ -188,16 +193,18 @@ func (a *AWS) Provision(card model.Card, in ProvisionInput) (Provision, error) {
 	// One construction path: ProvisionArgv owns the argv, so the method and the
 	// v1.7.0 block can never drift apart.
 	argv, err := ProvisionArgv(ProvisionRequest{
-		Provider:     awsName,
-		Account:      account,
-		Region:       region,
-		ImageID:      image,
-		InstanceType: size,
-		KeyName:      keyName,
-		CardID:       card.ID,
-		CardName:     card.Name,
-		StorageGB:    card.Declared.StorageGB,
-		VolumeType:   card.Declared.VolumeType,
+		Provider:      awsName,
+		Account:       account,
+		Region:        region,
+		ImageID:       image,
+		InstanceType:  size,
+		KeyName:       keyName,
+		CardID:        card.ID,
+		CardName:      card.Name,
+		StorageGB:     card.Declared.StorageGB,
+		VolumeType:    card.Declared.VolumeType,
+		NetworkGroup:  card.Declared.NetworkGroup,
+		NetworkSubnet: card.Declared.NetworkSubnet,
 	})
 	if err != nil {
 		return Provision{}, err
@@ -287,9 +294,15 @@ func ProvisionArgv(req ProvisionRequest) ([]string, error) {
 	if req.StorageGB > 0 {
 		argv = append(argv, "--block-device-mappings", blockDeviceMapping(req.StorageGB, req.VolumeType))
 	}
-	// No --subnet-id and no --security-group-ids: a card declares neither today,
-	// and S19 §5 omits an undeclared one so the provider default applies rather
-	// than a chosen subnet or group james invented.
+	// Network placement is declared, never invented (S20 §3): a card that names a
+	// group or subnet gets that flag, and one that names neither gets neither — the
+	// provider default then applies, which the caller states in Notes (R59.4).
+	if group := strings.TrimSpace(req.NetworkGroup); group != "" {
+		argv = append(argv, "--security-group-ids", group)
+	}
+	if subnet := strings.TrimSpace(req.NetworkSubnet); subnet != "" {
+		argv = append(argv, "--subnet-id", subnet)
+	}
 	argv = append(argv, "--output", "json")
 	return argv, nil
 }

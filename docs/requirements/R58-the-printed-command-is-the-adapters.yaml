@@ -15,7 +15,7 @@ criteria:
     evidence: '"if _, err := a.Provision(card, in); name == adapter.DigitalOceanName && err == nil {" -- internal/adapter/provision_test.go:73'
     evidence_level: unit
   - id: "R58.2"
-    text: "`james new` prints exactly the command the adapter returned: byte-identical to the v1.7.0 block for a fully declared AWS card"
+    text: "`james new` prints exactly the command the adapter returned: byte-identical to the v1.7.0 block for a card declaring the inputs v1.7.0 knew, with a declared network placement appearing as its own flags"
     state: passed
     evidence: '"if got := stdout[start:end]; got != v180FullyDeclaredProvisionBlock {" -- internal/cmd/new_provision_test.go:306'
     evidence_level: unit
