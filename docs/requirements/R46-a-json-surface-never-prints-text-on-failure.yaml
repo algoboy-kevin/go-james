@@ -1,7 +1,7 @@
 id: "R46"
 title: "a --json surface never prints text on failure"
-statement: "When any command is invoked with `--json` and fails, the system shall print exactly one JSON envelope with `ok: false`, the verb's stable error code, a message and a fix, on stdout and nothing else alongside it; the human (non-`--json`) surface shall keep its `james:` and `fix:` lines unchanged."
-rationale: "JMS-93 (v1.3.0 pre-tag audit) found `plan --json` printing `james: aws: aws_failed` text on an adapter failure while every other JSON verb emitted the envelope; reproduced on the released v1.5.0 binary. A machine-readable surface that switches format on failure is worse than no surface: the parser either throws on a line it never expected or reads an empty document as success. F5 pinned this for successful reads only, and the failure path was never part of it."
+statement: "When any command is invoked with `--json` and fails, the system shall print exactly one JSON envelope with `ok: false`, the verb's stable error code, a message and a fix on stdout; stdout shall carry nothing else, and the human (non-`--json`) surface shall keep its `james:` and `fix:` lines on stderr, unchanged."
+rationale: "JMS-93 (v1.3.0 pre-tag audit) found that a failing `plan --json` emits no envelope at all, while `show --json` emits one; re-measured on v1.5.0 with the streams separated: stdout is empty on an adapter failure and the `james:`/`fix:` lines go to stderr. So the parser does not read text, it reads nothing, which is worse — an empty stdout is indistinguishable from a command that printed no result, and a script that checks only for a parseable document treats a failed plan as a silent no-op. The same hole covers `start`/`stop`/`destroy --json`, and it is the only remaining ``--json`` surface without the failure envelope: every verb already funnels its error through one renderer in `internal/cmd/exit.go`."
 priority: must
 phase: "1.6.0"
 state: approved
@@ -10,7 +10,7 @@ needs: []
 blocked: false
 criteria:
   - id: "R46.1"
-    text: "`plan start|stop|destroy --json` on an adapter failure exits non-zero and prints exactly one parseable envelope with onset of `{` and no `james:`/`fix:` line on stdout"
+    text: "`plan start|stop|destroy --json` on an adapter failure exits non-zero and prints exactly one parseable envelope on stdout, where v1.5.0 prints nothing"
     state: not_run
     evidence_level: none
   - id: "R46.2"
@@ -26,25 +26,33 @@ criteria:
     state: not_run
     evidence_level: none
   - id: "R46.5"
-    text: "under `--json` the message and fix text go to stderr, so a wrapper that captured them before still can"
+    text: "under `--json` the message and fix text stay on stderr exactly as in v1.5.0, so a wrapper that captured them still can"
     state: not_run
     evidence_level: none
 body: |
 
-  ## What this fixes (JMS-93, v1.3.0 audit, still live on v1.5.0)
+  ## What this fixes (JMS-93; re-measured on v1.5.0 with the streams separated)
 
   ```
-  $ james plan start aws-web-1-2 --json      # adapter failure
-  james: the instance was not found in the configured regions
-  fix: refresh the card's observation with james observe
-  rc=1
-  $ james show --json                        # the contract, working
+  $ james plan start  --json  2>/dev/null        # adapter failure: stdout is EMPTY
+  [rc=2]
+  $ james plan start  --json  1>/dev/null        # the text already goes to stderr
+  james: aws: aws_failed
+  fix: run 'james --help' for the list of commands
+  $ james show --json                            # the contract, working
   {"schema":1,"command":"show","ok":false,"error":{"code":"show_argument_missing",…}}
   ```
 
-  A script that parses `plan --json` output gets text where it was promised JSON, so it either throws
-  on the prefix line or silently treats a failure as an empty success. Every billed verb takes the
-  same path, so the same hole exists for `start`/`stop`/`destroy --json` when the adapter fails.
+  Two defects, and the first draft of this requirement got the first one wrong:
+
+  1. **No envelope on stdout.** A script that parses `plan --json` gets an empty document, which is
+     indistinguishable from a command that produced no output — so a failed plan reads as a silent
+     no-op. The text is not on stdout (it is already on stderr), so the fix is to *add* the envelope,
+     not to move text off it.
+  2. **The fix line is generic.** `run 'james --help' for the list of commands` describes neither the
+     failure nor the action that resolves it.
+
+  The renderer to change is the one all verbs already share: `internal/cmd/exit.go`.
 
   ## Acceptance
 
