@@ -1,0 +1,50 @@
+id: "R41"
+title: "permission gaps are typed as policy or capability before a plan"
+statement: "When a plan is requested for a billed verb, the system shall error with `POLICY.MISSING` and mint no plan id for a permission the verb requires, shall warn with `POLICY.PARTIAL` and leave the field `unknown` for a permission that only fills an optional field, and shall error with `CAPABILITY.NOT_SUPPORTED` when the verb itself does not exist; `CAPABILITY.NOT_SUPPORTED` shall never be downgradable."
+rationale: "go-james#119: a plan is a billing contract, so james must not issue one it cannot honour. Today 'plan start refuses' and 'create does not exist' read identically to an operator, which sends them debugging IAM for a scope gap. `iam:SimulatePrincipalPolicy` is rejected as the probe because it needs its own permission and drifts from SCPs, boundaries and conditions; the real least-privilege call is the evidence."
+priority: must
+phase: "1.6.0"
+state: approved
+features: ["F15"]
+needs: []
+blocked: false
+criteria:
+  - id: "R41.1"
+    text: "a card whose scope lacks a verb-critical permission produces a `POLICY.MISSING` finding at `check` and `plan <verb>` exits non-zero with no plan id, naming the exact action and scope"
+    state: not_run
+    evidence_level: none
+  - id: "R41.2"
+    text: "a card that can start but not `DescribeVolumes` produces a `POLICY.PARTIAL` warning, leaves the storage value unknown, shows `per_day` with `?`, and still issues a start plan"
+    state: not_run
+    evidence_level: none
+  - id: "R41.3"
+    text: "a verb james does not implement returns `CAPABILITY.NOT_SUPPORTED` with no IAM hint"
+    state: not_run
+    evidence_level: none
+  - id: "R41.4"
+    text: "`--best-effort` downgrades `POLICY.MISSING` to a warning but stamps the plan `permissions: unverified` and requires an explicit `--yes`; it never downgrades `CAPABILITY.NOT_SUPPORTED`"
+    state: not_run
+    evidence_level: none
+  - id: "R41.5"
+    text: "the probe is recorded as a `change_log` observation (`verb: preflight`, `how: <command>`) whose TTL matches the plan's `expires_at`"
+    state: not_run
+    evidence_level: none
+  - id: "R41.6"
+    text: "every case is covered by tests driving a fake adapter; no live AWS call is made in the test suite"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Acceptance
+
+  The four rows of go-james#119 hold on a fake adapter: missing critical permission -> error, no
+  plan id; optional permission missing -> warning, unknown field, plan still issued; unimplemented
+  verb -> capability code, not an IAM hint; `--best-effort` -> plan marked `permissions: unverified`.
+
+  ## Where it runs
+
+  `check` surfaces the finding so `next` can name the grant; `plan <verb>` is the authoritative
+  gate; `<verb> --yes --plan <id>` never re-checks policy and surfaces the provider error verbatim.
+
+  ## Boundaries
+
+  No create verb (JMS-52). No probe cache beyond the plan TTL. The contract body is S10.

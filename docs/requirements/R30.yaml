@@ -18,7 +18,7 @@ criteria:
     text: "a draft created from a known spec is filled from the offline catalog with the instance size, a vCPU/RAM/architecture summary and catalog provenance"
     state: passed
     evidence_level: unit
-    evidence: '"for _, want := range []string{"2 vCPU", "2048 MB", "arm64"} {" -- internal/cmd/new_test.go:498'
+    evidence: '"for _, want := range []string{"2 vCPU", "2048 MB", "arm64"} {" -- internal/cmd/new_test.go:499'
   - id: "R30.3"
     text: "offline read, merge and enrich paths make zero provider calls, and only an explicit refresh invokes the provider; draft creation never does"
     state: passed
@@ -28,14 +28,14 @@ criteria:
     text: "an unknown spec or a missing regional price is a stable refusal with a fix line, and no card is written"
     state: passed
     evidence_level: unit
-    evidence: '"if !strings.Contains(stderr, "james catalog list") {" -- internal/cmd/new_test.go:541'
+    evidence: '"if !strings.Contains(stderr, "james catalog list") {" -- internal/cmd/new_test.go:566'
 body: |
   ## Acceptance
 
   - R30.1: `TestSeedLoadsAndValidates` pins the versioned seed and its breadth; `TestStrictValidation` proves each strict rule fails on its own and names the field (`internal/catalog/catalog_test.go:116`); `TestUserOverlay` proves the deep per-region merge and that a malformed user file is refused.
-  - R30.2: `TestNewVerbWithSpecEnrichesDraft` drives `james new --spec` and asserts the catalog's size, the `2 vCPU / 2048 MB / arm64` summary (`internal/cmd/new_test.go:473`) and `rate_source: catalog` with the catalog rate (`internal/cmd/new_test.go:482`); the change log records `catalog:t4g.small@` provenance.
+  - R30.2: `TestNewVerbWithSpecEnrichesDraft` drives `james new --spec` and asserts the catalog's size, the `2 vCPU / 2048 MB / arm64` summary (`internal/cmd/new_test.go:499`) and `rate_source: catalog` with the catalog rate (`internal/cmd/new_test.go:508`); the change log records `james catalog show t4g.small` provenance (JMS-95: the old `catalog:<id>@<date>` form failed the evidence gate).
   - R30.3: `TestRefreshIsTheOnlyProviderPath` drives every offline path first and asserts zero runner calls (`internal/catalog/catalog_test.go:265`), then asserts the explicit `Refresh` makes exactly one call (`internal/catalog/catalog_test.go:273`). `assertNoProviderPath` proves `new.go` neither imports the process seam nor calls `Refresh` (`internal/cmd/new_test.go:425`), and `TestNewVerbWithoutSpecUnchanged` proves a plain draft is not enriched.
-  - R30.4: an unknown spec refuses with `unknown_spec` and a `james catalog list` fix line (`internal/cmd/new_test.go:516`), writing no card (`internal/cmd/new_test.go:522`); a missing regional price refuses with `catalog_price_missing` (`internal/cmd/new_test.go:542`). The library-level fix line is `set-price` (`internal/catalog/catalog_test.go:341`).
+  - R30.4: an unknown spec refuses with `unknown_spec` and a `james catalog list` fix line (`internal/cmd/new_test.go:563`), writing no card (`internal/cmd/new_test.go:572`); a missing regional price refuses with `catalog_price_missing` (`internal/cmd/new_test.go:592`). The library-level fix line is `set-price` (`internal/catalog/catalog_test.go:341`).
 
   ## Front door and refresh ruling (JMS-60)
 

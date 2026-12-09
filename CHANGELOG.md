@@ -4,6 +4,66 @@ All notable changes to `go-james`. Versions follow semantic versioning; the
 version a binary reports comes from the build (`-ldflags -X` or the module
 version), never from a constant in the source.
 
+## v1.5.0 — features (2026-12-09)
+
+Two defects james inflicted on itself are fixed, and three capability changes ride with them. Wave 21,
+one pull request (#124) into `development`.
+
+### Fixes
+
+- **R39 (JMS-94, #115)** — `plan start|stop|destroy` refuses a card whose `observed.provider_id` is
+  empty with `PLAN.NO_PROVIDER_ID`, mints no plan id, and names `james observe … provider_id=…` as the
+  fix. On v1.4.0 that plan bound a `james new` draft to another card's host and rewrote its declared
+  size. (The first fix line named `james set`, which refuses observed fields — found by JMS-97 and
+  corrected in `788585c`.)
+- **R40 (JMS-95, #116)** — `james new` seeds a `change_log` `how` the evidence gate accepts, so a
+  freshly scaffolded card passes `james check` with zero findings instead of failing its own gate.
+
+### Features
+
+- **R43 / F16 (JMS-98, #118)** — a card declares and observes `storage_gb`/`volume_type`; `show`
+  renders `storage: 10 GB gp3` through one rule (`model.DiskLabel`, `unknown` when undeclared);
+  `per_day` carries the volume when a rate is known; the import path stops dropping the legacy
+  `storage_gb` it already decoded.
+- **R42 (JMS-97, #117 carve-out)** — `james new` no longer implies it creates a machine, and prints
+  the real next step (`observe … provider_id=`, `sync`, or `adopt`).
+- **R41 / F15 / S10 (JMS-96, #119 — contract only)** — permission preflight contract approved:
+  `POLICY.MISSING` errors at plan with no plan id, `POLICY.PARTIAL` warns and leaves the field
+  unknown, `CAPABILITY.NOT_SUPPORTED` names a scope gap instead of an IAM gap; per-verb
+  `--best-effort`, no probe cache, action-only fix lines, `check` probes only for a declared billed
+  intent. **No code** — the codes are JMS-100.
+
+### Gates at the cut
+
+`development` at `c7f7d54` (wave 21, PR #124): `gofmt -l .` empty; `go build ./...` and
+`go vet ./...` clean; `GOFLAGS=-mod=readonly go test -p 1 -count=1 ./...` green across 21 packages;
+`david validate` 74 files / 0 problems; `david check` 0 errors / 8 warnings (the pre-existing
+`evidence_level_low` ones plus the frozen-`AGENTS.md` and guide warnings); `david gate --phase 1.5.0`
+**accepted**. Eleven criteria passed with quoted lines — R39.1–R39.3, R40.1–R40.3, R42.1–R42.3,
+R43.1–R43.2 — and R39/R40/R42/R43 are `done` with F16 `shipped`.
+
+The store caught what CI cannot: merging the cards shifted line citations in `new_test.go`,
+`start_test.go`, `destroy_test.go` and `set_test.go`, and `david check` went from 0 errors to 7. All
+rebased (`2c26018`, `94ade36`), plus `R30`'s body, which still described the `catalog:<id>@<date>`
+provenance this release removes.
+
+### Known issues at cut
+
+- R44 (catalog volume pricing) and R45 (priced disk + the `POLICY.PARTIAL` warning) are `1.6.0`: a
+  declared disk renders `per_day: ?` until they land. Cards JMS-99 and JMS-100.
+- R41/F15 have no implementation yet — `grep -rn "POLICY\.\|CAPABILITY\." internal/` is empty.
+- #117's create verb stays JMS-52. #73 (operations journal) and #81 (card comments) are untouched.
+- A card that declares a disk still shows `… / unspecified disk` in its observed `specs`: that string
+  is a stored observation copied verbatim (R37/S9 §7), not derived from the declared value. Open
+  question for the owner.
+- `james set` takes a path (`machines/<card>.yaml`), while `show`/`list`/`check` and the billed verbs
+  take a card id.
+
+### Not proven
+
+No live AWS read — the adapter paths are untouched this release. `james adopt` end-to-end and a live
+`DescribeVolumes` are unproven.
+
 ## v1.4.0 — features (2026-12-04)
 
 Two requirements (R37, R38) delivered as wave 20. A card can record one version per workload, keyed

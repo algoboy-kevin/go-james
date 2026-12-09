@@ -18,7 +18,7 @@ criteria:
     text: "destroy and ssh/tunnel print --json surfaces are registered in the output contract and goldens"
     state: passed
     evidence_level: unit
-    evidence: '"func TestDestroyPlanJSONEnvelope(t *testing.T) {" -- internal/cmd/destroy_test.go:398'
+    evidence: '"func TestDestroyPlanJSONEnvelope(t *testing.T) {" -- internal/cmd/destroy_test.go:399'
   - id: "R33.3"
     text: "the plan envelope carries the card scope, a cost delta, `expires_at` and `requires_approval`, names the one read it performs, and writes no bytes"
     state: passed

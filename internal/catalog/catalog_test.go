@@ -332,8 +332,8 @@ func TestEnrich(t *testing.T) {
 	if fields["hourly_rate"] != fmt.Sprintf("%v", price.Hour) || fields["rate_source"] != "catalog" {
 		t.Fatalf("rate fields = %v", fields)
 	}
-	if !strings.Contains(fields["how"], "catalog:t4g.small@") {
-		t.Fatalf("how = %q, want catalog provenance", fields["how"])
+	if fields["how"] != "james catalog show t4g.small" {
+		t.Fatalf("how = %q, want the catalog show command", fields["how"])
 	}
 
 	_, err = Enrich(map[string]string{}, entry, "no-such-region")

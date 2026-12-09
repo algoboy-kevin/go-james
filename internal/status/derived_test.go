@@ -301,3 +301,69 @@ func assertFinding(t *testing.T, code, card, field string, finding model.Finding
 		t.Errorf("Message/Fix must both be set: %+v", finding)
 	}
 }
+
+// TestVolumeIsInPerDayWhenPriced is R43.2 at the derived-value boundary. The
+// union of the instance and the disk is priced exactly:
+//
+//	instance  0.05/h  x 24h          = 1.20   /day
+//	volume    100 GB x 0.05/GB-month / 30 days = 0.1666…/day
+//	total                             = 1.3666… -> 1.37 (half-up to cents)
+//
+// An undeclared volume type and an unpriced one both leave the total "?":
+// the disk is never assumed to be gp3, and an instance-only figure would
+// understate the machine instead of showing that its price is unknown.
+func TestVolumeIsInPerDayWhenPriced(t *testing.T) {
+	const card = "machines/web-1.yaml"
+	base := status.RateInput{Source: "manual", Hourly: "0.05"}
+	cases := []struct {
+		name  string
+		in    status.RateInput
+		want  string
+		code  string
+		field string
+	}{
+		{name: "no disk declared keeps the v1.4.0 figure", in: base, want: "1.20"},
+		{
+			name: "priced volume is added",
+			in:   status.RateInput{Source: "manual", Hourly: "0.05", StorageGB: 100, VolumeType: "gp3", VolumePerGBMonth: "0.05"},
+			want: "1.37",
+		},
+		{
+			name: "unpriced volume type is unknown, not the instance figure",
+			in:   status.RateInput{Source: "manual", Hourly: "0.05", StorageGB: 100, VolumeType: "gp3"},
+			want: status.Unknown,
+		},
+		{
+			name: "undeclared volume type is never assumed",
+			in:   status.RateInput{Source: "manual", Hourly: "0.05", StorageGB: 100, VolumePerGBMonth: "0.05"},
+			want: status.Unknown,
+		},
+		{
+			name:  "a supplied price that is not a number is refused",
+			in:    status.RateInput{Source: "manual", Hourly: "0.05", StorageGB: 100, VolumeType: "gp3", VolumePerGBMonth: "cheap"},
+			want:  status.Unknown,
+			code:  status.VolumeRateCode,
+			field: "volume_price_per_gb_month",
+		},
+		{
+			name: "a disk with no instance rate stays unknown",
+			in:   status.RateInput{Source: "manual", StorageGB: 100, VolumeType: "gp3", VolumePerGBMonth: "0.05"},
+			want: status.Unknown,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := status.CostPerDay(card, tc.in)
+			if got.PerDay != tc.want {
+				t.Fatalf("PerDay = %q, want %q", got.PerDay, tc.want)
+			}
+			if tc.code == "" {
+				if got.Finding != (model.Finding{}) {
+					t.Errorf("finding = %+v, want zero", got.Finding)
+				}
+				return
+			}
+			assertFinding(t, tc.code, card, tc.field, got.Finding)
+		})
+	}
+}

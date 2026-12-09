@@ -145,6 +145,8 @@ func TestSetVerbChangesDeclaredFields(t *testing.T) {
 		"monthly_rate":  "250.00",
 		"rate_source":   "catalog",
 		"desired_build": "v2",
+		"storage_gb":    "10",
+		"volume_type":   "gp3",
 	}
 	names := fields.Names(fields.Declared)
 	if len(names) != len(values)+1 {
@@ -515,6 +517,55 @@ func TestR23PortRange(t *testing.T) {
 				t.Errorf("port=%q, want %q", got, value)
 			}
 		})
+	}
+}
+
+// TestR43StorageSizeIsPositive mirrors the port rule for the declared disk
+// (R43/F16): a negative size is refused before any byte is written, 0 clears
+// the declaration, and a positive whole number is stored.
+func TestR43StorageSizeIsPositive(t *testing.T) {
+	for _, value := range []string{"-10", "-1"} {
+		t.Run("refuse_"+value, func(t *testing.T) {
+			path, original := newFixture(t)
+			stdout, _, code := runSet(t, path, "storage_gb="+value, "--json")
+			if code != ExitFindings {
+				t.Fatalf("exit=%d, want %d; stdout=%q", code, ExitFindings, stdout)
+			}
+			_, payload := envelope(t, stdout)
+			if f := findingOf(t, payload["error"]); f.Code != model.StorageRangeCode {
+				t.Errorf("code=%q, want %q", f.Code, model.StorageRangeCode)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(got, original) {
+				t.Errorf("refused write changed the card: err=%v equal=%v", err, bytes.Equal(got, original))
+			}
+		})
+	}
+
+	path, _ := newFixture(t)
+	if stdout, stderr, code := runSet(t, path, "storage_gb=10", "--json"); code != ExitOK || stderr != "" {
+		t.Fatalf("storage_gb=10: exit=%d stderr=%q stdout=%q", code, stderr, stdout)
+	}
+	card, _ := decodeCard(t, path)
+	if got := declaredString(card, "storage_gb"); got != "10" {
+		t.Errorf("storage_gb=%q, want 10", got)
+	}
+
+	// 0 is a clearing write: omitempty drops the member, so the card renders
+	// exactly as it did before the disk was declared.
+	if stdout, stderr, code := runSet(t, path, "storage_gb=0", "--json"); code != ExitOK || stderr != "" {
+		t.Fatalf("storage_gb=0: exit=%d stderr=%q stdout=%q", code, stderr, stdout)
+	}
+	cleared, _ := decodeCard(t, path)
+	if cleared.Declared.StorageGB != 0 {
+		t.Errorf("storage_gb=%d after clearing, want 0 (undeclared)", cleared.Declared.StorageGB)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read cleared card: %v", err)
+	}
+	if bytes.Contains(data, []byte("storage_gb:")) {
+		t.Errorf("a cleared disk still renders the member:\n%s", data)
 	}
 }
 

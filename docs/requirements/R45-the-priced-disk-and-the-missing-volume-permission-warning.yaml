@@ -1,0 +1,31 @@
+id: "R45"
+title: "the priced disk and the missing-volume-permission warning"
+statement: "When a volume type is priced and the scope permits `DescribeVolumes`, a card's declared disk shall contribute its rate to `per_day`; when the permission is absent, the storage value shall stay `unknown` with a `POLICY.PARTIAL` warning and the start plan shall still be issued."
+rationale: "The two halves of go-james#118 that wave 21 could not deliver. JMS-98 shipped the declaration, the render and the cost formula, but nothing supplies a per-GB rate (R44) and `POLICY.PARTIAL` does not exist until R41 is implemented. Splitting them keeps R43 honest: what shipped is provable today, and these two criteria stay with the work that proves them."
+priority: should
+phase: "1.6.0"
+state: draft
+features: ["F16"]
+needs: ["R41", "R44"]
+blocked: false
+criteria:
+  - id: "R45.1"
+    text: "a card declaring `storage_gb` and a priced `volume_type` shows a `per_day` that includes `storage_gb × rate / 30`"
+    state: not_run
+    evidence_level: none
+  - id: "R45.2"
+    text: "a scope without `DescribeVolumes` yields a `POLICY.PARTIAL` warning, leaves storage `unknown`, and still issues a start plan"
+    state: not_run
+    evidence_level: none
+body: |
+  ## Why this is separate from R43
+
+  R43 is shipped: the declared pair is set-owned, `show` renders `storage: 10 GB gp3` through one
+  rule, and a card with no disk keeps the v1.4.0 key set byte for byte. Its `per_day` question has
+  two branches and neither is provable yet: the priced branch needs a rate the catalog does not carry
+  (R44), and the warning branch needs the codes R41 defines but nobody has implemented.
+
+  ## Acceptance
+
+  Both criteria are provable on a fake adapter once R41 and R44 land: a priced 10 GB gp3 card shows a
+  `per_day` that moves, and a scope without `DescribeVolumes` warns instead of failing the check.

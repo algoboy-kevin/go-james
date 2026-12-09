@@ -17,6 +17,7 @@ import (
 
 	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/catalog"
+	"github.com/algoboy-kevin/go-james/internal/gates"
 	"github.com/algoboy-kevin/go-james/internal/ids"
 	"github.com/algoboy-kevin/go-james/internal/validate"
 )
@@ -516,14 +517,38 @@ func TestNewVerbWithSpecEnrichesDraft(t *testing.T) {
 		t.Fatalf("change_log = %v, want one provenance entry", doc["change_log"])
 	}
 	change, _ := changes[0].(map[string]any)
-	if how, _ := change["how"].(string); !strings.Contains(how, "catalog:t4g.small@") {
-		t.Fatalf("change how = %v, want catalog provenance", change["how"])
+	if how, _ := change["how"].(string); how != "james catalog show t4g.small" {
+		t.Fatalf("change how = %q, want the catalog show command", how)
 	}
 	if got := findings(t, plans[0].Path); len(got) != 0 {
 		t.Fatalf("enriched card fails validate: %v", got)
 	}
 	assertNoTempFiles(t, store)
 	assertNoProviderPath(t)
+}
+
+// TestNewVerbWithSpecCheckIsClean is the end-to-end guard for the seeded
+// provenance: a card built by `james new --spec` must pass the whole check
+// gate, not only the schema and ownership pass validate.Files runs. gates.Check
+// is that full set, including the evidence resolver that refuses a synthesized
+// catalog id and price-date how, so a how the gate refuses shows up here.
+func TestNewVerbWithSpecCheckIsClean(t *testing.T) {
+	store := newTestStore(t)
+	_, _, err, plans := runNewWithCatalog(t, store, "", "",
+		"--adapter", "aws", "--account", "default", "--spec", "t4g.small", "clean card")
+	if err != nil {
+		t.Fatalf("new --spec: %v", err)
+	}
+	if len(plans) != 1 {
+		t.Fatalf("write plans = %d, want 1", len(plans))
+	}
+	res := gates.Check(gates.Options{Store: dirCheckStore{root: store}})
+	if res.Err != nil {
+		t.Fatalf("check could not run: %v", res.Err)
+	}
+	if len(res.Findings) != 0 {
+		t.Fatalf("freshly created card fails check: %v", res.Findings)
+	}
 }
 
 // TestNewVerbWithSpecUnknownRefuses pins the stable refusal and the no-write
@@ -727,5 +752,73 @@ func TestNewResolvesDefaultAccountIntoScope(t *testing.T) {
 	}
 	if scope["account"] != "default" || scope["region"] == "" {
 		t.Fatalf("scope = %v, want resolved account 'default' and a non-empty region", scope)
+	}
+}
+
+// TestNewHelpDoesNotClaimToCreateAMachine pins R42.1: the help must describe
+// scaffolding a card, not creating a machine. The forbidden list is the
+// contract — a help line that claims to provision, start or launch an
+// instance fails even inside a negation, because a reader scans for the
+// machine claim, not for the grammar around it.
+func TestNewHelpDoesNotClaimToCreateAMachine(t *testing.T) {
+	cmd := newNewVerbWithCatalog(t.TempDir(), listCardNames, nil, "", "")
+	cmd.InitDefaultHelpFlag()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	if err := cmd.Help(); err != nil {
+		t.Fatalf("help: %v", err)
+	}
+	help := out.String()
+	for _, want := range []string{"scaffold", "writes only the card file"} {
+		if !strings.Contains(help, want) {
+			t.Fatalf("new --help does not contain %q:\n%s", want, help)
+		}
+	}
+	lower := strings.ToLower(help)
+	for _, forbidden := range []string{"create", "provision", "start an instance", "launch an instance"} {
+		if strings.Contains(lower, forbidden) {
+			t.Fatalf("new --help claims %q (a machine-creating verb):\n%s", forbidden, help)
+		}
+	}
+}
+
+// TestNewPrintsTheRealProvisioningNextStep pins R42.2: after a successful new
+// the printed next step names the verbs that exist and the field that records
+// the instance. It asserts the shipped verbs rather than a guess: 'set' refuses
+// provider_id because it is an observed field, so the step uses 'observe',
+// which owns it, and 'sync'/'adopt' are the two paths the requirement names.
+func TestNewPrintsTheRealProvisioningNextStep(t *testing.T) {
+	store := newTestStore(t)
+	stdout, _, err, plans := runNew(t, store, "--adapter", "aws", "--account", "default", "next step")
+	if err != nil {
+		t.Fatalf("new: %v", err)
+	}
+	if len(plans) != 1 {
+		t.Fatalf("write plans = %d, want 1", len(plans))
+	}
+	id := plans[0].ID
+	for _, want := range []string{
+		"james observe " + id + " provider_id=<instance-id>",
+		"james sync",
+		"james adopt <provider-id>",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("stdout %q does not print the next step %q", stdout, want)
+		}
+	}
+	// The next step is output only: the card keeps its shape, gains no
+	// provider_id and no change_log entry for it.
+	raw := string(mustReadCard(t, plans[0].Path))
+	if strings.Contains(raw, "james sync") {
+		t.Fatalf("the next step leaked into the card:\n%s", raw)
+	}
+	doc := frontMatter(t, plans[0].Path)
+	observed, _ := doc["observed"].(map[string]any)
+	if observed["provider_id"] != "" {
+		t.Fatalf("new wrote observed.provider_id = %v", observed["provider_id"])
+	}
+	if got := findings(t, plans[0].Path); len(got) != 0 {
+		t.Fatalf("card after the new next-step print fails validate: %v", got)
 	}
 }

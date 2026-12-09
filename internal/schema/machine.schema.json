@@ -59,7 +59,9 @@
           "monthly_rate",
           "rate_source",
           "desired_build",
-          "desired_builds"
+          "desired_builds",
+          "storage_gb",
+          "volume_type"
         ]
       },
       "properties": {
@@ -78,6 +80,15 @@
           "type": "object",
           "description": "per-workload desired version keyed by workload name (R38/S9)",
           "additionalProperties": { "type": "string" }
+        },
+        "storage_gb": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "declared disk size in GB; omitted when the card declares no disk (R43)"
+        },
+        "volume_type": {
+          "type": "string",
+          "description": "declared disk volume type as the provider spells it, e.g. gp3; omitted when undeclared (R43)"
         }
       }
     },

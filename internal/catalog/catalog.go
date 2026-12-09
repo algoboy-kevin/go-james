@@ -411,7 +411,11 @@ func Enrich(card map[string]string, spec Entry, region string) (map[string]strin
 	out["specs"] = fmt.Sprintf("%d vCPU / %d MB RAM / %s / %s disk", spec.VCPU, spec.RAMMB, spec.Arch, disk)
 	out["hourly_rate"] = strconv.FormatFloat(price.Hour, 'f', -1, 64)
 	out["rate_source"] = rateSource
-	out["how"] = "catalog:" + spec.ID + "@" + price.Date
+	// The how names a command the operator can run: the evidence resolver
+	// accepts a command reference, not a synthesized catalog id plus price
+	// date. `james catalog show` prints the spec and, per region, the price
+	// source and date, so the provenance stays checkable.
+	out["how"] = "james catalog show " + spec.ID
 	return out, nil
 }
 

@@ -140,9 +140,10 @@ func runShow(c *cobra.Command, deps ReadDeps, args []string, probeRunner runner.
 			fmt.Fprint(c.OutOrStdout(), text)
 		default:
 			action := showNextAction(deps, item, now)
-			fmt.Fprintf(c.OutOrStdout(), "id: %s\nname: %s\nadapter: %s\nstate: %s\naddress: %s\ncost/day: %s\n",
+			fmt.Fprintf(c.OutOrStdout(), "id: %s\nname: %s\nadapter: %s\nstate: %s\naddress: %s\nstorage: %s\ncost/day: %s\n",
 				item.card.ID, item.card.Name, item.card.Adapter,
-				item.card.Observed.State, showKnownValue(item.card.Observed.Address), cost.PerDay)
+				item.card.Observed.State, showKnownValue(item.card.Observed.Address),
+				showStorage(item.card), cost.PerDay)
 			fmt.Fprintf(c.OutOrStdout(), "next: %s: %s\n", action.Code, action.Reason)
 			fmt.Fprintf(c.OutOrStdout(), "last_observed: %s\n", showLastObserved(item.card))
 			fmt.Fprintf(c.OutOrStdout(), "liveness: %s\nfreshness: %s\nservices: %s\n",
@@ -217,10 +218,15 @@ type showDeclared struct {
 	MonthlyRate  string `json:"monthly_rate"`
 	RateSource   string `json:"rate_source"`
 	DesiredBuild string `json:"desired_build"`
-	// DesiredBuilds is the R38 per-workload expectation. It is the one declared
-	// member omitted when empty, so a card that declares none keeps the exact
-	// v1.4.0-before wire shape the v1.3.0 golden pins (S9 §7).
+	// DesiredBuilds is the R38 per-workload expectation. It is one of the
+	// declared members omitted when empty, so a card that declares none keeps
+	// the exact v1.4.0-before wire shape the v1.3.0 golden pins (S9 §7).
 	DesiredBuilds map[string]string `json:"desired_builds,omitempty"`
+	// StorageGB and VolumeType are the R43 declared disk. They are omitted when
+	// absent, so a card that declares no disk keeps that same wire shape; the
+	// rendered pair, not the raw number, is what `show` prints as storage.
+	StorageGB  int    `json:"storage_gb,omitempty"`
+	VolumeType string `json:"volume_type,omitempty"`
 }
 
 // showObserved mirrors model.ObservedFields' stored spellings.
@@ -304,6 +310,8 @@ func newShowCard(card model.Card) showCard {
 			RateSource:    card.Declared.RateSource,
 			DesiredBuild:  card.Declared.DesiredBuild,
 			DesiredBuilds: cloneDesiredBuilds(card.Declared.DesiredBuilds),
+			StorageGB:     card.Declared.StorageGB,
+			VolumeType:    card.Declared.VolumeType,
 		},
 		Observed: showObserved{
 			State:        card.Observed.State,
@@ -336,6 +344,17 @@ func newShowCard(card model.Card) showCard {
 		out.ChangeLog = append(out.ChangeLog, showChange{Field: change.Field, Verb: change.Verb, How: change.How, At: change.At})
 	}
 	return out
+}
+
+// showStorage renders the card's declared disk (R43/F16) through the one disk
+// rule: "10 GB gp3" when both members are declared, "10 GB" when the type is
+// not, and "unknown" when no disk is declared at all. It never prints "0 GB":
+// an absent size is not a disk, and a declared size with no type claims no type.
+func showStorage(card model.Card) string {
+	if label := model.DiskLabel(card.Declared.StorageGB, card.Declared.VolumeType); label != "" {
+		return label
+	}
+	return "unknown"
 }
 
 // showKnownValue prints a fact the card actually carries. An absent fact is

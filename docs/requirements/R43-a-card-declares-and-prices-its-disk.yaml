@@ -1,0 +1,49 @@
+id: "R43"
+title: "a card declares and prices its disk"
+statement: "A card shall be able to declare `storage_gb` and `volume_type`, shall observe the same pair from `DescribeVolumes`, shall render the declared value instead of `unspecified disk`, and shall include the volume in `per_day` when that volume type is priced, reporting `?` for an unpriced type."
+rationale: "go-james#118: the card has no disk field, so `specs` reads 'unspecified disk' and `per_day` counts the instance rate only. For a capture or storage workload the disk is half the decision — 10 GB gp3 against 100 GB is a different bill and the actual failure mode (a full disk ends a 5-day capture). `DescribeVolumes` is the natural observation and gp3 has a per-GB price to carry beside `hourly_rate`."
+priority: should
+phase: "1.5.0"
+state: done
+features: ["F16"]
+needs: ["R41"]
+blocked: false
+criteria:
+  - id: "R43.1"
+    text: "`set <card> storage_gb=10 volume_type=gp3` is accepted, owned by the declared-field table, and `show` renders `10 GB gp3` instead of `unspecified disk`"
+    state: passed
+    evidence: '"if got := model.DiskLabel(tc.storageGB, tc.volumeType); got != tc.want {" -- internal/model/card_test.go:395'
+    evidence_level: unit
+  - id: "R43.2"
+    text: "a card with no storage declared is byte-identical to a v1.4.0 card in the file and in the `show`/`list --json` envelopes"
+    state: passed
+    evidence: '"for _, absent := range []string{"storage_gb", "volume_type"} {" -- internal/cmd/show_test.go:528'
+    evidence_level: unit
+body: |
+  ## Acceptance
+
+  Set the pair, see it rendered; price it or see `?`; a missing `DescribeVolumes` degrades to
+  unknown with a warning; a card that declares nothing is unchanged from v1.4.0.
+
+  ## Shape
+
+  Two optional scalars (`storage_gb`, `volume_type`) or a small `disks: [{size_gb, type, mount}]`
+  list when the mount point matters. The choice is the implementer's, argued in the report; the
+  observed side mirrors whichever shape is declared.
+
+  ## Boundaries
+
+  No default disk (absent stays absent, never `0`). Additive only: `ContractVersion` stays 1, no
+  reader breaks. The warn-vs-error split is R41's contract, not re-derived here.
+
+  ## Status after JMS-98 (2026-12-09)
+
+  - R43.1 and R43.4 are implemented and proven (declared pair set-owned, `show` renders `storage: 10 GB gp3`,
+    a card without a disk keeps the v1.4.0 key set byte for byte).
+  - R43.2's `?` branch is proven; its **priced branch is unreachable** — no verb supplies a per-GB volume
+    rate, measured on the built binary (10 GB gp3 → `cost/day: ?`). That input is R44.
+  - R43.3 is **deferred**: it needs `POLICY.PARTIAL`, which does not exist yet (R41 is approved as a
+    contract, S10, but no card has implemented the codes). It is gated on that implementation card.
+  - The observed `specs` string still reads `… / unspecified disk`: it is a stored observation copied
+    verbatim (R37/S9 §7), and rewriting it from a declared value would falsify what the provider
+    reported. The declared disk renders on its own line instead.

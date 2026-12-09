@@ -1,0 +1,37 @@
+id: "R42"
+title: "new names the real provisioning next step"
+statement: "When `james new` scaffolds a card, the system shall print the real provisioning next step (obtain the instance on the provider side, then `james sync` or `james adopt`, then `set provider_id=…`) and its help text shall not claim to create a machine."
+rationale: "go-james#117: `new` scaffolds a card that can never become a machine — there is no RunInstances path — yet its help reads as creation, so an operator follows it to a card with no host and a plan that cannot run. This is the carve-out of #117: the create verb is JMS-52's scope, and the refusal half belongs to R39."
+priority: should
+phase: "1.5.0"
+state: done
+features: ["F1"]
+needs: ["R39"]
+blocked: false
+criteria:
+  - id: "R42.1"
+    text: "`james new --help` contains no claim that it creates or provisions a machine"
+    state: passed
+    evidence: '"for _, forbidden := range []string{"create", "provision", "start an instance", "launch an instance"} {" -- internal/cmd/new_test.go:779'
+    evidence_level: integration
+  - id: "R42.2"
+    text: "a successful `new` prints the next step on stdout, naming `sync`/`adopt` and `set provider_id=…`"
+    state: passed
+    evidence: '""james observe " + id + " provider_id=<instance-id>"," -- internal/cmd/new_test.go:802'
+    evidence_level: integration
+  - id: "R42.3"
+    text: "`new` schedules nothing but the card written: one write plan, no provider action"
+    state: passed
+    evidence: '"if len(plans) != 1 {" -- internal/cmd/new_test.go:797'
+    evidence_level: unit
+body: |
+  ## Acceptance
+
+  Read `james new --help`: it describes scaffolding a card. Run `james new …`: stdout names the
+  real path (launch or obtain the machine, `james sync` / `james adopt`, `set provider_id=…`).
+  Nothing in the repo calls RunInstances.
+
+  ## Boundaries
+
+  Wording and the printed next step only. No new verb, no plan change, no card content change
+  (R40 owns the seeded change_log).

@@ -273,6 +273,14 @@ func CardFor(m Machine, how string) (Plan, error) {
 		card.Declared.Port = 0
 	}
 	card.Declared.RateSource = rateSource(m.RateSource)
+	// The legacy store's disk is a declared fact (R43): hermes-ops recorded the
+	// provisioned size on the card, and Machine has decoded it since the import
+	// shipped without anything reading it. It lands in the field james now has
+	// instead of being dropped a second time. No volume type is invented — the
+	// source has no such column — so an imported disk is unpriced, not gp3.
+	if m.StorageGB > 0 {
+		card.Declared.StorageGB = m.StorageGB
+	}
 
 	// Observed facts. Each one that is copied carries the import invocation as
 	// its --how; a fact the scrub dropped is counted and omitted.

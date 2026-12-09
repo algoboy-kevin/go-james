@@ -74,9 +74,11 @@ func Build(in Input) Dashboard {
 		out.Total++
 
 		cost := CostPerDay(item.Path, RateInput{
-			Source:  item.Card.Declared.RateSource,
-			Hourly:  item.Card.Declared.HourlyRate,
-			Monthly: item.Card.Declared.MonthlyRate,
+			Source:     item.Card.Declared.RateSource,
+			Hourly:     item.Card.Declared.HourlyRate,
+			Monthly:    item.Card.Declared.MonthlyRate,
+			StorageGB:  item.Card.Declared.StorageGB,
+			VolumeType: item.Card.Declared.VolumeType,
 		})
 		row := CostRow{Card: item.Path, PerDay: cost.PerDay}
 		if cost.Finding.Code != "" {

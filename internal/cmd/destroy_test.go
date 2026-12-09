@@ -327,7 +327,10 @@ func TestDestroyProviderRefusalsNoWrite(t *testing.T) {
 }
 
 // TestDestroyMissingProviderIDNoCall proves an unobserved card cannot bill a
-// termination: the refusal is stable, no argv is built and no process runs.
+// termination: since JMS-94 the refusal lands one step earlier, on the plan
+// itself (PLAN.NO_PROVIDER_ID), so no plan id is minted either, no argv is
+// built and no process runs. Before JMS-94 this same card printed a plan and
+// only the apply step refused with provider_id_required (GH #115).
 func TestDestroyMissingProviderIDNoCall(t *testing.T) {
 	fx := destroyFixture(t)
 	var card model.Card
@@ -349,14 +352,12 @@ func TestDestroyMissingProviderIDNoCall(t *testing.T) {
 	args := baseArgs(fx.name)
 
 	out, err := runCommand(newDestroyVerbWith(deps), args...)
-	if err != nil {
-		t.Fatalf("plan: %v", err)
+	assertDestroyRefused(t, err, NoProviderIDCode, sink, fx, before)
+	if planIDPattern.MatchString(out) {
+		t.Errorf("a refused destroy printed a plan id: %q", out)
 	}
-	id := planIDFrom(t, out)
-	_, err = runCommand(newDestroyVerbWith(deps), append(args, "--yes", "--plan", id, "--reason", "retired")...)
-	assertDestroyRefused(t, err, adapter.ProviderIDRequiredCode, sink, fx, before)
-	if a.destroyCalls != 1 || len(r.calls) != 0 {
-		t.Errorf("destroyCalls=%d runnerCalls=%d; want 1,0 (no argv built)", a.destroyCalls, len(r.calls))
+	if a.destroyCalls != 0 || len(r.calls) != 0 {
+		t.Errorf("destroyCalls=%d runnerCalls=%d; want 0,0 (no plan, no argv)", a.destroyCalls, len(r.calls))
 	}
 }
 
