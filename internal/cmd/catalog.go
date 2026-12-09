@@ -26,10 +26,12 @@ import (
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/catalog"
 	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/output"
 	"github.com/algoboy-kevin/go-james/internal/status"
+	"regexp"
 )
 
 const catalogName = "catalog"
@@ -72,6 +74,8 @@ func newCatalogVerb(d catalogDeps) *cobra.Command {
 		newCatalogListVerb(d),
 		newCatalogShowVerb(d),
 		newCatalogSetPriceVerb(d),
+		newCatalogSetImageVerb(d),
+		newCatalogShowImageVerb(d),
 		newCatalogRefreshVerb(d),
 		newCatalogApplyVerb(d),
 	)
@@ -852,3 +856,155 @@ func volumePriceFrom(cat *catalog.Catalog, volumeType, region string) string {
 // the one lookup here means list, show, plan and status cannot disagree about a
 // card's disk, and the status package still reads no file of its own.
 func init() { status.SetVolumeRate(catalogVolumePrice) }
+
+// imagesPath is the one operator-writable image table: <store>/images.json. It
+// is not the catalog document, because that document decodes strictly against
+// schema 1.0 and an extra member there would make an older binary refuse the
+// operator's whole catalog (R56 / S19).
+func (d catalogDeps) imagesPath() (string, error) {
+	root := d.store
+	if root == "" {
+		resolved, err := resolveStore("")
+		if err != nil {
+			return "", err
+		}
+		root = resolved
+	}
+	if !filepath.IsAbs(root) {
+		return "", fmt.Errorf("catalog store %q is not an absolute path", root)
+	}
+	return filepath.Join(root, imagesFileName), nil
+}
+
+// newCatalogSetImageVerb records one machine image so the provisioning command
+// `new` prints can resolve it (R57). It is the only writer of images.json: an
+// image id is a claim about a provider, so it is either typed by the operator
+// with the command that established it, or absent - never seeded.
+func newCatalogSetImageVerb(d catalogDeps) *cobra.Command {
+	verb := catalogName + " set-image"
+	cmd := &cobra.Command{
+		Use:   "set-image --ami <id>",
+		Short: "record the image id a region and architecture needs, with the source that established it",
+		Args:  cobra.NoArgs,
+	}
+	cmd.Flags().String("adapter", "aws", "adapter the image belongs to")
+	cmd.Flags().String("region", catalog.DefaultRegion, "region the image belongs to")
+	cmd.Flags().String("arch", "", "architecture the image belongs to, as the spec catalog spells it (arm64, amd64)")
+	cmd.Flags().String("ami", "", "image id, e.g. ami-0123456789abcdef0")
+	cmd.Flags().String("how", "", "command or API read that established this image id")
+	cmd.RunE = func(c *cobra.Command, args []string) error {
+		adapterName, _ := c.Flags().GetString("adapter")
+		region, _ := c.Flags().GetString("region")
+		arch, _ := c.Flags().GetString("arch")
+		ami, _ := c.Flags().GetString("ami")
+		how, _ := c.Flags().GetString("how")
+
+		if strings.TrimSpace(adapterName) == "" || strings.TrimSpace(region) == "" || strings.TrimSpace(arch) == "" {
+			return catalogRefuse(c, verb, false, "image_scope_required",
+				"an image is recorded for one adapter, region and architecture",
+				"pass --adapter aws --region us-east-1 --arch arm64 --ami ami-... --how \"aws ec2 describe-images ...\"")
+		}
+		if !imageArchPattern.MatchString(strings.TrimSpace(arch)) {
+			return catalogRefuse(c, verb, false, "image_arch_invalid",
+				fmt.Sprintf("architecture %q is not a lowercase architecture name", arch),
+				"pass --arch arm64 or --arch amd64, as the spec catalog spells it")
+		}
+		if !adapter.ValidImageID(ami) {
+			return catalogRefuse(c, verb, false, "image_id_invalid",
+				fmt.Sprintf("image id %q is not an AMI id", ami),
+				"pass --ami ami-<8-17 hexadecimal characters>, e.g. ami-0123456789abcdef0")
+		}
+		if strings.TrimSpace(how) == "" {
+			return catalogRefuse(c, verb, false, "image_source_required",
+				"a recorded image must carry the command or API read that established it",
+				"pass --how \"aws ec2 describe-images --image-ids ...\" so the id can be audited later")
+		}
+		path, err := d.imagesPath()
+		if err != nil {
+			return catalogRefuse(c, verb, false, "image_table_unreadable", err.Error(),
+				"run 'james init' first, then check the store directory is writable")
+		}
+		table, err := catalog.LoadImages(path)
+		if err != nil {
+			return catalogRefuse(c, verb, false, "image_table_invalid", err.Error(),
+				"fix or remove "+path+", then run 'james catalog set-image' again")
+		}
+		if err := table.Set(adapterName, region, arch, ami, how, d.today()); err != nil {
+			return catalogRefuse(c, verb, false, "image_invalid", err.Error(),
+				"correct the flags and run 'james catalog set-image' again")
+		}
+		if err := catalog.SaveImages(path, table); err != nil {
+			return catalogRefuse(c, verb, false, "image_write_failed", err.Error(),
+				"check the store directory is writable")
+		}
+		fmt.Fprintf(c.OutOrStdout(), "set-image: %s -> %s (source: %s, %s)\n",
+			catalog.ImageKey(adapterName, region, arch), ami, strings.TrimSpace(how), d.today())
+		return nil
+	}
+	return cmd
+}
+
+// newCatalogShowImageVerb prints the recorded images with their source, so a
+// printed provisioning command can be audited the way a price can (R57.3).
+func newCatalogShowImageVerb(d catalogDeps) *cobra.Command {
+	verb := catalogName + " show-image"
+	cmd := &cobra.Command{
+		Use:   "show-image",
+		Short: "print the recorded machine images with the source that established each",
+		Args:  cobra.NoArgs,
+	}
+	cmd.Flags().String("adapter", "", "only images for this adapter")
+	cmd.Flags().String("region", "", "only images for this region")
+	cmd.Flags().String("arch", "", "only images for this architecture")
+	cmd.RunE = func(c *cobra.Command, args []string) error {
+		adapterName, _ := c.Flags().GetString("adapter")
+		region, _ := c.Flags().GetString("region")
+		arch, _ := c.Flags().GetString("arch")
+		path, err := d.imagesPath()
+		if err != nil {
+			return catalogRefuse(c, verb, false, "image_table_unreadable", err.Error(),
+				"run 'james init' first")
+		}
+		table, err := catalog.LoadImages(path)
+		if err != nil {
+			return catalogRefuse(c, verb, false, "image_table_invalid", err.Error(),
+				"fix or remove "+path+", then run 'james catalog show-image' again")
+		}
+		keys := table.Keys()
+		shown := 0
+		for _, key := range keys {
+			parts := strings.Split(key, "/")
+			if len(parts) != 3 {
+				continue
+			}
+			if adapterName != "" && parts[0] != adapterName {
+				continue
+			}
+			if region != "" && parts[1] != region {
+				continue
+			}
+			if arch != "" && parts[2] != arch {
+				continue
+			}
+			entry, _ := table.Entry(parts[0], parts[1], parts[2])
+			source := strings.TrimSpace(entry.Source)
+			if source == "" {
+				source = "unrecorded"
+			}
+			date := strings.TrimSpace(entry.Date)
+			if date == "" {
+				date = "undated"
+			}
+			fmt.Fprintf(c.OutOrStdout(), "image %s: %s (%s, %s)\n", key, entry.ID, source, date)
+			shown++
+		}
+		if shown == 0 {
+			fmt.Fprintf(c.OutOrStdout(), "image: none recorded; run 'james catalog set-image --ami <id> --arch <arch> --how \"<command>\"'\n")
+		}
+		return nil
+	}
+	return cmd
+}
+
+// imageArchPattern is the architecture spelling an image key may carry.
+var imageArchPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)

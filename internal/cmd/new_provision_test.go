@@ -131,7 +131,7 @@ func TestNewPrintsNoCommandWithoutAnImage(t *testing.T) {
 	for _, want := range []string{
 		"no command printed",
 		"missing: image for aws/us-east-1/arm64",
-		"images.json",
+		"catalog set-image --region us-east-1 --arch arm64",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("stdout does not carry %q:\n%s", want, stdout)

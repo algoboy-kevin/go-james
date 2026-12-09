@@ -644,10 +644,11 @@ func provisionFor(card model.Card, arch string, images *catalog.ImageTable) prov
 		}
 		if image == "" {
 			gaps = append(gaps, provisionGap{"image for " + key,
-				`add {"images":{"` + key + `":"ami-..."}} to the store's images.json; this build reads no DescribeImages`})
+				`run 'james catalog set-image --region ` + region + ` --arch ` + arch +
+					` --ami <image-id> --how "<command that established it>"'; this build reads no DescribeImages`})
 		} else if !adapter.ValidImageID(image) {
 			gaps = append(gaps, provisionGap{"image for " + key,
-				"correct that entry in the store's images.json: it is not an AMI id"})
+				"re-record it with 'james catalog set-image --ami <image-id> --how \"<command>\"': the stored value is not an AMI id"})
 			image = ""
 		}
 	}
