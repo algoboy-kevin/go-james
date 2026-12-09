@@ -23,16 +23,16 @@ body: |
   | catalog refresh | schema, command, ok, specs, source, findings | `internal/output/contract.go`, `testdata/json/catalog refresh.json` |
   | catalog show | schema, command, ok, spec, source, findings | `internal/output/contract.go`, `testdata/json/catalog show.json` |
   | check | schema, command, ok, findings | `internal/output/contract.go`, `testdata/json/check.json` |
-  | destroy | schema, command, ok, plan_id, verb, card, scope, adapter, account, regions, instance_id, changes, cost_delta, expires_at, requires_approval, source, summary | `internal/output/contract.go`, `testdata/json/destroy.json` |
+  | destroy | schema, command, ok, plan_id, verb, card, scope, adapter, account, regions, instance_id, changes, cost_delta, price_source, expires_at, requires_approval, source, summary | `internal/output/contract.go`, `testdata/json/destroy.json` |
   | doctor | schema, command, ok, store_ok, card_count, unmanaged_count, schema_version, unmanaged, duplicate_ids, findings, health_findings | `internal/output/contract.go`, `testdata/json/doctor.json` |
   | list | schema, command, ok, cards, findings | `internal/output/contract.go`, `testdata/json/list.json` |
   | next | schema, command, ok, action | `internal/output/contract.go`, `testdata/json/next.json` |
   | observe | schema, command, ok, card, field, how | `internal/output/contract.go`, `testdata/json/observe.json` |
-  | plan | schema, command, ok, plan_id, verb, card, scope, adapter, account, regions, instance_id, changes, cost_delta, expires_at, requires_approval, source, summary | `internal/output/contract.go`, `testdata/json/plan.json` |
+  | plan | schema, command, ok, plan_id, verb, card, scope, adapter, account, regions, instance_id, changes, cost_delta, price_source, expires_at, requires_approval, source, summary | `internal/output/contract.go`, `testdata/json/plan.json` |
   | set | schema, command, ok, card, field, value | `internal/output/contract.go`, `testdata/json/set.json` |
-  | show | schema, command, ok, card, body, section, cost_per_day, findings, derived | `internal/output/contract.go`, `testdata/json/show.json` |
+  | show | schema, command, ok, card, body, section, cost_per_day, price_source, findings, derived | `internal/output/contract.go`, `testdata/json/show.json` |
   | ssh | schema, command, ok, argv, host, port, user, key_path | `internal/output/contract.go`, `testdata/json/ssh.json` |
-  | status | schema, command, ok, total, counts, costs, stale, mismatches, findings, derived_findings, next, derived | `internal/output/contract.go`, `testdata/json/status.json` |
+  | status | schema, command, ok, total, counts, costs, cost_total, excluded_fixture, stale, mismatches, findings, derived_findings, next, derived | `internal/output/contract.go`, `testdata/json/status.json` |
   | status by-card | schema, command, ok, cards, findings, next | `internal/output/contract.go`, `testdata/json/status by-card.json` |
   | sync | schema, command, ok, adapter, account, regions, max_age, proposals, skipped, findings | `internal/output/contract.go`, `testdata/json/sync.json` |
   | tunnel | schema, command, ok, argv, host, port, user, key_path, forward | `internal/output/contract.go`, `testdata/json/tunnel.json` |

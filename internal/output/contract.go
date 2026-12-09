@@ -48,7 +48,7 @@ func Registry() Contract {
 		{Name: "check", Fields: []string{"findings"}},
 		{Name: "destroy", Fields: []string{
 			"plan_id", "verb", "card", "scope", "adapter", "account", "regions",
-			"instance_id", "changes", "cost_delta", "expires_at",
+			"instance_id", "changes", "cost_delta", "price_source", "expires_at",
 			"requires_approval", "source", "summary",
 		}},
 		{Name: "doctor", Fields: []string{
@@ -60,14 +60,14 @@ func Registry() Contract {
 		{Name: "observe", Fields: []string{"card", "field", "how"}},
 		{Name: "plan", Fields: []string{
 			"plan_id", "verb", "card", "scope", "adapter", "account", "regions",
-			"instance_id", "changes", "cost_delta", "expires_at",
+			"instance_id", "changes", "cost_delta", "price_source", "expires_at",
 			"requires_approval", "source", "summary",
 		}},
 		{Name: "set", Fields: []string{"card", "field", "value"}},
-		{Name: "show", Fields: []string{"card", "body", "section", "cost_per_day", "findings", "derived"}},
+		{Name: "show", Fields: []string{"card", "body", "section", "cost_per_day", "price_source", "findings", "derived"}},
 		{Name: "ssh", Fields: []string{"argv", "host", "port", "user", "key_path"}},
 		{Name: "status", Fields: []string{
-			"total", "counts", "costs", "stale", "mismatches",
+			"total", "counts", "costs", "cost_total", "excluded_fixture", "stale", "mismatches",
 			"findings", "derived_findings", "next", "derived",
 		}},
 		// One row per card, selected by the --by-card flag on `status`. The

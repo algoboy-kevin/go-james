@@ -66,15 +66,26 @@ type RateInput struct {
 	// then UNKNOWN, because the instance-only figure would omit the disk. The
 	// price is supplied, never assumed — no default type and no default rate.
 	VolumePerGBMonth string
+	// InstanceType and Region locate the catalog row a `catalog` instance rate
+	// came from (R50/S14 §3). They are inputs to the provenance lookup only:
+	// the figure still comes from Hourly/Monthly exactly as before.
+	InstanceType string
+	Region       string
 }
 
 // Cost is one derived cost/day figure. PerDay is Unknown when the card is
 // unpriced and otherwise a decimal dollars-per-day figure with two places,
 // rounded half-up. Finding is non-zero only when the named source or a
 // present rate is refused; a card with no rate is unpriced, not refused.
+//
+// Sources carries one source per component the figure actually bills (R50):
+// "instance" and, when a disk is priced, "storage". It is nil for an unpriced
+// card and for a total the rules could not compute, because a marker on a
+// figure nobody can attribute would describe nothing.
 type Cost struct {
 	PerDay  string
 	Finding model.Finding
+	Sources map[string]PriceSource
 }
 
 // CostPerDay derives cost/day for a card from its named rate source and the
@@ -103,8 +114,12 @@ func CostPerDay(card string, in RateInput) Cost {
 		cost.Finding = finding
 		return cost
 	}
-	if rate != nil {
-		cost.PerDay = formatCents(rate)
+	sources := make(map[string]PriceSource, 2)
+	if rate == nil {
+		return cost
+	}
+	if src, ok := instanceSource(in); ok {
+		sources[ComponentInstance] = src
 	}
 	if in.StorageGB > 0 {
 		volume, finding := volumeRate(card, in)
@@ -113,12 +128,19 @@ func CostPerDay(card string, in RateInput) Cost {
 			cost.PerDay = Unknown
 			return cost
 		}
-		if volume == nil || rate == nil {
+		if volume == nil {
 			cost.PerDay = Unknown
 			return cost
 		}
+		if src, ok := volumeSource(in); ok {
+			sources[ComponentStorage] = src
+		}
 		cost.PerDay = formatCents(new(big.Rat).Add(rate, volume))
+		cost.Sources = sources
+		return cost
 	}
+	cost.PerDay = formatCents(rate)
+	cost.Sources = sources
 	return cost
 }
 
