@@ -1,11 +1,10 @@
 // Package catalog is the offline instance-spec catalog (R30 / JMS-38 ruling 7).
 //
 // A versioned seed is embedded in the binary; an optional user overlay is read
-// from a caller-supplied path. Both documents are decoded strictly and
-// validated, then deep-merged with the user's values winning per spec and per
-// price region. A read creates no file. Draft enrichment is pure: no file
-// write, no network, no process. The only provider path in this package is
-// Refresh, which is an explicit owner action and goes through internal/runner.
+// from a caller-supplied path. Both are decoded strictly, validated, then
+// deep-merged with the user's values winning per spec, per volume type and per
+// price region. A read creates no file; enrichment is pure. Refresh is the only
+// provider path and an explicit owner action through internal/runner.
 package catalog
 
 import (
@@ -87,14 +86,15 @@ func (e Entry) Price(region string) (Price, bool) {
 	return Price{}, false
 }
 
-// Catalog is one validated, merged catalog. Overlay records whether a user
-// file took part in the merge; Source and RefreshAt carry provenance.
+// Catalog is one validated, merged catalog; Overlay records whether a user file
+// took part in the merge, and Source/RefreshAt carry provenance.
 type Catalog struct {
-	SchemaVersion string           `json:"schema_version"`
-	Specs         map[string]Entry `json:"specs"`
-	Source        string           `json:"source,omitempty"`
-	RefreshAt     string           `json:"refresh_at,omitempty"`
-	Overlay       bool             `json:"overlay,omitempty"`
+	SchemaVersion string                 `json:"schema_version"`
+	Specs         map[string]Entry       `json:"specs"`
+	VolumeTypes   map[string]VolumeEntry `json:"volume_types,omitempty"`
+	Source        string                 `json:"source,omitempty"`
+	RefreshAt     string                 `json:"refresh_at,omitempty"`
+	Overlay       bool                   `json:"overlay,omitempty"`
 }
 
 // Error is a stable, machine-readable refusal. Code is the value callers
@@ -107,19 +107,18 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Message }
 
-// document is the strict on-disk/schema shape. RawMessage leaves each spec
-// and price open to its own strict decode, which also rejects unknown keys.
+// document is the strict on-disk shape; every nested spec, volume type and price rejects unknown keys.
 type document struct {
 	SchemaVersion string                     `json:"schema_version"`
 	Specs         map[string]json.RawMessage `json:"specs"`
+	VolumeTypes   map[string]json.RawMessage `json:"volume_types,omitempty"`
 	Source        string                     `json:"source,omitempty"`
 	RefreshAt     string                     `json:"refresh_at,omitempty"`
 	Overlay       bool                       `json:"overlay,omitempty"`
 }
 
-// Load reads the seed and optional user overlay, validates each, merges them
-// and validates the result. A missing user file is not an error; a malformed
-// one is. No file is created by a read.
+// Load reads the seed and optional user overlay, validates, merges and
+// re-validates them. A missing file is no error; a malformed one is.
 func Load(seedPath, userPath string) (*Catalog, error) {
 	seed, err := os.ReadFile(seedPath)
 	if err != nil {
@@ -132,8 +131,7 @@ func Load(seedPath, userPath string) (*Catalog, error) {
 	return LoadBytes(seed, user)
 }
 
-// LoadEmbedded loads the embedded seed plus an optional user overlay. It is
-// the offline path the new verb uses.
+// LoadEmbedded is the offline path: the embedded seed plus an optional overlay.
 func LoadEmbedded(userPath string) (*Catalog, error) {
 	user, err := readOptional(userPath)
 	if err != nil {
@@ -142,8 +140,7 @@ func LoadEmbedded(userPath string) (*Catalog, error) {
 	return LoadBytes(EmbeddedSeed(), user)
 }
 
-// Apply is the read side of catalog apply: it returns the merged, validated
-// catalog a caller uses to fill an existing card. It makes no provider call.
+// Apply is the read side of catalog apply: the merged catalog, no provider call.
 func Apply(seedPath, userPath string) (*Catalog, error) { return Load(seedPath, userPath) }
 
 func readOptional(path string) ([]byte, error) {
@@ -195,8 +192,11 @@ func (c *Catalog) Validate() error {
 		return fmt.Errorf("catalog: field %q: version %q is not supported; exact match %q required",
 			"schema_version", c.SchemaVersion, SchemaVersion)
 	}
-	if len(c.Specs) == 0 {
-		return fmt.Errorf("catalog: field %q: no specs; a catalog must have at least one entry", "specs")
+	if len(c.Specs) == 0 && len(c.VolumeTypes) == 0 {
+		return fmt.Errorf("catalog: field %q: no specs or volume types; a catalog must have at least one entry", "specs")
+	}
+	if err := c.validateVolumeTypes(); err != nil {
+		return err
 	}
 	for _, id := range sortedIDs(c.Specs) {
 		e := c.Specs[id]
@@ -432,8 +432,8 @@ func parseDocument(data []byte, label string) (*Catalog, error) {
 		return nil, fmt.Errorf("catalog: %s field %q: version %q is not supported; exact match %q required",
 			label, "schema_version", doc.SchemaVersion, SchemaVersion)
 	}
-	if len(doc.Specs) == 0 {
-		return nil, fmt.Errorf("catalog: %s field %q: no specs; a catalog must have at least one entry", label, "specs")
+	if len(doc.Specs) == 0 && len(doc.VolumeTypes) == 0 {
+		return nil, fmt.Errorf("catalog: %s field %q: no specs or volume types; a catalog must have at least one entry", label, "specs")
 	}
 	c := &Catalog{
 		SchemaVersion: doc.SchemaVersion,
@@ -442,6 +442,11 @@ func parseDocument(data []byte, label string) (*Catalog, error) {
 		RefreshAt:     doc.RefreshAt,
 		Overlay:       doc.Overlay,
 	}
+	volumes, err := parseVolumeTypes(doc.VolumeTypes, label)
+	if err != nil {
+		return nil, err
+	}
+	c.VolumeTypes = volumes
 	for _, id := range rawKeys(doc.Specs) {
 		raw := doc.Specs[id]
 		if id == "" || strings.TrimSpace(id) != id {
@@ -626,6 +631,7 @@ func merge(base, overlay *Catalog) *Catalog {
 	out := &Catalog{
 		SchemaVersion: base.SchemaVersion,
 		Specs:         make(map[string]Entry, len(base.Specs)+len(overlay.Specs)),
+		VolumeTypes:   mergeVolumeTypes(base.VolumeTypes, overlay.VolumeTypes),
 		Source:        base.Source,
 		RefreshAt:     base.RefreshAt,
 		Overlay:       true,
