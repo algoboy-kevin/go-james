@@ -37,6 +37,12 @@ const LiveSmokeGate = "JMS-43-LIVE-SMOKE-OWNER-AUTHORIZED"
 // copy can drift. Messages and fix lines are fixed text: stderr, argv and
 // environment values are never echoed, so no credential-shaped text can reach
 // a card or a report.
+//
+// There is no "generic failure" text here any more (JMS-118): every classified
+// denial maps in refusal.go, and a call that carried a provider error is
+// mapped through RefusalForCall, which quotes it. The tail below is reached
+// only by a code neither table knows, which is a defect rather than a
+// recoverable failure, so it advises no retry.
 func lifecycleRefusal(code string) Refusal {
 	if refusal, ok := RefusalForDenial(awscli.Denial{Code: code}); ok {
 		return refusal
@@ -58,11 +64,10 @@ func lifecycleRefusal(code string) Refusal {
 		return Refusal{Code: code, Field: "observed.provider_id",
 			Message: "the card does not name a valid EC2 instance id",
 			Fix:     "observe the card to record its provider id"}
-	default:
-		return Refusal{Code: code, Field: "aws",
-			Message: "the AWS CLI call failed",
-			Fix:     "retry; no card was changed"}
 	}
+	return Refusal{Code: code, Field: "aws",
+		Message: "the provider reported a failure james does not classify",
+		Fix:     "read the provider's message and correct the request; no card was changed"}
 }
 
 // lifecycleTarget resolves the one instance a billed action acts on and the
@@ -85,7 +90,7 @@ func (a *AWS) lifecycleTarget(opt Options) (id, region string, err error) {
 	}
 	want := strings.TrimSpace(opt.InstanceID)
 	for _, r := range regions {
-		facts, _, found, ferr := a.regionFacts(r, want)
+		facts, _, found, _, ferr := a.regionFacts(r, want)
 		if ferr != nil {
 			switch {
 			case errors.Is(ferr, ErrDeniedRead):
@@ -95,6 +100,9 @@ func (a *AWS) lifecycleTarget(opt Options) (id, region string, err error) {
 			}
 			var cli CLIError
 			if errors.As(ferr, &cli) {
+				if refusal, ok := cli.Refusal(); ok {
+					return "", "", refusal
+				}
 				return "", "", lifecycleRefusal(cli.Code)
 			}
 			var refusal Refusal
@@ -168,13 +176,16 @@ func (a *AWS) lifecycleRun(op string, opt Options) (Plan, error) {
 	if runErr != nil {
 		timedOut := errors.Is(runErr, context.DeadlineExceeded) || errors.Is(runErr, context.Canceled)
 		denial := awscli.Classify("", 0, timedOut, !timedOut)
-		if refusal, ok := RefusalForDenial(denial); ok {
+		if refusal, ok := RefusalForCall(denial, ""); ok {
 			return Plan{}, refusal
 		}
 		return Plan{}, lifecycleRefusal(denial.Code)
 	}
 	if denial := awscli.Classify(string(res.Stderr), res.RC, false, false); denial.Code != "" {
-		if refusal, ok := RefusalForDenial(denial); ok {
+		// The call's own stderr is the cause: the refusal quotes the
+		// provider's code and message instead of a generic sentence
+		// (JMS-118, R64).
+		if refusal, ok := RefusalForCall(denial, string(res.Stderr)); ok {
 			return Plan{}, refusal
 		}
 		return Plan{}, lifecycleRefusal(denial.Code)

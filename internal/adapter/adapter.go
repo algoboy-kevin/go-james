@@ -108,14 +108,44 @@ type Options struct {
 // Refusal is a pure validation error. It deliberately omits the refused
 // value: an error string can never become a second place a credential is
 // printed (A9, A12).
+//
+// ProviderCode and ProviderMessage carry a provider's own error when the
+// failure had one (JMS-118, R64.1). They are never invented: both stay empty
+// for a local refusal, and a provider message that looks like credential
+// material is dropped rather than echoed.
 type Refusal struct {
 	Code    string
 	Field   string
 	Message string
 	Fix     string
+	// ProviderCode is the provider's own error code, e.g.
+	// InvalidInstanceID.NotFound. Empty when the provider named no code.
+	ProviderCode string
+	// ProviderMessage is the provider's own one-line explanation, filtered of
+	// credential-shaped material. Empty when the provider gave none.
+	ProviderMessage string
 }
 
-func (r Refusal) Error() string { return r.Code + ": " + r.Message }
+// Sentence is the one rendering of a refusal, on every surface: the stable
+// code, then the provider's own code and message joined by an em dash when the
+// failure carried them, or the fixed message otherwise. A text surface prints
+// it after "james:" and a --json surface puts it in error.message, so the two
+// cannot disagree (R64.3).
+func (r Refusal) Sentence() string {
+	switch {
+	case r.ProviderCode == "":
+		return r.Code + ": " + r.Message
+	case r.ProviderMessage == "":
+		return r.Code + ": " + r.ProviderCode
+	default:
+		return r.Code + ": " + r.ProviderCode + " — " + r.ProviderMessage
+	}
+}
+
+// Error returns the sentence. For a refusal with no provider cause this is the
+// code plus the message, exactly as it has always been; for one that carries a
+// cause, Message is that same sentence, so nothing is printed twice.
+func (r Refusal) Error() string { return r.Sentence() }
 
 // Stable refusal codes, shared by every adapter.
 const (
@@ -135,11 +165,11 @@ func Validate(op string, opt Options) error {
 	switch op {
 	case ObserveOp, ProposeOp, StartOp, StopOp, DestroyOp:
 	default:
-		return Refusal{UnknownOperationCode, "operation", "unknown operation", "use observe, propose, start, stop or destroy"}
+		return Refusal{Code: UnknownOperationCode, Field: "operation", Message: "unknown operation", Fix: "use observe, propose, start, stop or destroy"}
 	}
 
 	if strings.TrimSpace(opt.Account) == "" {
-		return Refusal{AccountRequiredCode, AccountFlag, "--account must name a credential profile or context", "pass --account <name>"}
+		return Refusal{Code: AccountRequiredCode, Field: AccountFlag, Message: "--account must name a credential profile or context", Fix: "pass --account <name>"}
 	}
 	if SecretShaped(opt.Account) {
 		return secretRefusal(AccountFlag)
@@ -151,7 +181,7 @@ func Validate(op string, opt Options) error {
 	}
 	if strings.TrimSpace(opt.How) == "" {
 		if op == ObserveOp {
-			return Refusal{HowRequiredCode, HowFlag, "an observation without a source is refused", "pass --how <command or API>"}
+			return Refusal{Code: HowRequiredCode, Field: HowFlag, Message: "an observation without a source is refused", Fix: "pass --how <command or API>"}
 		}
 	} else {
 		for _, word := range strings.Fields(opt.How) {
@@ -163,10 +193,10 @@ func Validate(op string, opt Options) error {
 
 	if op == StartOp || op == StopOp || op == DestroyOp {
 		if strings.TrimSpace(opt.PlanID) == "" {
-			return Refusal{PlanIDRequiredCode, PlanFlag, "a billed action requires the exact printed plan id", "print a plan first, then pass --plan <id>"}
+			return Refusal{Code: PlanIDRequiredCode, Field: PlanFlag, Message: "a billed action requires the exact printed plan id", Fix: "print a plan first, then pass --plan <id>"}
 		}
 		if !opt.Yes {
-			return Refusal{ConfirmationRequiredCode, YesFlag, "the owner must confirm the exact plan", "pass --yes with the same --plan <id>"}
+			return Refusal{Code: ConfirmationRequiredCode, Field: YesFlag, Message: "the owner must confirm the exact plan", Fix: "pass --yes with the same --plan <id>"}
 		}
 	}
 	return nil
@@ -201,7 +231,7 @@ type Observation struct {
 // token, so an unverified or unsafe read cannot reach a card.
 func (o Observation) Validate() error {
 	if strings.TrimSpace(o.How) == "" {
-		return Refusal{HowRequiredCode, HowFlag, "an observation without a source is refused", "pass --how <command or API>"}
+		return Refusal{Code: HowRequiredCode, Field: HowFlag, Message: "an observation without a source is refused", Fix: "pass --how <command or API>"}
 	}
 	for _, word := range strings.Fields(o.How) {
 		if SecretShaped(word) {

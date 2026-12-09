@@ -13,7 +13,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/algoboy-kevin/go-james/internal/adapter"
-	"github.com/algoboy-kevin/go-james/internal/awscli"
 	"github.com/algoboy-kevin/go-james/internal/output"
 )
 
@@ -114,6 +113,7 @@ func reportError(stderr io.Writer, err error) int {
 	var ce *cliError
 	var action *actionRefusal
 	var read *readExit
+	var cli adapter.CLIError
 	switch {
 	case errors.As(err, &refusal):
 		fmt.Fprintf(stderr, "%s: %s\n", prefix, refusal.Message)
@@ -129,6 +129,23 @@ func reportError(stderr io.Writer, err error) int {
 		fmt.Fprintf(stderr, "%s: %s\n", prefix, read.Message)
 		if read.Fix != "" {
 			fmt.Fprintf(stderr, "fix: %s\n", read.Fix)
+		}
+	case errors.As(err, &cli):
+		// A classified provider failure renders the same sentence the JSON
+		// envelope carries, and the fix its cause implies, instead of the
+		// generic help line (JMS-118, R64.2/R64.3).
+		mapped, ok := cli.Refusal()
+		if !ok {
+			ce = rootError(err)
+			fmt.Fprintf(stderr, "%s: %s\n", prefix, ce.Msg)
+			if ce.Fix != "" {
+				fmt.Fprintf(stderr, "fix: %s\n", ce.Fix)
+			}
+			break
+		}
+		fmt.Fprintf(stderr, "%s: %s\n", prefix, mapped.Message)
+		if mapped.Fix != "" {
+			fmt.Fprintf(stderr, "fix: %s\n", mapped.Fix)
 		}
 	case errors.As(err, &ce):
 		fmt.Fprintf(stderr, "%s: %s\n", prefix, ce.Msg)
@@ -226,10 +243,11 @@ func writeFailureEnvelope(stdout io.Writer, c *cobra.Command, err error) {
 // failureFinding names a failure in the envelope. It carries the code the
 // error already holds and invents none (S12 §3). The one translation it adds
 // is for a classified provider failure — the case R46 was opened for — which
-// arrives as adapter.CLIError, carries only its stable awscli code, and is
-// mapped through adapter.RefusalForDenial, the package's existing code→
-// message/fix table. That is what keeps the envelope's fix an action instead
-// of the generic help line the stderr text still prints (R46.2).
+// arrives as adapter.CLIError, carries its stable awscli code and the
+// provider's own code and message, and is mapped through CLIError.Refusal —
+// the package's existing code→message/fix table, cause included. That is what
+// keeps the envelope's fix an action instead of the generic help line (R46.2),
+// and keeps its message the same sentence the text surface prints (R64.3).
 func failureFinding(c *cobra.Command, err error) output.Finding {
 	var refusal *refusalError
 	if errors.As(err, &refusal) {
@@ -245,13 +263,16 @@ func failureFinding(c *cobra.Command, err error) output.Finding {
 	}
 	var cli adapter.CLIError
 	if errors.As(err, &cli) && cli.Code != "" {
-		if mapped, ok := adapter.RefusalForDenial(awscli.Denial{Code: cli.Code}); ok {
+		// The refusal carries the provider's own code and message when the
+		// call recorded them (JMS-118, R64), so the envelope's message is
+		// the same sentence the text surface prints.
+		if mapped, ok := cli.Refusal(); ok {
 			return output.Finding{Code: mapped.Code, Message: mapped.Message, Fix: mapped.Fix}
 		}
 		return output.Finding{
 			Code:    cli.Code,
 			Message: "the provider call failed",
-			Fix:     "retry the command; no card was changed",
+			Fix:     "read the provider's message and correct the request; no card was changed",
 		}
 	}
 	// readExit is a read verb's exit-2 refusal: the store could not be read,

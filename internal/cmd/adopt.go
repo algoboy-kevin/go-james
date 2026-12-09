@@ -485,6 +485,16 @@ func adoptError(err error) error {
 	}
 	var cli adapter.CLIError
 	if errors.As(err, &cli) && cli.Code != "" {
+		// The refusal carries the provider's own code and message and a fix
+		// selected from the cause (JMS-118, R64), so an adoption that cannot
+		// succeed is never reported as something to run again.
+		if mapped, ok := cli.Refusal(); ok {
+			return &verbError{name: adoptName, err: &refusalError{
+				Code:    mapped.Code,
+				Message: mapped.Message + "; no card was written",
+				Fix:     mapped.Fix,
+			}}
+		}
 		return &verbError{name: adoptName, err: &refusalError{
 			Code:    cli.Code,
 			Message: "the provider read failed, so no card was written",
