@@ -13,7 +13,7 @@ criteria:
     text: "an export verb exists"
     state: passed
     evidence_level: unit
-    evidence: "\"newExportVerb(),\" -- internal/cmd/root.go:34"
+    evidence: '"newExportVerb()," -- internal/cmd/root.go:38'
   - id: "R17.2"
     text: "it produces a portable backup of the local store"
     state: passed
