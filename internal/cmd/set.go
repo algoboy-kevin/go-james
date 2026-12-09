@@ -15,8 +15,11 @@ import (
 
 	"github.com/algoboy-kevin/go-james/internal/adapter"
 	"github.com/algoboy-kevin/go-james/internal/fields"
+	"github.com/algoboy-kevin/go-james/internal/gates"
+	"github.com/algoboy-kevin/go-james/internal/ids"
 	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/output"
+	cardstore "github.com/algoboy-kevin/go-james/internal/store"
 	"github.com/algoboy-kevin/go-james/internal/yamlio"
 )
 
@@ -91,9 +94,9 @@ func NewSetVerb() *cobra.Command {
 		// A derived watch value has no writer. The refusal happens before
 		// the card is read or any byte is written, and uses the same stable
 		// code as the older A5 derived fields (internal/fields).
-		path := args[0]
+		ref := args[0]
 		if model.IsR22Derived(name) {
-			refusal := model.R22DerivedFinding(path, name, name)
+			refusal := model.R22DerivedFinding(ref, name, name)
 			return refuse(refusal.Code, refusal.Message, refusal.Fix)
 		}
 
@@ -114,6 +117,20 @@ func NewSetVerb() *cobra.Command {
 			return refuse(finding.Code, finding.Message, finding.Fix)
 		}
 
+		// R49/S14 §2: the reference resolves against the store root, so the
+		// same argv works from any working directory. The resolved path is
+		// proven to sit inside <root>/machines before either the read or the
+		// write, so the fix cannot widen what this verb may touch.
+		root, err := resolveStore("")
+		if err != nil {
+			return refuse("store_unusable", "set cannot find the store: "+err.Error(),
+				"set a home directory, then run 'james set <card> <field>=<value>' again")
+		}
+		path, problem := resolveWriteCardRef(root, ref)
+		if problem != nil {
+			return refuse(problem.Code, problem.Message, problem.Fix)
+		}
+
 		data, err := readCard(path)
 		if err != nil {
 			return refuse("unreadable_card", err.Error(),
@@ -121,7 +138,7 @@ func NewSetVerb() *cobra.Command {
 		}
 
 		var card model.Card
-		body, strict := yamlio.Decode(path, data, &card)
+		body, strict := yamlio.Decode(ref, data, &card)
 		if len(strict) != 0 {
 			f := strict[0]
 			field := f.Field
@@ -140,7 +157,7 @@ func NewSetVerb() *cobra.Command {
 		front, err := yaml.Marshal(&card)
 		if err != nil {
 			return refuse("write_failed",
-				fmt.Sprintf("cannot render card %q: %v", path, err),
+				fmt.Sprintf("cannot render card %q: %v", ref, err),
 				"fix the card content and run 'james set <card> <field>=<value>' again")
 		}
 		updated := append([]byte("---\n"), front...)
@@ -153,7 +170,7 @@ func NewSetVerb() *cobra.Command {
 
 		if jsonFlag {
 			line, err := output.BuildEnvelope(setName, true, nil,
-				output.Field{Name: "card", Value: path},
+				output.Field{Name: "card", Value: ref},
 				output.Field{Name: "field", Value: name},
 				output.Field{Name: "value", Value: value})
 			if err != nil {
@@ -162,7 +179,7 @@ func NewSetVerb() *cobra.Command {
 			fmt.Fprintln(c.OutOrStdout(), string(line))
 			return nil
 		}
-		fmt.Fprintf(c.OutOrStdout(), "set: %s %s=%s\n", path, name, value)
+		fmt.Fprintf(c.OutOrStdout(), "set: %s %s=%s\n", ref, name, value)
 		return nil
 	}
 	return cmd
@@ -493,6 +510,78 @@ func assignDeclared(card *model.Card, name, value string) *setProblem {
 	}
 	return &setProblem{Code: "field_not_stored", Message: fmt.Sprintf("field %q is owned by set but missing from the card model", name),
 		Fix: "add " + name + " to model.DeclaredFields and the schema"}
+}
+
+// referenceOutsideStoreCode is the stable code for a reference the write verbs
+// may not follow: an absolute path, a `..` segment or a name outside
+// <root>/machines (R49.4/S14 §2). set and observe share the one code, so a
+// script sees the same failure from either verb.
+const referenceOutsideStoreCode = "reference_outside_store"
+
+// unresolvedCardCode is the read verbs' unresolved_ref spelled through gates,
+// so the write verbs cannot drift from `show` on what "no such card" means.
+const unresolvedCardCode = string(gates.UnresolvedRef)
+
+// cardDir is the one directory a card reference may name.
+func cardDir(root string) string { return filepath.Join(root, ids.MachinesDir) }
+
+// resolveWriteCardRef turns a user-typed reference into the absolute card path a
+// write verb may touch (R49/S14 §2). It is the write-side counterpart of
+// findCard: same store root, same machines/ rule, and a refusal that names the
+// reference exactly as typed and the directory that was searched.
+func resolveWriteCardRef(root, ref string) (string, *setProblem) {
+	path, err := cardstore.CardPath(root, ref)
+	if err != nil {
+		return "", cardRefProblem(root, ref, err)
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", cardRefProblem(root, ref, err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", &setProblem{
+			Code:    "unreadable_card",
+			Message: fmt.Sprintf("card %q under %s is not a regular file (symlinks are refused)", ref, cardDir(root)),
+			Fix:     "replace it with a regular card file, then run the command again",
+		}
+	}
+	return path, nil
+}
+
+// cardRefProblem maps a reference failure onto the one refusal both write verbs
+// print: the reference as typed, the store directory searched, and one stable
+// code. Nothing here reads a file.
+func cardRefProblem(root, ref string, err error) *setProblem {
+	dir := cardDir(root)
+	fix := "name the card by its store path, e.g. 'machines/<id>.yaml', then run the command again"
+	switch {
+	case errors.Is(err, cardstore.ErrRefEmpty):
+		return &setProblem{
+			Code:    "usage",
+			Message: "a card reference cannot be empty",
+			Fix:     fix,
+		}
+	case errors.Is(err, cardstore.ErrRefAbsolute),
+		errors.Is(err, cardstore.ErrRefEscapes),
+		errors.Is(err, cardstore.ErrRefNotCard):
+		return &setProblem{
+			Code:    referenceOutsideStoreCode,
+			Message: fmt.Sprintf("card reference %q does not name a card inside %s", ref, dir),
+			Fix:     fix,
+		}
+	case errors.Is(err, os.ErrNotExist):
+		return &setProblem{
+			Code:    unresolvedCardCode,
+			Message: fmt.Sprintf("reference %q resolves to no card: searched %s", ref, dir),
+			Fix:     "check the card exists (james list), then run the command again",
+		}
+	default:
+		return &setProblem{
+			Code:    "unreadable_card",
+			Message: fmt.Sprintf("cannot read card %q under %s: %v", ref, dir, err),
+			Fix:     "check the card path and permissions, then run the command again",
+		}
+	}
 }
 
 // readCard refuses directories, symlinks and non-regular files: a set write

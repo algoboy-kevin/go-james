@@ -34,11 +34,17 @@ func observeWorkload(t *testing.T, assignment string) {
 	}
 }
 
+// setRef names a seeded card the way the verbs take it: a store-relative
+// reference, never the fixture's host path (R49/S14 §2).
+func setRef(path string) string { return "machines/" + filepath.Base(path) }
+
 // setDeclared runs one declared write through the front door and fails the
-// test unless the verb exits clean.
+// test unless the verb exits clean. The fixture's absolute card path is named
+// as the store-relative reference the verb accepts (R49/S14 §2): the CLI never
+// takes a host path.
 func setDeclared(t *testing.T, path, assignment string) {
 	t.Helper()
-	code, stdout, stderr := frontDoor(t, "set", path, assignment)
+	code, stdout, stderr := frontDoor(t, "set", setRef(path), assignment)
 	if code != cmd.ExitOK {
 		t.Fatalf("set %s: exit=%d stdout=%q stderr=%q", assignment, code, stdout, stderr)
 	}
@@ -135,7 +141,7 @@ func TestSetWritesOneDesiredBuildEntry(t *testing.T) {
 	// The bare member has no whole-map assignment: one invocation writes one
 	// entry, so a bare write is refused and writes nothing.
 	before := append([]byte(nil), raw...)
-	code, stdout, _ := frontDoor(t, "set", path, "desired_builds=v9", "--json")
+	code, stdout, _ := frontDoor(t, "set", setRef(path), "desired_builds=v9", "--json")
 	if code != cmd.ExitFindings || !bytes.Contains([]byte(stdout), []byte(`"workload_key_required"`)) {
 		t.Fatalf("bare desired_builds: exit=%d stdout=%q, want workload_key_required", code, stdout)
 	}
@@ -174,7 +180,7 @@ func TestWorkloadScalarAndCollectionCannotCoexist(t *testing.T) {
 			name:  "declared scalar then collection",
 			first: func(t *testing.T, path string) { setDeclared(t, path, "desired_build=v1") },
 			second: func(t *testing.T, path string) (int, string) {
-				code, stdout, _ := frontDoor(t, "set", path, "desired_builds.gms=v2", "--json")
+				code, stdout, _ := frontDoor(t, "set", setRef(path), "desired_builds.gms=v2", "--json")
 				return code, stdout
 			},
 		},
@@ -182,7 +188,7 @@ func TestWorkloadScalarAndCollectionCannotCoexist(t *testing.T) {
 			name:  "declared collection then scalar",
 			first: func(t *testing.T, path string) { setDeclared(t, path, "desired_builds.gms=v2") },
 			second: func(t *testing.T, path string) (int, string) {
-				code, stdout, _ := frontDoor(t, "set", path, "desired_build=v1", "--json")
+				code, stdout, _ := frontDoor(t, "set", setRef(path), "desired_build=v1", "--json")
 				return code, stdout
 			},
 		},
@@ -268,7 +274,7 @@ func TestWorkloadNameRulesAreEnforced(t *testing.T) {
 		{
 			name: "set",
 			run: func(t *testing.T, path string) (int, string) {
-				code, stdout, _ := frontDoor(t, "set", path, "desired_builds.GMS=v1", "--json")
+				code, stdout, _ := frontDoor(t, "set", setRef(path), "desired_builds.GMS=v1", "--json")
 				return code, stdout
 			},
 		},

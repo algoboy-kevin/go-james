@@ -7,7 +7,6 @@ package cmd
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -17,6 +16,7 @@ import (
 	"github.com/algoboy-kevin/go-james/internal/gates"
 	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/output"
+	cardstore "github.com/algoboy-kevin/go-james/internal/store"
 	"github.com/algoboy-kevin/go-james/internal/yamlio"
 )
 
@@ -281,9 +281,11 @@ func NewFileObserveSink() ObserveSink { return applyObserveToStore }
 
 // applyObserveToStore is the store-backed sink. Every refusal is a
 // refusalError, so the verb prints it as a finding (exit 1) instead of the
-// generic "cannot run" exit. The card is read twice on purpose: findCard
-// resolves the reference against the store listing, then the resolved path is
-// read again for the bytes that are rewritten, so a reference can never point
+// generic "cannot run" exit. The reference is resolved against the store root
+// (R49/S14 §2): an absolute path or a `..` segment is refused before the store
+// is listed, findCard resolves the remaining loose spellings against that
+// listing, and the resolved name is then proven to sit inside <root>/machines
+// before the bytes are read or rewritten, so a reference can never point
 // outside the machine directory.
 func applyObserveToStore(obs Observation) error {
 	root, err := resolveStore("")
@@ -292,6 +294,10 @@ func applyObserveToStore(obs Observation) error {
 			Code: "store_unusable", Message: "observe cannot find the store: " + err.Error(),
 			Fix: "set a home directory, then run the observe command again",
 		}
+	}
+	if err := cardstore.CheckRef(obs.Card); err != nil {
+		problem := cardRefProblem(root, obs.Card, err)
+		return &refusalError{Code: problem.Code, Message: problem.Message, Fix: problem.Fix}
 	}
 	cards, _, err := readStore(ReadDeps{Store: dirReadStore{root: root}})
 	if err != nil {
@@ -302,10 +308,17 @@ func applyObserveToStore(obs Observation) error {
 	}
 	item, found := findCard(cards, obs.Card)
 	if !found {
-		gate := gates.UnresolvedRefGate(obs.Card, "id", obs.Card)
-		return &refusalError{Code: gate.Code, Message: gate.Message, Fix: gate.Fix}
+		return &refusalError{
+			Code:    unresolvedCardCode,
+			Message: fmt.Sprintf("reference %q resolves to no card: searched %s", obs.Card, cardDir(root)),
+			Fix:     "check the card exists (james list), then run the observe command again",
+		}
 	}
-	path := filepath.Join(root, filepath.FromSlash(item.name))
+	path, err := cardstore.CardPath(root, item.name)
+	if err != nil {
+		problem := cardRefProblem(root, obs.Card, err)
+		return &refusalError{Code: problem.Code, Message: problem.Message, Fix: problem.Fix}
+	}
 	data, err := readCard(path)
 	if err != nil {
 		return &refusalError{

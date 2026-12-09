@@ -430,7 +430,9 @@ change_log: []
 // `set` and then a read verb over the bytes it wrote.
 func watchReadDeps(t *testing.T, card string) (ReadDeps, string) {
 	t.Helper()
-	root := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	root := filepath.Join(home, ".james")
 	dir := filepath.Join(root, "machines")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatalf("create store: %v", err)
