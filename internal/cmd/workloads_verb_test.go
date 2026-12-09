@@ -487,7 +487,10 @@ func TestCardWithNoWorkloadMembersMatchesV130(t *testing.T) {
 }
 
 // sameJSONMembers reports whether two envelopes carry the same payload members
-// in the same order.
+// in the same order. Exactly one additive member is permitted: R55/S18 §4 adds
+// a `cost` object to `show`, directly after cost_per_day. Every other member —
+// and any second new key — still fails, so the v1.3.0 claim that no workload
+// member appears or moves is intact.
 func sameJSONMembers(t *testing.T, want, got []byte) bool {
 	t.Helper()
 	wantFields, err := output.Fields(want)
@@ -498,11 +501,26 @@ func sameJSONMembers(t *testing.T, want, got []byte) bool {
 	if err != nil {
 		t.Fatalf("fields of the show envelope: %v", err)
 	}
-	if len(wantFields) != len(gotFields) {
+	filtered := make([]struct{ Name string }, 0, len(gotFields))
+	costAt, costPerDayAt := -1, -1
+	for i, field := range gotFields {
+		switch field.Name {
+		case "cost":
+			costAt = i
+			continue
+		case "cost_per_day":
+			costPerDayAt = i
+		}
+		filtered = append(filtered, struct{ Name string }{Name: field.Name})
+	}
+	if costAt != costPerDayAt+1 {
+		return false
+	}
+	if len(wantFields) != len(filtered) {
 		return false
 	}
 	for i := range wantFields {
-		if wantFields[i].Name != gotFields[i].Name {
+		if wantFields[i].Name != filtered[i].Name {
 			return false
 		}
 	}

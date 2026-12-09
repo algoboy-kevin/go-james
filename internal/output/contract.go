@@ -64,7 +64,7 @@ func Registry() Contract {
 			"requires_approval", "source", "summary",
 		}},
 		{Name: "set", Fields: []string{"card", "field", "value"}},
-		{Name: "show", Fields: []string{"card", "body", "section", "cost_per_day", "price_source", "findings", "derived"}},
+		{Name: "show", Fields: []string{"card", "body", "section", "cost_per_day", "cost", "price_source", "findings", "derived"}},
 		{Name: "ssh", Fields: []string{"argv", "host", "port", "user", "key_path"}},
 		{Name: "status", Fields: []string{
 			"total", "counts", "costs", "cost_total", "excluded_fixture", "stale", "mismatches",
