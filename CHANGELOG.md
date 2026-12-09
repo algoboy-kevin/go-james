@@ -22,8 +22,10 @@ folded from the planned v1.6.1 patch (R48-R50).
   unimplemented ones, and the actions each requires, from the tables the binary already holds.
 - **F26 / R55** (JMS-108) — `show --why` explains a day cost line by line (rate x time, amount, source)
   so the parts sum to the total and every `?` names the missing input.
-- **F27 / R56** (JMS-109) — `new` prints the exact provider command that would create a matching
-  instance, tagged with the card id, so running it and `sync` proposes adopting it into that card.
+- **F27 / R56 + R57** (JMS-109, JMS-113) — `new` prints the exact provider command that would create a
+  matching instance, tagged with the card id, so running it and `sync` proposes adopting it into that
+  card; `catalog set-image` records the image that command needs, with the source that established it,
+  because the image table ships empty and an AMI id is not something to seed.
 
 ### Fixes (planned, not landed)
 
@@ -53,8 +55,18 @@ tag was ever created for it.
   all regions **9.19 GB** (9,188,093,875 bytes), and the small query API needs SigV4. Not a card until
   someone designs the read; no R# is written for it.
 
-### Known issues at open
+### Known issues at cut
 
+- **`set --json` refuses a batch** (`set id a=1 b=2 --json` → usage error, nothing written). A batch
+  payload needs a `--json` command entry and goldens in `internal/output`, which is a contract change;
+  text carries the batch today.
+- **The write resolver accepts a card's display name while `findCard` does not**, so `set "<display name>"`
+  works and `show "<display name>"` does not. The two share four of five forms.
+- **No `DescribeImages` read exists.** The image table is operator-recorded (R57); `new` refuses rather
+  than guess, and `internal/awscli` builds no image argv.
+- **A fixture-backed `cost_delta` is now `?` and `--yes` is refused on it** (R50.2). Deliberate, but it is a
+  behaviour change on the apply path: a store leaning on a seeded region cannot apply a plan until a real
+  price is set.
 - Stderr fix lines stay generic (`run 'james --help'`) by R46.4, while the JSON envelope's fix is
   actionable. Unifying them would move the frozen human surface.
 - `RefusalForDenial`'s `bad_json` text is unreachable from the four billed legs (kept, unused).
