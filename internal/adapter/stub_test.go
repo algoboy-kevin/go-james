@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/algoboy-kevin/go-james/internal/adapter"
+	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/propose"
 )
 
@@ -86,6 +87,13 @@ func (s *stubProvider) Stop(opt adapter.Options) (adapter.Plan, error) {
 // Destroy is the additive contract method for the third-provider proof.
 func (s *stubProvider) Destroy(opt adapter.Options) (adapter.Plan, error) {
 	return s.plan(adapter.DestroyOp, opt)
+}
+
+// Provision is the additive rendering method (R58). The stub renders a
+// two-line provider-neutral fixture, which proves adding a provider needs no
+// change to the CLI's printing path.
+func (s *stubProvider) Provision(card model.Card, in adapter.ProvisionInput) (adapter.Provision, error) {
+	return adapter.Provision{Operation: in.Op, Command: "stub create " + card.ID}, nil
 }
 
 // plan applies the shared plan gate and counts the write only after the owner

@@ -9,12 +9,12 @@ import (
 	"testing"
 
 	"github.com/algoboy-kevin/go-james/internal/adapter"
+	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/propose"
 )
 
-// fake is a pure in-memory adapter. It implements the same four methods a
-// provider would, calls the same Validate gate first, and counts writes so a
-// test can prove that a refused plan gate performs no action.
+// fake is a pure in-memory adapter: the same four methods a provider would,
+// the same Validate gate first, and a write count a refusal can be proved on.
 type fake struct {
 	name   string
 	writes *int
@@ -333,4 +333,12 @@ func TestContractHasNoIOImports(t *testing.T) {
 			t.Errorf("adapter.go imports %s; the contract must stay free of I/O and cloud SDKs", path)
 		}
 	}
+}
+
+// Provision is the additive rendering method (R58). The fake renders a
+// provider-neutral fixture so the contract suite proves the method is part of
+// the interface every provider answers. It sits at the end of the file so the
+// evidence lines other requirements cite above it do not move.
+func (f *fake) Provision(card model.Card, in adapter.ProvisionInput) (adapter.Provision, error) {
+	return adapter.Provision{Operation: in.Op, Command: f.name + " create " + card.ID}, nil
 }
