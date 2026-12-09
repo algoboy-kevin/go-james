@@ -297,7 +297,7 @@ func TestCatalogApplyFillsDraftAndRefusesOverwrite(t *testing.T) {
 	if string(body) != "# owner note\n" {
 		t.Fatalf("apply lost the card body: %q", body)
 	}
-	if len(got.ChangeLog) != 1 || got.ChangeLog[0].Verb != "observe" || !strings.HasPrefix(got.ChangeLog[0].How, "catalog:t4g.small@") {
+	if len(got.ChangeLog) != 1 || got.ChangeLog[0].Verb != "observe" || got.ChangeLog[0].How != "james catalog show t4g.small" {
 		t.Fatalf("change log = %+v, want one catalog provenance entry", got.ChangeLog)
 	}
 
