@@ -63,73 +63,98 @@ func NewSetVerb() *cobra.Command {
 			return &verbError{name: setName, err: &exitStatus{code: ExitFindings}}
 		}
 
-		if len(args) != 2 {
-			return refuse("usage",
-				"set needs exactly one card and one <field>=<value> assignment",
-				"run 'james set <card> <field>=<value>'")
-		}
-		name, value, ok := splitAssignment(args[1])
-		if !ok {
-			// An empty value clears a watch member (R35.1): "watch.paths=" is
-			// a clearing write, not a malformed assignment. Every other field
-			// keeps the usage refusal, because `set` never took an empty value
-			// for a flat field.
-			if cleared, found := watchClear(args[1]); found {
-				name, value, ok = cleared, "", true
+		// refuseAll reports every refused assignment of a batch. One refusal
+		// keeps the single-problem shape (a script's existing parse does not
+		// change); several are named in one message and, on --json, carried
+		// as a findings list beside the first as `error`.
+		refuseAll := func(refusals []assignmentRefusal) error {
+			if len(refusals) == 1 {
+				return refuse(refusals[0].Code, refusals[0].Message, refusals[0].Fix)
 			}
-			// A keyed member takes the same clearing write (R38/S9 §4):
-			// "desired_builds.gms=" removes that one entry, and clearing the
-			// last entry drops the member. Without this the empty value would
-			// die in the usage refusal before assignDesiredBuild could run.
-			if cleared, found := keyedClear(args[1]); found {
-				name, value, ok = cleared, "", true
+			parts := make([]string, 0, len(refusals))
+			for _, r := range refusals {
+				parts = append(parts, r.Field+": "+r.Message)
 			}
-		}
-		if !ok {
-			return refuse("usage",
-				fmt.Sprintf("set needs a <field>=<value> assignment, got %q", args[1]),
-				"run 'james set <card> <field>=<value>'")
+			message := fmt.Sprintf("set refused all %d assignments: %s", len(refusals), strings.Join(parts, "; "))
+			fix := "fix every assignment named above, then run the batch again; no card was changed"
+			if !jsonFlag {
+				return &verbError{name: setName, err: &refusalError{Code: refusals[0].Code, Message: message, Fix: fix}}
+			}
+			findings := make([]output.Finding, 0, len(refusals))
+			for _, r := range refusals {
+				findings = append(findings, output.Finding{Code: r.Code, Message: r.Field + ": " + r.Message, Fix: r.Fix})
+			}
+			line, err := output.BuildEnvelope(setName, false,
+				output.Finding{Code: refusals[0].Code, Message: message, Fix: fix},
+				output.Field{Name: "findings", Value: findings})
+			if err != nil {
+				return &verbError{name: setName, err: err}
+			}
+			fmt.Fprintln(c.OutOrStdout(), string(line))
+			return &verbError{name: setName, err: &exitStatus{code: ExitFindings}}
 		}
 
-		// A derived watch value has no writer. The refusal happens before
-		// the card is read or any byte is written, and uses the same stable
-		// code as the older A5 derived fields (internal/fields).
+		if len(args) < 2 {
+			return refuse("usage",
+				"set needs one card and at least one <field>=<value> assignment",
+				"run 'james set <card> <field>=<value> [<field>=<value> ...]'")
+		}
+		// The --json surface is frozen to one assignment (card, field, value;
+		// internal/output's registry pins one payload shape per verb). A batch
+		// is refused on --json rather than silently reshaping v1, and nothing
+		// is written; the text surface applies the whole batch.
+		if jsonFlag && len(args) > 2 {
+			return refuse("usage",
+				"set --json reports one assignment: the v1 envelope is frozen to card, field and value",
+				"drop --json to apply the batch, or run one --json set call per field")
+		}
+		// R52/S16 §3: every assignment is parsed before any gate runs, so a
+		// malformed batch names the token that is malformed instead of
+		// applying the prefix. An empty value clears a watch member (R35.1)
+		// or one keyed entry (R38/S9 §4) and is the only accepted empty form;
+		// every other field keeps the usage refusal.
+		assignments := make([]assignment, 0, len(args)-1)
+		for _, arg := range args[1:] {
+			name, value, ok := splitAssignment(arg)
+			if !ok {
+				if cleared, found := watchClear(arg); found {
+					name, value, ok = cleared, "", true
+				}
+				if cleared, found := keyedClear(arg); found {
+					name, value, ok = cleared, "", true
+				}
+			}
+			if !ok {
+				return refuse("usage",
+					fmt.Sprintf("set needs a <field>=<value> assignment, got %q", arg),
+					"run 'james set <card> <field>=<value> [<field>=<value> ...]'")
+			}
+			assignments = append(assignments, assignment{Name: name, Value: value})
+		}
+
+		// Every field gate runs before the card is read, for the whole batch:
+		// an unknown, derived, scope or foreign field refuses the call and
+		// names each offending assignment. Nothing has been written.
 		ref := args[0]
-		if model.IsR22Derived(name) {
-			refusal := model.R22DerivedFinding(ref, name, name)
-			return refuse(refusal.Code, refusal.Message, refusal.Fix)
+		if refusals := gateAssignments(ref, assignments); len(refusals) != 0 {
+			return refuseAll(refusals)
 		}
 
-		// scope is creation-time only (v1.3.0 W-1, E-2): the block is written
-		// once by the verb that created the card and never rewritten, so every
-		// scope assignment is refused here — before the card is read, so the
-		// refusal cannot touch a byte. CheckWrite stays the ownership gate for
-		// every other name, including the unknown-field rule.
-		if name == "scope" || strings.HasPrefix(name, "scope.") {
-			return refuse(scopeImmutableCode,
-				fmt.Sprintf("%s is written once when the card is created and is immutable; a card's scope is never rewritten", name),
-				"create a new card with the account and region it lives in; fix a card once, at creation")
-		}
-
-		// The gate comes first: fields.CheckWrite is the single source of
-		// truth for ownership, and it supplies the exact retry command.
-		if finding, refused := fields.CheckWrite(fields.Set, name); refused {
-			return refuse(finding.Code, finding.Message, finding.Fix)
-		}
-
-		// R49/S14 §2: the reference resolves against the store root, so the
-		// same argv works from any working directory. The resolved path is
-		// proven to sit inside <root>/machines before either the read or the
-		// write, so the fix cannot widen what this verb may touch.
+		// R49/S14 §2 + R52/S16 §1: the reference resolves against the store
+		// root through the one resolver every verb uses, so the same argv
+		// works from any working directory and with an id, name, file name,
+		// stem or store-relative path. The resolved path is proven to sit
+		// inside <root>/machines before either the read or the write.
 		root, err := resolveStore("")
 		if err != nil {
 			return refuse("store_unusable", "set cannot find the store: "+err.Error(),
 				"set a home directory, then run 'james set <card> <field>=<value>' again")
 		}
-		path, problem := resolveWriteCardRef(root, ref)
+		resolved, problem := resolveWriteCard(root, ref)
 		if problem != nil {
 			return refuse(problem.Code, problem.Message, problem.Fix)
 		}
+		path := resolved.Path
 
 		data, err := readCard(path)
 		if err != nil {
@@ -149,12 +174,34 @@ func NewSetVerb() *cobra.Command {
 				fmt.Sprintf("%s: %s: %s", field, f.Message, path), f.Fix)
 		}
 
-		if err := assignDeclared(&card, name, value); err != nil {
-			return refuse(err.Code, err.Message, err.Fix)
+		// R52/S16 §3-4: every assignment is applied to an in-memory copy and
+		// every failing assignment is reported. Not one byte is written unless
+		// the whole batch applies, and the batch then becomes ONE write with
+		// ONE change-log entry naming every field.
+		draft := card
+		var problems []assignmentRefusal
+		for _, a := range assignments {
+			problem := assignDeclared(&draft, a.Name, a.Value)
+			if problem == nil {
+				continue
+			}
+			field := problem.Field
+			if field == "" {
+				field = a.Name
+			}
+			problems = append(problems, assignmentRefusal{
+				Field: field, Code: problem.Code, Message: problem.Message, Fix: problem.Fix,
+			})
 		}
-		card.ChangeLog = append(card.ChangeLog, model.Change{Field: name, Verb: string(fields.Set)})
+		if len(problems) != 0 {
+			return refuseAll(problems)
+		}
+		draft.ChangeLog = append(draft.ChangeLog, model.Change{
+			Field: assignmentFieldList(assignments),
+			Verb:  string(fields.Set),
+		})
 
-		front, err := yaml.Marshal(&card)
+		front, err := yaml.Marshal(&draft)
 		if err != nil {
 			return refuse("write_failed",
 				fmt.Sprintf("cannot render card %q: %v", ref, err),
@@ -171,15 +218,15 @@ func NewSetVerb() *cobra.Command {
 		if jsonFlag {
 			line, err := output.BuildEnvelope(setName, true, nil,
 				output.Field{Name: "card", Value: ref},
-				output.Field{Name: "field", Value: name},
-				output.Field{Name: "value", Value: value})
+				output.Field{Name: "field", Value: assignments[0].Name},
+				output.Field{Name: "value", Value: assignments[0].Value})
 			if err != nil {
 				return &verbError{name: setName, err: err}
 			}
 			fmt.Fprintln(c.OutOrStdout(), string(line))
 			return nil
 		}
-		fmt.Fprintf(c.OutOrStdout(), "set: %s %s=%s\n", ref, name, value)
+		fmt.Fprintf(c.OutOrStdout(), "set: %s %s\n", ref, assignmentList(assignments))
 		return nil
 	}
 	return cmd
@@ -195,7 +242,11 @@ func splitAssignment(arg string) (name, value string, ok bool) {
 }
 
 // setProblem is a refusal produced while applying a value or writing a card.
+// Field names the assignment the refusal belongs to; it is empty when the
+// problem is not about one field (a store or reference problem), which is why
+// the caller falls back to the assignment it was applying.
 type setProblem struct {
+	Field   string
 	Code    string
 	Message string
 	Fix     string
@@ -524,29 +575,6 @@ const unresolvedCardCode = string(gates.UnresolvedRef)
 
 // cardDir is the one directory a card reference may name.
 func cardDir(root string) string { return filepath.Join(root, ids.MachinesDir) }
-
-// resolveWriteCardRef turns a user-typed reference into the absolute card path a
-// write verb may touch (R49/S14 §2). It is the write-side counterpart of
-// findCard: same store root, same machines/ rule, and a refusal that names the
-// reference exactly as typed and the directory that was searched.
-func resolveWriteCardRef(root, ref string) (string, *setProblem) {
-	path, err := cardstore.CardPath(root, ref)
-	if err != nil {
-		return "", cardRefProblem(root, ref, err)
-	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return "", cardRefProblem(root, ref, err)
-	}
-	if !info.Mode().IsRegular() {
-		return "", &setProblem{
-			Code:    "unreadable_card",
-			Message: fmt.Sprintf("card %q under %s is not a regular file (symlinks are refused)", ref, cardDir(root)),
-			Fix:     "replace it with a regular card file, then run the command again",
-		}
-	}
-	return path, nil
-}
 
 // cardRefProblem maps a reference failure onto the one refusal both write verbs
 // print: the reference as typed, the store directory searched, and one stable

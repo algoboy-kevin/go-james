@@ -2,6 +2,11 @@
 // observe verb to the pure evidence resolver and the single-writer ownership
 // table. The command does no file, cloud or clock I/O of its own: every gate
 // runs before the injected sink is reached, so a refusal cannot write.
+//
+// R52/S16 §3-5 extends one observation to a batch: several field=value
+// assignments share the call's one --how, every gate runs over the whole
+// batch, and the sink is called once with the batch so the write is one card
+// write with one change-log entry.
 package cmd
 
 import (
@@ -16,7 +21,6 @@ import (
 	"github.com/algoboy-kevin/go-james/internal/gates"
 	"github.com/algoboy-kevin/go-james/internal/model"
 	"github.com/algoboy-kevin/go-james/internal/output"
-	cardstore "github.com/algoboy-kevin/go-james/internal/store"
 	"github.com/algoboy-kevin/go-james/internal/yamlio"
 )
 
@@ -24,7 +28,7 @@ const observeName = "observe"
 
 // observeUsage is the retry text for argument-level refusals. Field-level
 // refusals use fields.RetryCommand instead, so ownership text has one source.
-const observeUsage = `james observe <card> <field>=<value> --how "<command you ran or API you read>"`
+const observeUsage = `james observe <card> <field>=<value> [<field>=<value> ...] --how "<command you ran or API you read>"`
 
 // Observation is one gated observation handed to the write boundary.
 type Observation struct {
@@ -34,9 +38,11 @@ type Observation struct {
 	How   string
 }
 
-// ObserveSink is the write boundary. It is called at most once and only after
-// every gate passes; a refusal never reaches it.
-type ObserveSink func(Observation) error
+// ObserveSink is the write boundary. It receives the whole batch and is called
+// at most once, only after every gate passes; a refusal never reaches it. A
+// batch-shape sink (not one call per observation) is what makes the apply one
+// write and one change-log entry (S16 §4).
+type ObserveSink func([]Observation) error
 
 // Gate runs every rule that must pass before an observation may be written.
 // It calls gates.ResolveEvidence for --how and internal/fields for ownership,
@@ -67,31 +73,92 @@ func Gate(obs Observation) []model.Finding {
 	return out
 }
 
+// GateAll gates every observation of a batch and returns every refusal, in
+// batch order. A finding that is the same for every assignment (a missing or
+// guessed --how is one fact about the call, not N facts) is reported once.
+func GateAll(batch []Observation) []model.Finding {
+	var out []model.Finding
+	seen := make(map[string]bool, len(batch))
+	for _, obs := range batch {
+		for _, finding := range Gate(obs) {
+			key := finding.Code + "\x00" + finding.Field + "\x00" + finding.Message
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, finding)
+		}
+	}
+	return out
+}
+
 // Apply gates one observation and, only when every gate passes, writes the
 // single observed field and appends one change-log entry. It never touches a
 // declared or derived field, and on refusal it leaves the card byte-for-byte
 // unchanged. Card and Change are the pure model types: no clock is read.
 func Apply(card *model.Card, obs Observation) []model.Finding {
-	if card == nil {
+	return ApplyAll(card, []Observation{obs})
+}
+
+// ApplyAll applies a whole observation batch all-or-nothing (R52/S16 §3-4).
+// Every gate runs first; the fields are then written to a draft copy of the
+// card, and only when every assignment applies does the draft replace the
+// card, with ONE change-log entry naming every observed field. A refusal
+// names the offending field and leaves the card untouched.
+func ApplyAll(card *model.Card, batch []Observation) []model.Finding {
+	if card == nil || len(batch) == 0 {
 		return []model.Finding{{
-			Code: "no_card", Severity: model.SeverityError, Card: obs.Card,
+			Code: "no_card", Severity: model.SeverityError, Card: observationCard(batch),
 			Field: "card", Message: "observe needs a card to update", Fix: observeUsage,
 		}}
 	}
-	findings := Gate(obs)
-	if len(findings) != 0 {
+	if findings := GateAll(batch); len(findings) != 0 {
 		return findings
 	}
-	if finding, refused := workloadConflict(card, obs); refused {
-		return []model.Finding{finding}
+	// The draft copies the one slice setObserved mutates, so a conflict found
+	// midway through the batch cannot leave a half-applied card behind.
+	draft := *card
+	draft.Observed.Workloads = append([]model.Workload(nil), card.Observed.Workloads...)
+	draft.ChangeLog = append([]model.Change(nil), card.ChangeLog...)
+
+	var refusals []model.Finding
+	for _, obs := range batch {
+		if finding, refused := workloadConflict(&draft, obs); refused {
+			refusals = append(refusals, finding)
+			continue
+		}
+		setObserved(&draft, obs.Field, obs.Value)
 	}
-	setObserved(card, obs.Field, obs.Value)
-	card.ChangeLog = append(card.ChangeLog, model.Change{
-		Field: obs.Field,
+	if len(refusals) != 0 {
+		return refusals
+	}
+	draft.ChangeLog = append(draft.ChangeLog, model.Change{
+		Field: observationFieldList(batch),
 		Verb:  string(fields.Observe),
-		How:   obs.How,
+		How:   batch[0].How,
 	})
+	*card = draft
 	return nil
+}
+
+// observationCard is the card reference a batch carries, for a refusal that
+// has no single assignment to name.
+func observationCard(batch []Observation) string {
+	if len(batch) == 0 {
+		return ""
+	}
+	return batch[0].Card
+}
+
+// observationFieldList is the change-log `field` of one observation batch:
+// every observed field, once, in the order it was written (the same rule
+// assignmentFieldList applies to a set batch).
+func observationFieldList(batch []Observation) string {
+	names := make([]string, 0, len(batch))
+	for _, obs := range batch {
+		names = append(names, obs.Field)
+	}
+	return joinFieldNames(names)
 }
 
 // workloadConflict refuses an observation that would leave the card carrying
@@ -166,7 +233,7 @@ func setWorkload(card *model.Card, key, value string) {
 func NewObserveVerb(sink ObserveSink) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           observeName,
-		Short:         "record one observed field with a --how source",
+		Short:         "record observed fields with one --how source",
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}
@@ -219,34 +286,47 @@ func NewObserveVerb(sink ObserveSink) *cobra.Command {
 			return &verbError{name: observeName, err: &exitStatus{code: ExitFindings}}
 		}
 
+		// The --json success envelope is frozen to one observation (card,
+		// field, how; internal/output's registry pins one payload shape per
+		// verb). A batch is refused on --json rather than silently reshaping
+		// v1, and nothing is written; the text surface applies the batch.
+		if jsonFlag && len(args) > 2 {
+			return refuse("usage",
+				"observe --json reports one observation: the v1 envelope is frozen to card, field and how",
+				"drop --json to apply the batch, or run one --json observe call per field")
+		}
 		switch {
 		case len(args) == 0:
-			return refuse("no_card", "observe needs a card path", observeUsage)
+			return refuse("no_card", "observe needs a card reference", observeUsage)
 		case len(args) == 1:
 			return refuse("no_assignment", "observe needs a field=value assignment", observeUsage)
-		case len(args) > 2:
-			return refuse("too_many_args", "observe takes one card and one field=value", observeUsage)
 		}
-		eq := strings.IndexByte(args[1], '=')
-		if eq <= 0 {
-			return refuse("bad_assignment", `observe needs field=value, got "`+args[1]+`"`, observeUsage)
+		// R52/S16 §3/§5: one shared --how covers the whole batch. Every
+		// assignment is parsed before any gate runs, so a malformed token
+		// names itself; an empty value stays legal (it clears a workload
+		// entry, R38/S9 §4).
+		batch := make([]Observation, 0, len(args)-1)
+		for _, arg := range args[1:] {
+			eq := strings.IndexByte(arg, '=')
+			if eq <= 0 {
+				return refuse("bad_assignment", `observe needs field=value, got "`+arg+`"`, observeUsage)
+			}
+			batch = append(batch, Observation{
+				Card:  args[0],
+				Field: arg[:eq],
+				Value: arg[eq+1:],
+				How:   how,
+			})
 		}
-
-		obs := Observation{
-			Card:  args[0],
-			Field: args[1][:eq],
-			Value: args[1][eq+1:],
-			How:   how,
-		}
-		if findings := Gate(obs); len(findings) != 0 {
+		if findings := GateAll(batch); len(findings) != 0 {
 			return refuseFindings(findings)
 		}
-		// Every gate passed: the sink is the only write and it runs once.
-		// A sink refusal is a finding, so text and --json both take the
-		// same refusal path as a gate failure instead of the generic
-		// "cannot run" exit a bare error would produce.
+		// Every gate passed: the sink is the only write and it runs once for
+		// the whole batch. A sink refusal is a finding, so text and --json
+		// both take the same refusal path as a gate failure instead of the
+		// generic "cannot run" exit a bare error would produce.
 		if sink != nil {
-			if err := sink(obs); err != nil {
+			if err := sink(batch); err != nil {
 				var refusal *refusalError
 				if errors.As(err, &refusal) {
 					return refuse(refusal.Code, refusal.Message, refusal.Fix)
@@ -255,39 +335,48 @@ func NewObserveVerb(sink ObserveSink) *cobra.Command {
 			}
 		}
 		if jsonFlag {
+			// One observation only (a batch was refused above), so the frozen
+			// card/field/how envelope is emitted exactly as v1 pins it.
 			line, err := output.BuildEnvelope(observeName, true, nil,
-				output.Field{Name: "card", Value: obs.Card},
-				output.Field{Name: "field", Value: obs.Field},
-				output.Field{Name: "how", Value: obs.How})
+				output.Field{Name: "card", Value: batch[0].Card},
+				output.Field{Name: "field", Value: batch[0].Field},
+				output.Field{Name: "how", Value: batch[0].How})
 			if err != nil {
 				return &verbError{name: observeName, err: err}
 			}
 			fmt.Fprintln(c.OutOrStdout(), string(line))
 			return nil
 		}
-		fmt.Fprintf(c.OutOrStdout(), "observe: %s %s=%s\n", obs.Card, obs.Field, obs.Value)
+		applied := make([]assignment, 0, len(batch))
+		for _, obs := range batch {
+			applied = append(applied, assignment{Name: obs.Field, Value: obs.Value})
+		}
+		fmt.Fprintf(c.OutOrStdout(), "observe: %s %s\n", batch[0].Card, assignmentList(applied))
 		return nil
 	}
 	return cmd
 }
 
 // NewFileObserveSink returns the real observe write boundary: it resolves the
-// card through the same read-store/findCard path `show` uses, decodes it with
-// yamlio, applies the observation and publishes the mutated card through the
-// same writeCard writer `set` uses. The Markdown body is carried over
-// byte-for-byte. It is the boundary root registers; a gate refusal never
+// card through the one resolver every verb uses (R52/S16 §1), decodes it with
+// yamlio, applies the whole batch atomically and publishes the mutated card
+// through the same writeCard writer `set` uses. The Markdown body is carried
+// over byte-for-byte. It is the boundary root registers; a gate refusal never
 // reaches it.
 func NewFileObserveSink() ObserveSink { return applyObserveToStore }
 
 // applyObserveToStore is the store-backed sink. Every refusal is a
 // refusalError, so the verb prints it as a finding (exit 1) instead of the
-// generic "cannot run" exit. The reference is resolved against the store root
-// (R49/S14 §2): an absolute path or a `..` segment is refused before the store
-// is listed, findCard resolves the remaining loose spellings against that
-// listing, and the resolved name is then proven to sit inside <root>/machines
-// before the bytes are read or rewritten, so a reference can never point
-// outside the machine directory.
-func applyObserveToStore(obs Observation) error {
+// generic "cannot run" exit. A reference that leaves the store is refused
+// before the store is listed, the reference is then resolved by the shared
+// resolver against that listing, and the resolved name is proven to sit inside
+// <root>/machines before the bytes are read or rewritten.
+func applyObserveToStore(batch []Observation) error {
+	if len(batch) == 0 {
+		return &refusalError{
+			Code: "no_card", Message: "observe needs a card to update", Fix: observeUsage,
+		}
+	}
 	root, err := resolveStore("")
 	if err != nil {
 		return &refusalError{
@@ -295,31 +384,11 @@ func applyObserveToStore(obs Observation) error {
 			Fix: "set a home directory, then run the observe command again",
 		}
 	}
-	if err := cardstore.CheckRef(obs.Card); err != nil {
-		problem := cardRefProblem(root, obs.Card, err)
+	resolved, problem := resolveWriteCard(root, batch[0].Card)
+	if problem != nil {
 		return &refusalError{Code: problem.Code, Message: problem.Message, Fix: problem.Fix}
 	}
-	cards, _, err := readStore(ReadDeps{Store: dirReadStore{root: root}})
-	if err != nil {
-		return &refusalError{
-			Code: "store_unusable", Message: "observe cannot read the store: " + err.Error(),
-			Fix: "run 'james init' first, or make the ~/.james store readable, then observe again",
-		}
-	}
-	item, found := findCard(cards, obs.Card)
-	if !found {
-		return &refusalError{
-			Code:    unresolvedCardCode,
-			Message: fmt.Sprintf("reference %q resolves to no card: searched %s", obs.Card, cardDir(root)),
-			Fix:     "check the card exists (james list), then run the observe command again",
-		}
-	}
-	path, err := cardstore.CardPath(root, item.name)
-	if err != nil {
-		problem := cardRefProblem(root, obs.Card, err)
-		return &refusalError{Code: problem.Code, Message: problem.Message, Fix: problem.Fix}
-	}
-	data, err := readCard(path)
+	data, err := readCard(resolved.Path)
 	if err != nil {
 		return &refusalError{
 			Code: "unreadable_card", Message: err.Error(),
@@ -328,14 +397,14 @@ func applyObserveToStore(obs Observation) error {
 	}
 
 	var card model.Card
-	body, strict := yamlio.Decode(item.name, data, &card)
+	body, strict := yamlio.Decode(resolved.Name, data, &card)
 	if len(strict) != 0 {
 		f := strict[0]
 		return &refusalError{Code: "invalid_card", Message: f.Message, Fix: f.Fix}
 	}
 	// Gate once more at the write boundary: the verb gates before calling the
-	// sink, and the sink refuses to persist a card Apply rejected.
-	if findings := Apply(&card, obs); len(findings) != 0 {
+	// sink, and the sink refuses to persist a card ApplyAll rejected.
+	if findings := ApplyAll(&card, batch); len(findings) != 0 {
 		f := findings[0]
 		return &refusalError{Code: f.Code, Message: f.Message, Fix: f.Fix}
 	}
@@ -343,7 +412,7 @@ func applyObserveToStore(obs Observation) error {
 	front, err := yaml.Marshal(&card)
 	if err != nil {
 		return &refusalError{
-			Code: "write_failed", Message: fmt.Sprintf("cannot render card %q: %v", path, err),
+			Code: "write_failed", Message: fmt.Sprintf("cannot render card %q: %v", resolved.Path, err),
 			Fix: "fix the card content and run the observe command again",
 		}
 	}
@@ -352,7 +421,7 @@ func applyObserveToStore(obs Observation) error {
 	updated = append(updated, front...)
 	updated = append(updated, "---\n"...)
 	updated = append(updated, body...)
-	if err := writeCard(path, updated); err != nil {
+	if err := writeCard(resolved.Path, updated); err != nil {
 		return &refusalError{
 			Code: "write_failed", Message: err.Error(),
 			Fix: "check the card directory is writable and run the observe command again",
