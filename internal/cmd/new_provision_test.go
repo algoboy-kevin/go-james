@@ -30,7 +30,7 @@ func TestNewPrintsTheProvisioningCommand(t *testing.T) {
 	declareImages(t, store, provisionImages)
 
 	stdout, _, err, plans := runNew(t, store,
-		"--adapter", "aws", "--region", "us-east-1", "--spec", "t4g.small",
+		"--adapter", "aws", "--region", "us-east-1", "--spec", "t4g.small", "--provider-key", "web-1",
 		"--key-pointer", "~/.ssh/web-1.pem",
 		"--storage-gb", "20", "--volume-type", "gp3",
 		"prod web")
@@ -210,7 +210,7 @@ func TestNewRunsNoProviderCommand(t *testing.T) {
 	t.Setenv("PATH", binDir)
 
 	stdout, _, err, _ := runNew(t, store,
-		"--adapter", "aws", "--region", "us-east-1", "--spec", "t4g.small",
+		"--adapter", "aws", "--region", "us-east-1", "--spec", "t4g.small", "--provider-key", "web-1",
 		"--key-pointer", "keys/web-1.pem", "no spawn")
 	if err != nil {
 		t.Fatalf("new: %v", err)

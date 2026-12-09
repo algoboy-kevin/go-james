@@ -43,7 +43,7 @@ func TestR57SetImageUnblocksThePrintedCommand(t *testing.T) {
 
 	// After: the same card shape prints the command with that image.
 	stdout, _, err, _ := runNew(t, store,
-		"--adapter", "aws", "--region", "us-east-1", "--spec", "t4g.micro",
+		"--adapter", "aws", "--region", "us-east-1", "--spec", "t4g.micro", "--provider-key", "web-1",
 		"--key-pointer", "~/.ssh/web-1.pem", "unblocked")
 	if err != nil {
 		t.Fatalf("new after set-image: %v", err)
