@@ -1,6 +1,6 @@
 id: "R39"
 title: "a plan refuses a card with no provider_id"
-statement: "When a billed lifecycle verb is planned for a card whose `observed.provider_id` is empty, the system shall refuse with the stable code `PLAN.NO_PROVIDER_ID`, shall mint no plan id, and shall name the verbs that bind a machine (`adopt`, `set <card> provider_id=…`)."
+statement: "When a billed lifecycle verb is planned for a card whose `observed.provider_id` is empty, the system shall refuse with the stable code `PLAN.NO_PROVIDER_ID`, shall mint no plan id, and shall name the ways to bind a machine (`adopt`, or `observe <card> provider_id=<id> --how …`, which is the only writer of that field)."
 rationale: "go-james#115: `planFor` passes an empty provider_id into `adapter.BuildPlan`, which then resolves an instance from DescribeInstances and presents it as the target. On the shipped v1.4.0 a `james new` draft was bound to another card's host (i-080a2beab250eb953) and its declared size was rewritten. JMS-75 fixed the has-id path; this is the has-none path it left open. A plan is a billing contract, so a target it cannot prove must be a refusal, not a guess."
 priority: must
 phase: "1.5.0"
@@ -18,7 +18,7 @@ criteria:
     state: not_run
     evidence_level: none
   - id: "R39.3"
-    text: "the refusal's fix line names `adopt` and `set <card> provider_id=…`, so the operator is not left to guess how to bind a machine"
+    text: "the refusal's fix line names `adopt` and `observe … provider_id=…` and never `set`, which refuses observed fields, so the operator is not sent to a dead end"
     state: not_run
     evidence_level: none
 body: |
@@ -26,7 +26,7 @@ body: |
 
   A card from `james new` (no `observed.provider_id`) plans nothing: non-zero exit, code
   `PLAN.NO_PROVIDER_ID`, no plan id in text or `--json`. A card that observed its instance plans
-  exactly as v1.4.0 did. The refusal's fix line points at `adopt` and `set provider_id=…`.
+  exactly as v1.4.0 did. The refusal's fix line points at `adopt` and `observe provider_id=…` — never `set`, which refuses observed fields.
 
   ## Why a refusal and not a smarter match
 

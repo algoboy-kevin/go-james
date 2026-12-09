@@ -364,7 +364,7 @@ func planFor(op string, p *prepared, _ actionFlags) (adapter.Plan, error) {
 	if strings.TrimSpace(p.card.Observed.ProviderID) == "" {
 		return adapter.Plan{}, refuseText(NoProviderIDCode, "observed.provider_id",
 			fmt.Sprintf("card %q has no observed.provider_id, so a %s plan cannot name its instance", p.name, op),
-			fmt.Sprintf("run 'james adopt' to bind the card to its instance, or 'james set %s provider_id=<id>'", p.name))
+			fmt.Sprintf("run 'james adopt' to bind the card to its instance, or 'james observe %s provider_id=<id> --how \"<command you ran>\"' (provider_id is observed-only: set refuses it)", p.name))
 	}
 	id := p.card.ID
 	if strings.TrimSpace(id) == "" {

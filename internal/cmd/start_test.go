@@ -982,8 +982,11 @@ func TestBilledVerbsRefuseNoProviderIDNoPlan(t *testing.T) {
 			if !strings.Contains(refusal.refusal.Fix, "james adopt") {
 				t.Errorf("fix = %q; want it to name james adopt", refusal.refusal.Fix)
 			}
-			if !strings.Contains(refusal.refusal.Fix, "james set "+fx.name) {
-				t.Errorf("fix = %q; want it to name 'james set %s'", refusal.refusal.Fix, fx.name)
+			if !strings.Contains(refusal.refusal.Fix, "james observe "+fx.name) {
+				t.Errorf("fix = %q; want it to name 'james observe %s provider_id=…' (set refuses that field)", refusal.refusal.Fix, fx.name)
+			}
+			if strings.Contains(refusal.refusal.Fix, "james set ") {
+				t.Errorf("fix = %q; must not send the operator to `james set`, which refuses observed fields", refusal.refusal.Fix)
 			}
 			if len(sink.Calls) != 0 {
 				t.Errorf("a refused plan wrote %d time(s); want 0", len(sink.Calls))
