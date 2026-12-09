@@ -11,18 +11,18 @@ blocked: false
 criteria:
   - id: "R62.1"
     text: "a single predicate decides staleness and the four verbs report it through that predicate"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"if got.Stale != tc.wantStale || got.Reason != tc.wantWhy {" -- internal/status/staleness_test.go:48'
     evidence_level: unit
   - id: "R62.2"
     text: "a table test over draft-never-observed, draft-observed, bound-never-observed, bound-stale and bound-fresh asserts all four verbs agree on every row"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"if verdicts[verb] != tc.wantStale {" -- internal/cmd/staleness_verbs_test.go:259'
     evidence_level: unit
   - id: "R62.3"
     text: "`doctor` raises no `stale` finding for a card with no provider id"
-    state: not_run
-    evidence: ""
+    state: passed
+    evidence: '"t.Fatal("doctor raised a stale finding for a card with no observed.provider_id")" -- internal/cmd/staleness_verbs_test.go:202'
     evidence_level: unit
 body: |
   ## Statement
