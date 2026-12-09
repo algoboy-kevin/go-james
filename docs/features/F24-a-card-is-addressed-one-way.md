@@ -2,7 +2,7 @@
 id: "F24"
 title: "A card is addressed one way"
 layer: "cli"
-state: planned
+state: shipped
 needs: []
 optional_needs: []
 specs: ["S16"]

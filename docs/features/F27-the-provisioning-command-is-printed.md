@@ -2,7 +2,7 @@
 id: "F27"
 title: "The provisioning command is printed"
 layer: "adapter"
-state: planned
+state: shipped
 needs: []
 optional_needs: []
 specs: ["S19"]

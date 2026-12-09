@@ -2,7 +2,7 @@
 id: "F20"
 title: "Declared disk is one fact in every view"
 layer: "status"
-state: planned
+state: shipped
 needs: []
 optional_needs: []
 specs: ["S14"]

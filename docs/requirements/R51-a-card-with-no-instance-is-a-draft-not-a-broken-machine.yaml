@@ -4,7 +4,7 @@ statement: "While a card has no `observed.provider_id`, the system shall report 
 rationale: "A card straight out of `new` on v1.6.0 answers `stale=true`, `liveness: UNKNOWN`, `freshness: UNKNOWN`, `services: UNKNOWN` and three `watch_not_configured` findings, and `james next` sends the operator to write an observation for a machine that does not exist. That is noise that reads as breakage, and it buries the one true next step: launch the machine, or bind the existing one."
 priority: must
 phase: "1.7.0"
-state: approved
+state: done
 features: ["F23"]
 needs: []
 blocked: false

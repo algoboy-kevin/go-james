@@ -4,7 +4,7 @@ statement: "When the operator asks about an adapter, the system shall print the 
 rationale: "`james adapters aws` on v1.6.0 ignores its argument and prints `aws: --account --region --how --plan --yes` - flags, not capabilities. Answering does james support create, and what would it need required grepping `RunInstances` across the source, although both facts are already tables in the binary (`gates.UnimplementedVerbs()`, the S10 permission table)."
 priority: should
 phase: "1.7.0"
-state: approved
+state: done
 features: ["F25"]
 needs: []
 blocked: false

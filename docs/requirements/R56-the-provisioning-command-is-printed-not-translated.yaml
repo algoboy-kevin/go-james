@@ -4,7 +4,7 @@ statement: "When the operator scaffolds a card, the system shall print the exact
 rationale: "The handoff from a draft card to a real machine is a translation exercise: the operator turns card fields into a console form by hand, and nothing connects the instance that comes back to the card that asked for it. Printing the command costs no new IAM action and no provider write, and it validates the parameter set before james ever runs a billed create - which is the scoped-down alternative to #117."
 priority: should
 phase: "1.7.0"
-state: approved
+state: done
 features: ["F27"]
 needs: []
 blocked: false

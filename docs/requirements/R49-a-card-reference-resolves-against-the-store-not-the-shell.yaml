@@ -4,7 +4,7 @@ statement: "When a verb takes a card reference, the system shall resolve it agai
 rationale: "Verified on released v1.6.0: `james set machines/<id>.yaml storage_gb=10` answers `lstat machines/<id>.yaml: no such file or directory` unless the shell is standing in `~/.james`; `observe` behaves the same. Every other verb resolves that reference against the store. A write verb whose meaning depends on `$PWD` teaches a false rule, and the failure names a bare `lstat` instead of the reference the user typed."
 priority: must
 phase: "1.7.0"
-state: approved
+state: done
 features: ["F21"]
 needs: []
 blocked: false

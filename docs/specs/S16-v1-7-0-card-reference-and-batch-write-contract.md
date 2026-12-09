@@ -2,7 +2,7 @@
 id: S16
 title: "v1.7.0 card reference and batch write contract"
 summary: "One resolver for every verb; `set`/`observe` take a batch of assignments and apply it all-or-nothing."
-state: approved
+state: implemented
 requirements: ["R52"]
 needs: ["S14"]
 paths: ["internal/cmd", "internal/store"]

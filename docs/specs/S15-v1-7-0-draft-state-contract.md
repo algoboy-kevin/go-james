@@ -2,7 +2,7 @@
 id: S15
 title: "v1.7.0 draft state contract"
 summary: "A card with no observed provider id is state draft; instance-derived judgements are withheld until one binds."
-state: approved
+state: implemented
 requirements: ["R51"]
 needs: []
 paths: ["internal/model", "internal/status", "internal/schema"]

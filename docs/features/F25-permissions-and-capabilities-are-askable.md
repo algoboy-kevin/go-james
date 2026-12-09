@@ -2,7 +2,7 @@
 id: "F25"
 title: "Permissions and capabilities are askable"
 layer: "actions"
-state: planned
+state: shipped
 needs: []
 optional_needs: []
 specs: ["S17"]

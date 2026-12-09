@@ -2,7 +2,7 @@
 id: "F26"
 title: "A cost can be audited"
 layer: "status"
-state: planned
+state: shipped
 needs: []
 optional_needs: []
 specs: ["S18"]

@@ -4,7 +4,7 @@ statement: "When a rendered cost, a cost delta or a fleet total depends on a cat
 rationale: "The embedded seed is partly calibrated and nothing marks which rows are which: t4g.micro in us-east-1 seeds 0.0136/h against a real on-demand 0.0084/h (+62%), while gp3 seeds 0.0800/GB-month exactly. So a seeded day cost can be 60% high and render identically to a probed one. `catalog show` prints the source line, but `list`, `show`, `status` and the plan's cost delta render the amount with no provenance at all. Owner ruling 2026-12-09: keep the estimate and label it - a `?` would reuse the words for no-price-in-catalog for a different state and would remove the estimate exactly when a launch decision is made - but a fixture must never gate money, must not be summed into fleet totals silently, and must name the command that fixes it."
 priority: must
 phase: "1.7.0"
-state: approved
+state: done
 features: ["F22"]
 needs: []
 blocked: false

@@ -2,7 +2,7 @@
 id: S17
 title: "v1.7.0 preflight and adapter surface contract"
 summary: "`james preflight <card>` exposes the S10 probe table before any plan; `james adapters <name>` exposes the capability and action tables."
-state: approved
+state: implemented
 requirements: ["R53", "R54"]
 needs: ["S10"]
 paths: ["internal/gates", "internal/cmd", "internal/adapter"]

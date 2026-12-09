@@ -4,7 +4,7 @@ statement: "When a verb takes a card reference, the system shall accept the card
 rationale: "Filling one card on v1.6.0 took seven invocations (`purpose`, `keep`, `key_pointer`, `login_user`, `port`, `storage_gb`, `volume_type`), each spelling a path the read verbs would have accepted as an id. A batch that half-applies is worse than none, so the write is atomic: any unknown field refuses the whole call. v1.6.1 fixes only the working-directory half (R49); the addresses and the batch are new behaviour and belong here."
 priority: must
 phase: "1.7.0"
-state: approved
+state: done
 features: ["F24"]
 needs: []
 blocked: false

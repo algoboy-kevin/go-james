@@ -4,7 +4,7 @@ statement: "When the operator asks why a card costs what it costs, the system sh
 rationale: "`cost/day: 0.29` is correct and opaque: it is 0.0108/h x 24 plus 10 GB x 0.096/GB-month / 30, and nothing in v1.6.0 says so. An operator who cannot audit a number cannot trust the number, and the same figure is the one that decides keep or destroy."
 priority: should
 phase: "1.7.0"
-state: approved
+state: done
 features: ["F26"]
 needs: []
 blocked: false

@@ -2,7 +2,7 @@
 id: S14
 title: "v1.7.0 correctness contracts"
 summary: "Three small contracts: declared disk in every view, card references resolved against the store, and a rendered price carrying its source."
-state: approved
+state: implemented
 requirements: ["R48", "R49", "R50"]
 needs: []
 paths: ["internal/cmd", "internal/status", "internal/catalog"]

@@ -2,7 +2,7 @@
 id: S19
 title: "v1.7.0 printed provisioning command contract"
 summary: "A draft card yields the exact provider command that would create a matching instance, with the card id in its tags."
-state: approved
+state: implemented
 requirements: ["R56", "R57"]
 needs: ["S11"]
 paths: ["internal/cmd/new.go", "internal/adapter"]

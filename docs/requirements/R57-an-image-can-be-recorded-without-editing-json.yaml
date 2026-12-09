@@ -4,7 +4,7 @@ statement: "When the operator knows the image id a draft card should launch, the
 rationale: "R56 prints the exact run-instances command, but its image table ships empty and no verb writes it - verified on a cold store: `james new` answers `missing: image for aws/us-east-1/arm64 / supply: add {\"images\":{\"aws/us-east-1/arm64\":\"ami-...\"}} to the store's images.json`. That leaves the release's headline capability inert until an operator edits JSON by hand, which is the translation exercise R56 exists to end. Seeding real AMI ids is not an option: they change per release, and a stale fixture presented as an image is the same class of claim R50 forbids for prices. The operator supplies it once, with the source that established it - mirroring `catalog set-price`."
 priority: must
 phase: "1.7.0"
-state: approved
+state: done
 features: ["F27"]
 needs: ["R56"]
 blocked: false

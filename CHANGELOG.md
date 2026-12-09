@@ -4,7 +4,7 @@ All notable changes to `go-james`. Versions follow semantic versioning; the
 version a binary reports comes from the build (`-ldflags -X` or the module
 version), never from a constant in the source.
 
-## v1.7.0 — features (unreleased)
+## v1.7.0 — features (2026-12-09)
 
 Opened 2026-12-09 from go-james#133. Test for the whole release: a cold run - empty store, no console,
 no source reading - takes a card from `new` to a bound, `check`-clean, costed, permission-verified
@@ -54,6 +54,19 @@ tag was ever created for it.
   file for one region is **445 MB** (`ap-northeast-1/index.json`, 445,489,848 bytes, refreshed daily),
   all regions **9.19 GB** (9,188,093,875 bytes), and the small query API needs SigV4. Not a card until
   someone designs the read; no R# is written for it.
+
+### Gates at the cut
+
+```
+gofmt -l . · go build ./... · go vet ./...   clean / ok
+go test -p 1 -count=1 ./...                  22 packages, rc=0, no FAIL
+david validate                               105 files, 0 problems
+david check                                  0 errors, 12 warnings (pre-existing classes)
+david gate --phase 1.7.0                     accepted on CI (#143) — 44 criteria
+```
+
+Wave merge `2fc42a5` (PR #143). Card PRs: #134 #135 #136 #137 #138 #139 #140 #141 #142, plus two parent
+commits on the wave (`fix(validate)` for the batch change entry, `fix(status)` for the draft row).
 
 ### Known issues at cut
 

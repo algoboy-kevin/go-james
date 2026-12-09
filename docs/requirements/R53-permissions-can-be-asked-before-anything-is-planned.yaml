@@ -4,7 +4,7 @@ statement: "When the operator asks for a card's permissions, the system shall ru
 rationale: "The only way to learn a account's permissions on v1.6.0 is to plan a real verb, and `planFor` refuses `PLAN.NO_PROVIDER_ID` (start.go:452) before it reaches the probe (:455) - so a draft card cannot answer the question that decides whether launching is even possible. The operator hand-probed three IAM actions with ad-hoc `aws` calls instead. The probe table already exists (S10); this requirement exposes it before the first plan."
 priority: must
 phase: "1.7.0"
-state: approved
+state: done
 features: ["F25"]
 needs: []
 blocked: false

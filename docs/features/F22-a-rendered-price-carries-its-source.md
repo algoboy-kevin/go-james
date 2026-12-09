@@ -2,7 +2,7 @@
 id: "F22"
 title: "A rendered price carries its source"
 layer: "catalog"
-state: planned
+state: shipped
 needs: []
 optional_needs: []
 specs: ["S14"]

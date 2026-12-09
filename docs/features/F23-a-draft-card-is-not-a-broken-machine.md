@@ -2,7 +2,7 @@
 id: "F23"
 title: "A draft card is not a broken machine"
 layer: "schema"
-state: planned
+state: shipped
 needs: []
 optional_needs: []
 specs: ["S15"]

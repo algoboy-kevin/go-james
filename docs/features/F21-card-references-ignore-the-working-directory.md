@@ -2,7 +2,7 @@
 id: "F21"
 title: "Card references ignore the working directory"
 layer: "cli"
-state: planned
+state: shipped
 needs: []
 optional_needs: []
 specs: ["S14"]

@@ -2,7 +2,7 @@
 id: S18
 title: "v1.7.0 cost breakdown contract"
 summary: "One derivation, two renderings: the lines that explain a day cost are the lines that compute it."
-state: approved
+state: implemented
 requirements: ["R55"]
 needs: ["S11"]
 paths: ["internal/status", "internal/cmd/show.go"]
