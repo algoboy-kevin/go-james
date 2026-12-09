@@ -27,7 +27,7 @@ criteria:
   - id: "R37.4"
     text: "the JSON golden records the two members and `schema` stays 1, because the change is additive"
     state: passed
-    evidence: '"if h.Schema != 1 || !hasSize || !hasSpecs {" -- internal/output/contract_test.go:737'
+    evidence: '"if h.Schema != 1 || !hasSize || !hasSpecs {" -- internal/output/contract_test.go:796'
     evidence_level: unit
 body: |
   ## Acceptance

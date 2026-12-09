@@ -11,20 +11,24 @@ blocked: false
 criteria:
   - id: "R54.1"
     text: "`james adapters aws` lists the implemented verbs and marks the unimplemented ones as not implemented"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"for _, needle := range []string{" -- internal/cmd/adapters_verb_test.go:33'
+    evidence_level: integration
   - id: "R54.2"
     text: "the not-implemented list is read from the same table that produces `CAPABILITY.NOT_SUPPORTED`, asserted by a test that extends the table and sees the output change"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"t.Fatalf("baseline surface does not list create: %v", before.Lines())" -- internal/gates/capability_test.go:28'
+    evidence_level: unit
   - id: "R54.3"
     text: "`james adapters aws --json` is machine-readable and carries the per-verb action list"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"func TestAdaptersAWSJSONCarriesPerVerbActions(t *testing.T) {" -- internal/cmd/adapters_verb_test.go:48'
+    evidence_level: integration
   - id: "R54.4"
     text: "the per-verb action list matches the S10 permission table for every implemented verb"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"func TestCapabilityActionsMatchPermissionTable(t *testing.T) {" -- internal/gates/capability_test.go:62'
+    evidence_level: unit
 body: |
   ## Statement
 

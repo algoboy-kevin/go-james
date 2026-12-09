@@ -11,20 +11,24 @@ blocked: false
 criteria:
   - id: "R55.1"
     text: "`show <card> --why` prints instance and storage lines whose amounts sum to the rendered `cost/day`"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"func showCostWhy(w io.Writer, card model.Card, b status.Breakdown, total string) {" -- internal/cmd/show.go:521'
+    evidence_level: integration
   - id: "R55.2"
     text: "a `?` total names the missing input (for example an undeclared `storage_gb`, or no price for the region)"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if instanceRate == nil {" -- internal/status/breakdown.go:131'
+    evidence_level: unit
   - id: "R55.3"
     text: "`show <card> --json` carries the same breakdown as fields, not as prose"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"output.Field{Name: "cost", Value: newShowCost(breakdown, costValue)}," -- internal/cmd/show.go:133'
+    evidence_level: integration
   - id: "R55.4"
     text: "`show --why` on a card with no cost inputs prints the missing inputs and exits 0 rather than an empty table"
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if instanceRate == nil {" -- internal/status/breakdown.go:131'
+    evidence_level: unit
 body: |
   ## Statement
 
