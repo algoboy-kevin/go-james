@@ -4,7 +4,7 @@ statement: "When any command is invoked with `--json` and fails, the system shal
 rationale: "JMS-93 (v1.3.0 pre-tag audit) found that a failing `plan --json` emits no envelope at all, while `show --json` emits one; re-measured on v1.5.0 with the streams separated: stdout is empty on an adapter failure and the `james:`/`fix:` lines go to stderr. So the parser does not read text, it reads nothing, which is worse — an empty stdout is indistinguishable from a command that printed no result, and a script that checks only for a parseable document treats a failed plan as a silent no-op. The same hole covers `start`/`stop`/`destroy --json`, and it is the only remaining ``--json`` surface without the failure envelope: every verb already funnels its error through one renderer in `internal/cmd/exit.go`."
 priority: must
 phase: "1.6.0"
-state: approved
+state: done
 features: ["F18"]
 needs: []
 blocked: false

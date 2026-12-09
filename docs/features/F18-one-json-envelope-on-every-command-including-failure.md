@@ -2,7 +2,7 @@
 id: "F18"
 title: "One JSON envelope on every command, including failure"
 layer: "contract"
-state: planned
+state: shipped
 needs: []
 optional_needs: []
 specs: ["S12"]

@@ -2,7 +2,7 @@
 id: "F17"
 title: "Volume pricing in the offline catalog"
 layer: "catalog"
-state: planned
+state: shipped
 needs: []
 optional_needs: []
 specs: ["S11"]

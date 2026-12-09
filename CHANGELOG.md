@@ -4,49 +4,40 @@ All notable changes to `go-james`. Versions follow semantic versioning; the
 version a binary reports comes from the build (`-ldflags -X` or the module
 version), never from a constant in the source.
 
-## v1.6.0 — features (unreleased)
+## v1.6.0 — features (2026-12-09)
 
-Opened 2026-12-09, the release after v1.5.0. Base: `development` at `5886797`. Four cards on one
-theme: james stops claiming what it did not prove — two halves v1.5.0 left out, and two backlog
-defects found by audit and re-verified on the released binary. Nothing here is a regression.
+Wave 22, four cards, one theme: james stops claiming what it did not prove. `development` at `d49e629`, one wave pull request (#130).
 
-### Features
+### What lands
 
-- **R41 / F15 / S10 (JMS-100, #119)** — implement the permission preflight contract that v1.5.0
-  approved: `POLICY.MISSING` errors at `check`/`plan` with no plan id, `POLICY.PARTIAL` warns and
-  leaves the field unknown, `CAPABILITY.NOT_SUPPORTED` names a scope gap rather than an IAM gap. Probe
-  with the real least-privilege call, record it in the `change_log` with the plan's TTL, per-verb
-  `--best-effort` stamping `permissions: unverified`, `check` probing only for a declared billed
-  intent. Includes the `DescribeVolumes` warning that #118 needs.
-- **R44 / F17 / S11 (JMS-99, #118)** — the offline catalog prices a volume type per GB-month, so a
-  card that declares `storage_gb` and `volume_type` gets a real `per_day` instead of `?`. Unpriced
-  types stay `?`; `catalog show` prints the rate, source and date.
-- **R46 / F18 / S12 (JMS-93)** — one JSON envelope on stdout for every `--json` invocation, including
-  failure. `plan --json` currently prints `james: …` text where `show --json` prints the envelope;
-  verified on v1.5.0. Message and fix move to stderr under `--json`; the human path is unchanged.
-- **R47 / F19 / S13 (JMS-62)** — billed `start`/`stop` validate stdout the way `describe` and
-  `terminate` already do: rc 0 with unparseable output refuses `bad_json` and writes nothing, instead
-  of stamping `state=running` on an instance nobody proved. One helper, four calls, one table test.
+- **R41 / F15 / S10 — permission preflight (JMS-100, #119).** `POLICY.MISSING` errors at `check` and `plan` with no plan id and names the exact action and scope; `POLICY.PARTIAL` warns and leaves the field `unknown` (a card that can start but not `DescribeVolumes` still plans, with `per_day: ?`); `CAPABILITY.NOT_SUPPORTED` names a scope gap and is never downgradable. `--best-effort` is per verb, stamps the plan `permissions: unverified` and still requires `--yes`. The probe is the real least-privilege call (`start/stop/terminate --dry-run`, `describe-volumes --max-items 1`), never `iam:SimulatePrincipalPolicy`; no probe cache — the result is a `change_log` observation whose TTL is the plan's `expires_at`; `check` probes only a card that declares a billed intent.
+- **R44 / F17 / S11 — the catalog prices a volume type (JMS-99, #118).** `volume_types` joins the embedded seed with its own `source` and `date`; `set-price` grows `--per-gb-month` beside `--hourly`; `catalog show gp3` prints `volume us-east-1: 0.0800/GB-month (source, date)`; a card declaring `storage_gb: 10` + `volume_type: gp3` shows `per_day: 2.43` instead of `?`. An unpriced type stays `?` — never `0`, never a guess.
+- **R46 / F18 / S12 — a `--json` failure is JSON (JMS-93).** `plan|start|stop|destroy --json` on an adapter failure now prints one envelope on stdout where v1.5.0 printed nothing: `{"schema":1,"command":"plan","ok":false,"error":{"code":"aws_failed",…}}`. A tree-walking test covers all 19 `--json` verbs, so a new verb cannot skip it. The stderr text is byte-identical to v1.5.0.
+- **R47 / F19 / S13 — a billed verb only claims what the provider returned (JMS-62).** `describe`, `start`, `stop` and `terminate` share one `validateStdout` gate: rc 0 with an unparseable body refuses `bad_json` and writes nothing, instead of stamping `state=running` on an instance nobody proved. `CurrentState` from a transition reply is deliberately not read.
 
-### Fixes
+### Gates at the cut
 
-None.
+```
+gofmt -l .                        → nothing
+go build ./... · go vet ./...      → ok / clean
+go test -p 1 -count=1 ./...        → 21 packages, rc=0, no FAIL
+david validate                     → 0 problems
+david check                        → 0 errors, 10 warnings (pre-existing classes)
+david gate --phase 1.6.0           → accepted
+```
 
-### In scope not yet landed
-
-- All four cards above; none is started.
-- go-james#117's create verb stays **JMS-52** (blocked, `needs_input`) — provisioning scope is the
-  owner's ruling, not this release's work.
+20/20 criteria proven with quoted lines: R41.1–6, R44.1–4, R46.1–5, R47.1–5.
 
 ### Known issues at cut
 
-Filled at the cut.
+- **#117's create verb stays JMS-52** (blocked, `needs_input`): provisioning scope is still the owner's ruling. R41's preflight means a denied `ec2:RunInstances` will fail the *plan* when it lands.
+- **The stderr fix line is still generic** (`run 'james --help'`) while the JSON envelope's fix is actionable. R46.4 freezes the human surface byte-for-byte, so only the envelope was upgraded; unifying them is a separate change that would move human output.
+- **`RefusalForDenial`'s `bad_json` text is now unreachable** from the four billed legs (it is still used by its own table). Left in place; a cleanup card, not this release.
+- **#73** (operations journal) and **#81** (card comments) are untouched.
 
-### Notes
+### Not proven
 
-`david gate --phase 1.6.0` cannot pass until both cards land: the phase carries R41's six criteria and
-R44's four, all `not_run`. Neither requirement is a draft, so the phase is ready to work
-(`R41 approved`, `R44 approved`, `S10`/`S11 approved`).
+No live AWS call: every probe and adapter path is exercised through fakes. `ec2:DescribeVolumes` in a real IAM policy, and `run-instances --dry-run` against a real account, remain unexercised — that is what closing #117 would force.
 
 ## v1.5.0 — features (2026-12-09)
 

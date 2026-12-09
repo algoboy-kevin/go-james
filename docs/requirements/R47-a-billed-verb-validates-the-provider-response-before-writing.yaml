@@ -4,7 +4,7 @@ statement: "When a billed AWS call returns rc 0 with stdout that does not parse 
 rationale: "JMS-62 found the three AWS paths disagreeing: `describe-instances` and `terminate-instances` validate stdout with `json.Valid` and refuse `bad_json`; `start-instances` and `stop-instances` believe rc alone. Measured on v1.5.0: `grep -c json.Valid internal/adapter/aws_lifecycle.go` is 0. A start that exits 0 with an intercepted or truncated response therefore records `state=running` with no evidence from the provider — an unverified claim in the one place the store's premise forbids it."
 priority: should
 phase: "1.6.0"
-state: approved
+state: done
 features: ["F19"]
 needs: ["R8"]
 blocked: false

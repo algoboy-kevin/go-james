@@ -2,7 +2,7 @@
 id: S12
 title: "v1.6.0 JSON envelope contract"
 summary: "One envelope on stdout for every --json invocation, success or failure; the human path is untouched."
-state: approved
+state: implemented
 requirements: ["R46"]
 needs: ["S5"]
 paths: ["internal/cmd", "internal/errors"]

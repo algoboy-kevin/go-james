@@ -2,7 +2,7 @@
 id: "F15"
 title: "Permission preflight for plan-gated verbs"
 layer: "actions"
-state: planned
+state: shipped
 needs: []
 optional_needs: []
 specs: ["S10"]

@@ -2,7 +2,7 @@
 id: S11
 title: "v1.6.0 volume pricing contract"
 summary: "Where a per-GB-month volume price lives, how the catalog serves it, and how it reaches per_day without inventing a rate."
-state: approved
+state: implemented
 requirements: ["R44"]
 needs: []
 paths: ["internal/catalog", "internal/status", "internal/cmd"]

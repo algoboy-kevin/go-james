@@ -2,7 +2,7 @@
 id: S10
 title: "v1.5.0 permission preflight contract"
 summary: "Draft v1.5.0 contract: POLICY.MISSING, POLICY.PARTIAL and CAPABILITY.NOT_SUPPORTED — where each fires, how it is probed, and what an escape hatch stamps on the plan."
-state: approved
+state: implemented
 requirements: ["R41"]
 needs: []
 paths: ["internal/cmd/plan.go", "internal/gates/", "internal/adapter/"]

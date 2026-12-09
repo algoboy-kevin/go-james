@@ -2,7 +2,7 @@
 id: S13
 title: "v1.6.0 billed-verb response contract"
 summary: "What a billed AWS call must validate before james writes a card, and what a refusal may not claim."
-state: approved
+state: implemented
 requirements: ["R47"]
 needs: ["S7"]
 paths: ["internal/adapter", "internal/cmd"]

@@ -2,7 +2,7 @@
 id: "F19"
 title: "A billed verb only claims what the provider returned"
 layer: "adapter"
-state: planned
+state: shipped
 needs: []
 optional_needs: []
 specs: ["S13"]

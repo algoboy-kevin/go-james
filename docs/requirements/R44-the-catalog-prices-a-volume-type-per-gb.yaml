@@ -4,7 +4,7 @@ statement: "When the offline catalog is asked for a volume type's price, the sys
 rationale: "go-james#118's second half: JMS-98 shipped the declared disk, its render and the cost formula, but no verb supplies a per-GB volume price, so every declared disk currently renders `per_day: ?` — measured on the built binary (10 GB gp3 → `cost/day: ?`). The catalog prices instances only, so the value the formula needs does not exist yet. Without this, the disk is declared but invisible to the bill, which is half the reason the field was asked for."
 priority: should
 phase: "1.6.0"
-state: approved
+state: done
 features: ["F17"]
 needs: ["R43"]
 blocked: false
