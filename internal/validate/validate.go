@@ -277,6 +277,19 @@ func ownershipFindings(path string, doc map[string]any) []model.Finding {
 		if verb == "" || name == "" {
 			continue // required check already reports the missing member
 		}
+		// A preflight entry is the permission probe a plan committed to
+		// (R41.5/S10 §4): evidence, not a field write. It names no owned
+		// field, so the ownership rule does not apply; what it must carry is
+		// the exact command, like an observe entry.
+		if verb == model.PreflightVerb {
+			how, _ := item["how"].(string)
+			if strings.TrimSpace(how) == "" {
+				out = append(out, finding(path, "change_log."+name+".how", "missing_how",
+					"a preflight change entry needs the command that proved the permission",
+					"re-plan so the probe records its least-privilege command"))
+			}
+			continue
+		}
 		if refused, ok := fields.CheckWrite(fields.Verb(verb), name); ok {
 			out = append(out, model.Finding{
 				Code: refused.Code, Severity: refused.Severity, Card: path,
